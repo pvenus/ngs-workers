@@ -31,7 +31,7 @@ export function exactDeleteTarget(command){
      !cinematicSequenceDeleteTarget(target.id,kind,source?.[1],id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
   return target;
  }
- if(['ui-directory','title-directory'].includes(target.kind)){
+ if(['ui-directory','title-directory','effect-directory'].includes(target.kind)){
   if(!uiTitleDeleteId(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
   return target;
  }
