@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {PlannerStore} from './vendor/planner-89c7568/planner.mjs';
 import {canonical,sha} from './vendor/planner-89c7568/envelope.mjs';
 import {runSelectedPreset,runPresetFromPath} from './worker.mjs';
+import {presetArtifact} from './preset.mjs';
 
 function setup(t,{newNPC=false,disk=false}={}){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'workflow-document-preset-')));
@@ -139,4 +140,17 @@ test('a verified save followed by a completion write error settles failed withou
  assert.equal(f.task('preset').retry_count,0);
  assert.equal(f.task('preset').result_ref,null);
  assert.equal(f.task('planning_representative').status,'pending');
+});
+
+
+test('new basic NPC gets an empty idle planning preset without a generated document',()=>{
+ const artifact=presetArtifact({schemaVersion:'ngs.npc-one-stop.basic.v2',projectId:'binari',
+  character:{npcId:'npc.fixture',role:'Resident'}},'workflow.task.'+'a'.repeat(64),
+  {selectedPlanningRoles:['portrait.representative']});
+ const items=artifact.profile.planningCategories;
+ const idle=items.filter(row=>row.planningRole==='portrait.idle');
+ assert.deepEqual(idle.map(row=>[row.name,row.content]),[['아이들 포즈 기획','']]);
+ assert(artifact.profile.planningPreset.visibleCategoryIds.includes(idle[0].id));
+ assert(!items.some(row=>row.planningRole==='portrait.combat'));
+ assert.equal(artifact.contentGenerated,false);
 });
