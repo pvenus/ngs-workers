@@ -1,4 +1,4 @@
-import {motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot} from './file-delete-envelope.mjs';
+import {motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot} from './file-delete-envelope.mjs';
 import {saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {lstatSync,realpathSync} from 'node:fs';
@@ -48,7 +48,7 @@ export const workflowTaskRetrySetSql="retry_count=retry_count+CASE WHEN status='
 /** Candidate discovery is read only; the exact claim transaction is authoritative. */
 export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,predecessorKey,targetRoot=null}){
  const name=value=>typeof value==='string'&&/^[a-z][a-z0-9._-]*$/.test(value);
- if(targetRoot!==null&&(!['canonical-files/binari/props','canonical-files/binari/npcs','canonical-files/binari/cinematics/backgrounds','canonical-files/binari/cinematics','canonical-files/binari/cinematics/maps','canonical-files/binari/cinematics/assemblies',motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot].includes(targetRoot)||taskType!=='file.delete')||!name(workerType)||!name(taskType)||!name(taskKey)||(predecessorKey!==null&&!name(predecessorKey)))
+ if(targetRoot!==null&&(!['canonical-files/binari/props','canonical-files/binari/npcs','canonical-files/binari/cinematics/backgrounds','canonical-files/binari/cinematics','canonical-files/binari/cinematics/maps','canonical-files/binari/cinematics/assemblies',motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot].includes(targetRoot)||taskType!=='file.delete')||!name(workerType)||!name(taskType)||!name(taskKey)||(predecessorKey!==null&&!name(predecessorKey)))
   throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath,{readOnly:true});
@@ -105,6 +105,6 @@ export function fileDeleteTargetRootFromPath(dbPath,officialRequestId,taskId){
    .get(taskId,officialRequestId);
   if(!row)return null;
   const root=JSON.parse(row.task_input)?.target?.root;
-  return ['canonical-files/binari/props','canonical-files/binari/npcs','canonical-files/binari/cinematics/backgrounds','canonical-files/binari/cinematics','canonical-files/binari/cinematics/maps','canonical-files/binari/cinematics/assemblies',motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot].includes(root)?root:null;
+  return ['canonical-files/binari/props','canonical-files/binari/npcs','canonical-files/binari/cinematics/backgrounds','canonical-files/binari/cinematics','canonical-files/binari/cinematics/maps','canonical-files/binari/cinematics/assemblies',motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot].includes(root)?root:null;
  }finally{db.close();}
 }
