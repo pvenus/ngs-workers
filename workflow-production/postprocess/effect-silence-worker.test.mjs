@@ -26,3 +26,17 @@ test('no qualifying edge leaves bytes identical and silent/invalid inputs are re
  const malformed=Buffer.from(raw);malformed.writeUInt32LE(123,28);
  assert.throws(()=>trimEffectWav(malformed),/WAV_INVALID/);
 });
+
+test('existing cinematic crop poll uses a valid no-predecessor scope on an idle ledger',async t=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const {mkdtempSync,realpathSync,chmodSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {nextCinematicCrop}=await import('./cinematic-crop-worker.mjs');
+ const home=mkdtempSync(join(realpathSync(tmpdir()),'postprocess-poll-fixture-'));
+ t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const path=join(home,'workflow.sqlite'),db=new DatabaseSync(path);
+ db.exec('CREATE TABLE workflow_runs(official_request_id,registered_at,state); CREATE TABLE workflow_tasks(task_id,official_request_id,status,retry_count,updated_at,result_ref,worker_type,task_type,task_key,depends_on_task_id)');
+ db.close();chmodSync(path,0o600);
+ assert.equal(nextCinematicCrop(path),null);
+});

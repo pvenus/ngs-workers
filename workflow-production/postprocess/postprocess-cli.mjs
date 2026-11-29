@@ -59,24 +59,26 @@ async function main(){
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;
     const available=!stop.signal.aborted;
-    const target=available&&(frames||portraits)&&nextPostprocessFromPath(options.dbPath,{frames,portraits});
-    const preset=available&&!target&&motion&&choosePresetPostprocess(options.dbPath);
-    // A committed raw stage no longer needs the renderer's live admission
-    // lease. These consumers still require exact same-run completed parents.
-    const propMode={stillOnly:true,appendEnabled:Boolean(props)};
-    const prop=available&&!target&&!preset&&props&&nextPropDerivationFromPath(options.dbPath,propMode);
-    const pack=available&&!target&&!preset&&!prop&&props&&nextPropPackageFromPath(options.dbPath,propMode);
-    const bg=available&&bgReady&&!target&&!preset&&nextBackgroundPixel(options.dbPath);
-    const crop=available&&cropReady&&!target&&!preset&&!bg&&nextCinematicCrop(options.dbPath);
     const effect=available&&effectReady&&nextEffectTrim(options.dbPath);
-    result=effect?await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal}):
-     target?await runPostprocessFromPath({...options,...target,pds,render,signal:stop.signal}):
-     preset?await runPresetPostprocessFromPath({...options,...preset,pds:presetPds,signal:stop.signal}):
-     bg?await runBackgroundPixel({...options,...bg,pds:bgPds,render:renderBG,signal:stop.signal}):
-     crop?await runCinematicCrop({...options,...crop,pds:cropPds,render:renderCrop,signal:stop.signal}):
-           prop?await runPropDerivationFromPath({...options,...prop,pds:propPds,render:renderProp,signal:stop.signal,...propMode}):
-     pack?await runPropPackageFromPath({...options,...pack,pds:propPds,signal:stop.signal,...propMode}):
-     {state:ready?'idle':'not_ready'};
+    if(effect)result=await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal});
+    else{
+     const target=available&&(frames||portraits)&&nextPostprocessFromPath(options.dbPath,{frames,portraits});
+     const preset=available&&!target&&motion&&choosePresetPostprocess(options.dbPath);
+     // A committed raw stage no longer needs the renderer's live admission
+     // lease. These consumers still require exact same-run completed parents.
+     const propMode={stillOnly:true,appendEnabled:Boolean(props)};
+     const prop=available&&!target&&!preset&&props&&nextPropDerivationFromPath(options.dbPath,propMode);
+     const pack=available&&!target&&!preset&&!prop&&props&&nextPropPackageFromPath(options.dbPath,propMode);
+     const bg=available&&bgReady&&!target&&!preset&&nextBackgroundPixel(options.dbPath);
+     const crop=available&&cropReady&&!target&&!preset&&!bg&&nextCinematicCrop(options.dbPath);
+     result=target?await runPostprocessFromPath({...options,...target,pds,render,signal:stop.signal}):
+      preset?await runPresetPostprocessFromPath({...options,...preset,pds:presetPds,signal:stop.signal}):
+      bg?await runBackgroundPixel({...options,...bg,pds:bgPds,render:renderBG,signal:stop.signal}):
+      crop?await runCinematicCrop({...options,...crop,pds:cropPds,render:renderCrop,signal:stop.signal}):
+            prop?await runPropDerivationFromPath({...options,...prop,pds:propPds,render:renderProp,signal:stop.signal,...propMode}):
+      pack?await runPropPackageFromPath({...options,...pack,pds:propPds,signal:stop.signal,...propMode}):
+      {state:ready?'idle':'not_ready'};
+    }
    }catch{result={state:'blocked',code:'POSTPROCESS_EXACT_TASK_REJECTED'};}
    const {state,code,taskId,phase}=result;
    const line=JSON.stringify({service:'postprocess-worker',state,code,taskId,phase});

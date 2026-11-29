@@ -18,7 +18,7 @@ const need=(v,code)=>{if(!v)throw Error(code??'CINEMATIC_CROP_CLAIM_INVALID');};
 const tx=(db,f)=>{db.exec('BEGIN IMMEDIATE');try{const r=f();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}};
 const png=(b,w,h)=>Buffer.isBuffer(b)&&b.length>=57&&b.length<=max&&
  b.subarray(0,16).equals(Buffer.from('89504e470d0a1a0a0000000d49484452','hex'))&&b.readUInt32BE(16)===w&&b.readUInt32BE(20)===h;
-export const nextCinematicCrop=db=>nextWorkflowTaskFromPath(db,{workerType,taskType:type,taskKey:key});
+export const nextCinematicCrop=db=>nextWorkflowTaskFromPath(db,{workerType,taskType:type,taskKey:key,predecessorKey:null});
 export function cinematicCropPorts({transport=fixedMotionHttp}={}){
  const json=async(suffix,body,signal,timeout=8000)=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(
   await transport(route+suffix,{body,signal,timeout,limit:4096,type:'application/json'})));
