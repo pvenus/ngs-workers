@@ -1,3 +1,4 @@
+import {namedPortraitType,namedPortraitSchema,namedPortraitTask,namedPortraitInput,namedPortraitFields,namedPortraitRef} from './named-portrait-contract.mjs';
 import {backgroundQhdBytes,isBackgroundStill} from './background-qhd.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 /** Official cinematic source lane. Native ImageGen output, no video generation. */
@@ -19,7 +20,7 @@ export const backgroundDraftOperation='background.pixel.workflow.draft';
 const backgroundChainType='background.pixel.workflow',backgroundChainSchema='ngs.background-pixel-workflow.v1';
 const chainKeys=['background_cinematic_source','background_pixel_generate','background_pixel_postprocess'];
 const uiGen='ui.asset.generate';
-export const uiOperations=Object.freeze([uiGen]);
+export const uiOperations=Object.freeze([uiGen,namedPortraitType]);
 const uiDesignId='category.add.4573d0a2e2c659fc0bba561ba5774ac8';
 const uiInputKeys=['kind','title','prompt'];
 const uiInput=v=>exact(v,uiInputKeys)&&['logo','button'].includes(v.kind)&&validText(v.title,120,480)&&validText(v.prompt,2000,4000);
@@ -39,6 +40,7 @@ export function uiPng(raw){
  return raw;
 }
 const sourceProfiles=Object.freeze({
+ [namedPortraitType]:{type:namedPortraitType,schema:namedPortraitSchema,key:namedPortraitTask,named:true},
  [uiGen]:{type:uiGen,schema:'ngs.ui-asset-generate.v1',key:'ui_asset_generate',ui:true},
  [sourceType]:{type:sourceType,schema:sourceSchema,key:sourceKey,collection:'sources'},
  [backgroundCineOperation]:{type:backgroundChainType,schema:backgroundChainSchema,key:chainKeys[0],collection:'backgrounds',chain:1},
@@ -139,8 +141,8 @@ function candidate(db,t,stamp){
   .get(...args(t.profile),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
  if(!row)return null;
  const p=JSON.parse(row.payload),background=t.profile.type===backgroundSourceType||Boolean(t.profile.chain);
- const fields=t.profile.ui?uiInputKeys:background?Object.keys(backgroundLims):inputKeys;
- const valid=t.profile.ui?uiInput:background?validBackground:validCinematicSource;
+ const fields=t.profile.named?namedPortraitFields:t.profile.ui?uiInputKeys:background?Object.keys(backgroundLims):inputKeys;
+ const valid=t.profile.named?namedPortraitInput:t.profile.ui?uiInput:background?validBackground:validCinematicSource;
  require(exact(p,['schemaVersion','projectId',...fields])&&p.schemaVersion===t.profile.schema&&p.projectId===projectId&&
   canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
  const input=Object.fromEntries(fields.map(k=>[k,p[k]]));
@@ -299,10 +301,11 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
 
 // Share claims/dispatch with the existing ImageGen slots, but keep UI assets and
 // their PDS-owned completion out of cinematic publication and recovery code.
-export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,renderUiAsset,signal,operation}){
- require(operation===uiGen&&typeof pds?.readUiAsset==='function'&&typeof pds?.publishUiAsset==='function'&&
-  typeof renderUiAsset==='function','UI_ASSET_PORT_REQUIRED');
- const profile=sourceProfiles[uiGen];
+export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,renderUiAsset,render,signal,operation}){
+ const named=operation===namedPortraitType;
+ require((named||operation===uiGen)&&typeof pds?.readUiAsset==='function'&&typeof pds?.publishUiAsset==='function'&&
+  typeof (named?render:renderUiAsset)==='function','UI_ASSET_PORT_REQUIRED');
+ const profile=sourceProfiles[operation];
  if(signal?.aborted)return {state:'not_claimable',taskId};
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath);
@@ -314,15 +317,28 @@ export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,re
   let stage='read',sent=false;
   try{
    const bound=await pds.readUiAsset(operation,claim,signal);
-   const {design,...fields}=bound??{};
-   require(uiInput(fields)&&canonical(fields)===canonical(input)&&uiDesign(design),'UI_ASSET_INPUT_MISMATCH');
-   stage='render';
-   const png=uiPng(await renderUiAsset({...input,design},{signal}));
-   const artifact={sha256:sha(png),base64:png.toString('base64'),designSha256:design.sha256};
+   let artifact;
+   if(named){
+    const {basis,character,artDirection,reference,...fields}=bound??{};
+    require(namedPortraitInput(fields)&&canonical(fields)===canonical(input)&&/^[a-f0-9]{64}$/u.test(basis??'')&&
+     character?.npcId===input.npcId&&typeof artDirection==='string'&&typeof reference?.base64==='string'&&
+     /^[a-f0-9]{64}$/u.test(reference.sha256??'')&&sha(Buffer.from(reference.base64,'base64'))===reference.sha256,
+     'NPC_NAMED_PORTRAIT_INPUT_MISMATCH');
+    stage='render';
+    const png=await render({character,artDirection,poseDirection:input.requirements,reference,imageStyle:'named-portrait.v1',posePreset:input.key},{signal});
+    sourceGeometry(png);
+    artifact={basis,sha256:sha(png),base64:png.toString('base64')};
+   }else{
+    const {design,...fields}=bound??{};
+    require(uiInput(fields)&&canonical(fields)===canonical(input)&&uiDesign(design),'UI_ASSET_INPUT_MISMATCH');
+    stage='render';
+    const png=uiPng(await renderUiAsset({...input,design},{signal}));
+    artifact={sha256:sha(png),base64:png.toString('base64'),designSha256:design.sha256};
+   }
    signal?.throwIfAborted();
    stage='publish';
    sent=true;
-   const ref=projectId+'/ui/assets/'+officialRequestId+'/manifest.json';
+   const ref=named?namedPortraitRef(input):projectId+'/ui/assets/'+officialRequestId+'/manifest.json';
    const response=await pds.publishUiAsset(operation,claim,artifact);
    require(validAck(response,ref),'UI_ASSET_PUBLISH_UNCONFIRMED');
    return {state:'completed',taskId,resultRef:ref};

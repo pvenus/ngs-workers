@@ -19,7 +19,7 @@ const chainPath=Object.freeze({
  'background.pixel.workflow.cinematic':backgroundSourcePath+'-cinematic-source',
  'background.pixel.workflow.draft':backgroundSourcePath+'-pixel-draft'
 });
-const uiRoutes=Object.freeze({'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
+const uiRoutes=Object.freeze({'npc.portrait.add':{path:'/v1/npcs/ownership/workflow-portrait-add',schema:'workflow.npc-portrait-add.v1'},'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
 const routes={...uiRoutes,...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),
  'background.source.generate':{path:backgroundSourcePath,schema:'workflow.background-source-write.v1'},
  'cinematic.source.generate':{path:cinematicSourcePath,schema:'workflow.cinematic-source-write.v1'},
@@ -104,7 +104,7 @@ export function localPorts({transport=requestLocalJson}={}){
     body:{claim:claimOf(command,claimStamp),basis,artifact:JSON.parse(command.artifact)},deadline:120000,signal});
   },
   readUiAsset(operation,claim,signal){
-   return transport({port:8030,path:uiRoutes[operation].path+'/read',method:'POST',body:{claim},deadline:15000,signal});
+   return transport({port:8030,path:uiRoutes[operation].path+'/read',method:'POST',body:{claim},deadline:15000,signal,responseLimit:12*1024*1024});
   },
   publishUiAsset(operation,claim,artifact){
    return transport({port:8030,path:uiRoutes[operation].path,method:'POST',body:{claim,artifact},deadline:120000});

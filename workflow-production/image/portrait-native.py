@@ -184,7 +184,11 @@ def prompt(data, pairs, direction_views):
         values = {key: data[key] for key in ("character", "intent", "planningContent", "conceptSources")}
         return guidance + guard + json.dumps(values, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     if "artDirection" in data:
-        if data.get("imageStyle") == "original-portrait.v1":
+        if data.get("imageStyle") == "named-portrait.v1":
+            guidance = ("Render one new original full-body NPC pose reference on a transparent background. "
+                        "Keep the attached reference's recognizable face, age, build, clothing and palette. "
+                        "Change only pose, expression and explicitly requested equipment. No pixel-art treatment. ")
+        elif data.get("imageStyle") == "original-portrait.v1":
             guidance = ("Render one original full-body combat portrait. Preserve the attached representative's face, outfit and colors. Follow the documented combat stance below. No pixel-art treatment. ")
         elif "direction" in data:
             guidance = ("Render one full-body portrait from " + direction_views[data["direction"]] +
@@ -558,7 +562,9 @@ def run(session, call, path, expected):
         if styled:
             pixel = data.get("imageStyle") == "pixel-sprite.v1" and data.get("posePreset") in ("idle", "combat")
             original = modern and data.get("imageStyle") == "original-portrait.v1" and data.get("posePreset") == "combat" and "direction" not in data
-            if not (pixel or original) or "reference" not in data:
+            named = (modern and data.get("imageStyle") == "named-portrait.v1" and "direction" not in data and
+                     isinstance(data.get("posePreset"), str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", data["posePreset"]))
+            if not (pixel or original or named) or "reference" not in data:
                 raise ValueError("IMAGE_NATIVE_INPUT_INVALID")
             base |= {"imageStyle", "posePreset"}
         if (set(data) not in (base, base | {"reference"}, base | {"direction", "reference"}) or stopped.is_set() or

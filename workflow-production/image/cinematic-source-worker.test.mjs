@@ -290,3 +290,31 @@ assert r["code"]==0
  const r=spawnSync('python3',['-c',script,helper],{input:JSON.stringify({kind:'button',title:'들어가기',prompt:'wide 3:1',design:uiDesign}),encoding:'utf8'});
  assert.equal(r.status,0,r.stderr);
 });
+
+test('named portrait sends one referenced render and leaves completion to PDS',async t=>{
+ const fields={npcId:'npc.fixture',key:'combat',name:'전투',requirements:'대표 복장을 유지하고 낮게 검을 든 방어 자세'};
+ const f=fixture(t),operation='npc.portrait.add',key='npc_portrait_add',schema='ngs.npc-portrait-add.v1';
+ const id='workflow.task.'+sha(canonical([officialRequestId,key])),payload=canonical({schemaVersion:schema,projectId:'binari',...fields});
+ f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(operation,schema,payload,sha(payload));
+ f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?').run(id,key,operation,canonical(fields));
+ const ref='binari/npcs/npc.fixture/assets/portraits/combat/image.png',basis='d'.repeat(64);
+ const reference={assetId:sha(png)+'.png',sha256:sha(png),base64:png.toString('base64')};
+ const character={npcId:fields.npcId},artDirection='현재 대표 기획';
+ let rendered=0;
+ const pds={capability:async(_s,kind)=>kind===operation,readUiAsset:async(kind,claim)=>{
+  assert.equal(kind,operation);assert.equal(claim.taskId,id);
+  return {...fields,character,artDirection,reference,basis};
+ },publishUiAsset:async(kind,claim,artifact)=>{
+  assert.equal(f.state().status,'running');
+  assert.equal(kind,operation);assert.equal(claim.taskId,id);
+  assert.deepEqual(artifact,{basis,sha256:sha(png),base64:reference.base64});
+  f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?,portrait_read_owner_pid=NULL").run(ref);
+  return {ok:true,resultRef:ref};
+ }};
+ const result=await imageTick({...f,mode:'run',pds,render:async data=>{
+  rendered++;assert.deepEqual(data,{character,artDirection,reference,poseDirection:fields.requirements,imageStyle:'named-portrait.v1',posePreset:'combat'});
+  return png;
+ }},{check:safeCheck});
+ assert.deepEqual(result,{state:'completed',taskId:id,resultRef:ref});
+ assert.equal(rendered,1);
+});
