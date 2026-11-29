@@ -71,7 +71,7 @@ export function claimI2V(db,t){
 }
 const pngMagic=Buffer.from('89504e470d0a1a0a','hex');
 /** A still is bounded and structurally checked. Rendered frames are specifically decoded 8-bit RGB. */
-export function png(bytes,limit,{rgb=false}={}){
+export function png(bytes,limit,{rgb=false,largeBackground=false}={}){
  need(Buffer.isBuffer(bytes)&&bytes.length>=57&&bytes.length<=limit&&bytes.subarray(0,8).equals(pngMagic),'I2V_PNG_BYTES');
  let n=8,width,height,foundEnd=false,foundIdat=false,lastIdat=false,compressed=[];
  while(n<bytes.length){
@@ -82,7 +82,7 @@ export function png(bytes,limit,{rgb=false}={}){
   if(type==='IHDR'){
    need(n===8&&length===13,'I2V_PNG_HEADER');
    width=bytes.readUInt32BE(n+8);height=bytes.readUInt32BE(n+12);
-   need(width>=1&&height>=1&&width<=4096&&height<=4096&&width*height<=8_388_608,'I2V_PNG_GEOMETRY');
+   need(width>=1&&height>=1&&(largeBackground?width<=5120&&width*9===height*16:width<=4096&&height<=4096&&width*height<=8_388_608),'I2V_PNG_GEOMETRY');
    if(rgb)need(bytes.subarray(n+16,n+21).equals(Buffer.from([8,2,0,0,0])),'I2V_PNG_RGB_REQUIRED');
   }else if(type==='IDAT'){
    need(n>8&&(!foundIdat||lastIdat),'I2V_PNG_DATA');foundIdat=true;

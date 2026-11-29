@@ -322,3 +322,32 @@ test('upscale claim consumes all pinned frames once, never calls Wan, and does n
  // A mock positive ACK cannot create a success write by itself. Real PDS commits first.
  assert.equal(f.db.prepare('SELECT status FROM workflow_tasks').get().status,'running');
 });
+
+test('background derivative keeps 8 source frames, exact 16:9, and pinned group linkage without calling Wan',async t=>{
+ const f=fixture(t),sequenceId='request.official.'+'e'.repeat(64),key='background_animation_upscale',type='background.animation.upscale';
+ const schemaVersion='ngs.background-animation-upscale.v1',taskId='workflow.task.'+sha(canonical([officialRequestId,key]));
+ const playback={durationFrames:84,speedCurve:[{frame:0,rate:1/6}],cameraCurve:[{frame:0,zoom:1,x:.5,y:.5}]};
+ const input={sequenceId,sourceSha256:sha(source),playback,expectedRevision:0};
+ const body=canonical({schemaVersion,projectId:'binari',...input});
+ f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(type,schemaVersion,body,sha(body));
+ f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?').run(taskId,key,type,canonical(input));
+ assert.equal(chooseCinematicSequence(f.path),null);
+ assert.equal(chooseCinematicSequence(f.path,{allowUpscale:true}).taskId,taskId);
+ const geometry={w:2560,h:1440},large={w:5120,h:2880};
+ const inFrames=Array.from({length:8},(_,i)=>still(i,geometry)),outFrames=Array.from({length:8},(_,i)=>still(i,large));
+ const group={requestId:'request.official.'+'8'.repeat(64),variant:'pixel',backgroundSha256:'a'.repeat(64)};
+ const original={schemaVersion:'ngs.cinematic-sequence-result.v1',officialRequestId:sequenceId,sourceSha256:input.sourceSha256,
+  width:geometry.w,height:geometry.h,masterFps:24,frameCount:8,playback,group,frames:inFrames.map((b,index)=>({index,bytes:b.length,sha256:sha(b)}))};
+ let staged=0;
+ const {state}=await executeCinematicSequence(f.db,{taskId,officialRequestId},new AbortController().signal,{
+  makeDir:async()=>f.root,cleanup:async()=>{},runI2V:()=>assert.fail('must not regenerate'),
+  runUpscale:async job=>{assert.equal(job.backgroundDerivative,true);assert.deepEqual(job.output.frames,inFrames);
+   return {width:large.w,height:large.h,fps:24,frames:outFrames};},
+  ports:{read:async()=>({input,original}),inputFrame:async(_,i)=>({...original.frames[i],base64:inFrames[i].toString('base64')}),
+   stage:async(_,p)=>{assert.equal(p.index,staged++);assert.deepEqual(Buffer.from(p.base64,'base64'),outFrames[p.index]);return {ok:true,index:p.index,sha256:p.sha256};},
+   publish:async(_,m)=>{assert.equal(staged,8);assert.deepEqual([m.width,m.height,m.frameCount],[5120,2880,8]);assert.deepEqual(m.playback,playback);
+    assert.deepEqual(m.group,{...group,requestId:officialRequestId});assert.equal(m.upscale.sourceSequenceId,sequenceId);return {ok:true,resultRef};}}
+ });
+ assert.equal(state,'handed_off');
+ assert.equal(f.db.prepare('SELECT status FROM workflow_tasks').get().status,'running');
+});

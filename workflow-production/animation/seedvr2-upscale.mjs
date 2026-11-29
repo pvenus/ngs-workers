@@ -23,6 +23,7 @@ const outputFile=i=>prefix+'_'+String(i+1).padStart(5,'0')+'_.png';
 const boot=fileURLToPath(new URL('./i2v-comfy-bootstrap.py',import.meta.url));
 const failure=(code,rendererJoined=true)=>Object.assign(Error(code),{rendererJoined});
 const need=(ok,code)=>{if(!ok)throw failure(code);};
+const largeFrameBytes=16*1024*1024;
 const grid=(n,max=512)=>Number.isSafeInteger(n)&&128<=n&&n<=max&&n%32===0;
 
 export function buildBackgroundSeedVR2Graph(frameCount=WAN_I2V_LENGTH,{npc=false}={}){
@@ -73,15 +74,16 @@ export function createSeedVR2Upscaler({binding,ports={}}){
    try{await inspect(binding,cache);}
    catch{throw failure('BACKGROUND_SEEDVR2_UNAVAILABLE');}
   },
-  async render({dir,output,signal,profile}){
+  async render({dir,output,signal,profile,backgroundDerivative=false}){
    if(busy||unsafe)throw failure('BACKGROUND_SEEDVR2_SLOT_UNAVAILABLE',false);
    busy=true;
    let state;
    try{
     const timeout=AbortSignal.any([signal,AbortSignal.timeout(30*60_000)]);
     timeout.throwIfAborted();
-    const npc=profile==='npc-scale',max=npc?2048:512,limit=npc?8*1024*1024:maxFrameBytes;
-    need((profile===undefined||npc)&&output?.fps===WAN_I2V_FPS&&grid(output.width,max)&&grid(output.height,max)&&Array.isArray(output.frames),
+    const npc=profile==='npc-scale',max=npc?2048:512,limit=backgroundDerivative?largeFrameBytes:npc?8*1024*1024:maxFrameBytes;
+    need((profile===undefined||npc)&&!(npc&&backgroundDerivative)&&output?.fps===WAN_I2V_FPS&&
+     (backgroundDerivative?Number.isSafeInteger(output.width)&&Number.isSafeInteger(output.height)&&output.width>=128&&output.height>=128&&output.width<=2560&&output.width*9===output.height*16:grid(output.width,max)&&grid(output.height,max))&&Array.isArray(output.frames),
      'BACKGROUND_SEEDVR2_INPUT_SHAPE');
     const frameCount=output.frames.length,{prompt,saveId}=buildBackgroundSeedVR2Graph(frameCount,{npc});
     await inspect(binding,cache);
@@ -93,7 +95,7 @@ export function createSeedVR2Upscaler({binding,ports={}}){
      await symlink(join(binding.modelsRoot,name),join(models,scope,name));
     }
     for(const [i,bytes] of output.frames.entries()){
-     const shape=png(bytes,limit,{rgb:true});
+     const shape=png(bytes,limit,{rgb:true,largeBackground:backgroundDerivative});
      need(shape.width===output.width&&shape.height===output.height,'BACKGROUND_SEEDVR2_INPUT_SHAPE');
      await writeFile(join(input,inputFile(i)),bytes,{mode:0o600,flag:'wx'});
     }
@@ -132,7 +134,7 @@ export function createSeedVR2Upscaler({binding,ports={}}){
      timeout.throwIfAborted();
      const path=join(out,outputFile(i)),stat=await lstat(path);
      need(stat.isFile()&&!stat.isSymbolicLink()&&stat.size<=limit&&bytes+stat.size<=backgroundUpscaleMaxBytes,'BACKGROUND_SEEDVR2_OUTPUT_BYTES');
-     const b=await readFile(path),shape=png(b,limit,{rgb:true});
+     const b=await readFile(path),shape=png(b,limit,{rgb:true,largeBackground:backgroundDerivative});
      need(b.length===stat.size&&shape.width===width&&shape.height===height,'BACKGROUND_SEEDVR2_OUTPUT_SHAPE');
      frames.push(b);bytes+=b.length;
     }

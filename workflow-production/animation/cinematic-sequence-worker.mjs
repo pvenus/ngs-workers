@@ -25,6 +25,7 @@ export function cinematicUpscaleTitle(original,now=Date.now()){
  return [...prior].slice(0,120-[...suffix].length).join('').trimEnd()+suffix;
 }
 export const sequenceKey='cinematic_sequence_render',sequenceTaskType='cinematic.sequence.generate.render';
+const backgroundUpscaleType='background.animation.upscale',backgroundUpscaleSchema='ngs.background-animation-upscale.v1',backgroundUpscaleKey='background_animation_upscale';
 const upscaleType='cinematic.sequence.upscale',upscaleSchema='ngs.cinematic-sequence-upscale.v1',upscaleKey='cinematic_sequence_upscale';
 const upscaleInputKeys=['sequenceId','sourceSha256','expectedRevision','playback'];
 const sequencePath='/v1/cinematics/ownership/workflow-sequence',sequenceCapability='workflow.cinematic-sequence-write.v1';
@@ -60,9 +61,10 @@ const scope=`r.state='planned' AND r.reason IS NULL AND r.project_id=?
  ` AND ((r.request_type=? AND r.schema_version IN (?,?) AND t.task_type=? AND t.task_key=? AND t.depends_on_task_id IS NULL)
   OR (r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.task_key IN (?,?) AND t.depends_on_task_id IS NULL)
   OR (r.request_type=? AND r.schema_version IN (?,?) AND t.task_key IN (${stagedKeys.map(()=>'?').join(',')}))
+  OR (r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.task_key=? AND t.depends_on_task_id IS NULL)
   OR (r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.task_key=? AND t.depends_on_task_id IS NULL))`;
 const args=[projectId,workerType,sequenceType,sequenceSchema,namedSchema,sequenceTaskType,sequenceKey,
- backgroundType,backgroundSchema,backgroundType,backgroundKeys.cinematic,backgroundKeys.pixel,backgroundType,backgroundStageSchema,spiritualStageSchema,...stagedKeys,upscaleType,upscaleSchema,upscaleType,upscaleKey];
+ backgroundType,backgroundSchema,backgroundType,backgroundKeys.cinematic,backgroundKeys.pixel,backgroundType,backgroundStageSchema,spiritualStageSchema,...stagedKeys,upscaleType,upscaleSchema,upscaleType,upscaleKey,backgroundUpscaleType,backgroundUpscaleSchema,backgroundUpscaleType,backgroundUpscaleKey];
 const taskIdFor=(id,key)=>'workflow.task.'+sha(canonical([id,key]));
 const refFor=id=>projectId+'/cinematics/sequences/'+id+'/manifest.json';
 const inputKeys=['sourceSha256','motionPrompt','playback'];
@@ -78,8 +80,8 @@ export function chooseCinematicSequence(dbPath,{allowUpscale=false}={}){
  try{
   protectSchema(db);
   return db.prepare(`SELECT t.task_id AS taskId,r.official_request_id AS officialRequestId
-   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${scope} AND (?=1 OR r.request_type<>?) AND ${workflowTaskEligibleSql(db, 't')}
-   ORDER BY r.registered_at,r.official_request_id,t.task_id LIMIT 1`).get(...args,Number(allowUpscale),upscaleType)??null;
+   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${scope} AND (?=1 OR r.request_type NOT IN (?,?)) AND ${workflowTaskEligibleSql(db, 't')}
+   ORDER BY r.registered_at,r.official_request_id,t.task_id LIMIT 1`).get(...args,Number(allowUpscale),upscaleType,backgroundUpscaleType)??null;
  }finally{db.close();}
 }
 function candidate(db,t,stamp){
@@ -90,15 +92,16 @@ function candidate(db,t,stamp){
   .get(...args,t.taskId,t.officialRequestId,...(running?[stamp]:[]));
  if(!row)return null;
  const p=JSON.parse(row.payload);
- if(row.request_type===upscaleType){
-  require(exact(p,['schemaVersion','projectId',...upscaleInputKeys])&&p.schemaVersion===upscaleSchema&&p.projectId===projectId&&
+ if([upscaleType,backgroundUpscaleType].includes(row.request_type)){
+  const backgroundDerivative=row.request_type===backgroundUpscaleType;
+  require(exact(p,['schemaVersion','projectId',...upscaleInputKeys])&&p.schemaVersion===(backgroundDerivative?backgroundUpscaleSchema:upscaleSchema)&&p.projectId===projectId&&
    hash(p.sourceSha256)&&typeof p.sequenceId==='string'&&p.sequenceId.length===81&&oid.test(p.sequenceId)&&p.sequenceId!==t.officialRequestId&&
    Number.isSafeInteger(p.expectedRevision)&&p.expectedRevision>=0&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&validSequencePlayback(p.playback)&&
    canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
   const input=Object.fromEntries(upscaleInputKeys.map(k=>[k,p[k]]));
-  require(canonical(input)===row.task_input&&row.task_id===taskIdFor(t.officialRequestId,upscaleKey)&&
+  require(canonical(input)===row.task_input&&row.task_id===taskIdFor(t.officialRequestId,backgroundDerivative?backgroundUpscaleKey:upscaleKey)&&
     db.prepare('SELECT count(*) AS n FROM workflow_tasks WHERE official_request_id=?').get(t.officialRequestId).n===1);
-  return {row,input,resultId:t.officialRequestId,derive:true};
+  return {row,input,resultId:t.officialRequestId,derive:true,backgroundDerivative};
  }
  require(p?.projectId===projectId&&validCutscenePrompt(p.motionPrompt)&&(p.schemaVersion===namedSchema?validTitle(p.title):validSequencePlayback(p.playback))&&
   canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
@@ -139,7 +142,7 @@ function candidate(db,t,stamp){
 }
 
 function claimSequence(db,t){
- require(typeof t?.officialRequestId==='string'&&t.officialRequestId.length===81&&oid.test(t.officialRequestId)&&[upscaleKey,sequenceKey,...Object.values(backgroundKeys),...stagedKeys].some(key=>t.taskId===taskIdFor(t.officialRequestId,key)));
+ require(typeof t?.officialRequestId==='string'&&t.officialRequestId.length===81&&oid.test(t.officialRequestId)&&[upscaleKey,backgroundUpscaleKey,sequenceKey,...Object.values(backgroundKeys),...stagedKeys].some(key=>t.taskId===taskIdFor(t.officialRequestId,key)));
  return tx(db,()=>{
   const found=candidate(db,t);
   if(!found)return null;
@@ -165,7 +168,7 @@ export const cinematicSequencePorts=local=>({
    return exact(v,['enabled','schemaVersion'])&&v.enabled===true&&v.schemaVersion==='workflow.cinematic-sequence-upscale.v1';
   }catch{return false;}
  },
- inputFrame:(claim,index,signal)=>local(sequencePath+'/upscale-input-frame',{body:{claim,index},signal,maxJsonBytes:6*1024*1024}),
+ inputFrame:(claim,index,signal)=>local(sequencePath+'/upscale-input-frame',{body:{claim,index},signal,maxJsonBytes:24*1024*1024,timeout:40_000}),
  read:(claim,signal)=>local(sequencePath+'/read',{body:{claim},signal,maxJsonBytes:64*1024}),
  asset:(claim,signal)=>local(sequencePath+'/asset',{body:{claim},signal,binary:true,maxBinaryBytes:backgroundQhdBytes}),
  stage:(claim,frame)=>local(sequencePath+'/frame',{body:{claim,frame},timeout:40_000,maxJsonBytes:4096}),
@@ -188,15 +191,15 @@ export function sampleCompactAnimation(output){
  require(output?.frames.length===WAN_I2V_SHORT_LENGTH,'CINEMATIC_SEQUENCE_COMPACT_INPUT');
  return {...output,frames:output.frames.slice(0,16).filter((_,i)=>i%2===0)};
 }
-function nativeManifest(output,id,input,upscale,frameCount=WAN_I2V_LENGTH){
+function nativeManifest(output,id,input,upscale,frameCount=WAN_I2V_LENGTH,backgroundDerivative=false){
  const qhd=Boolean(upscale?.finalGeometry);
  const outputGrid=upscale?n=>grid(n*(upscale.pixelCorrection?.downscale??1)/backgroundUpscaleScale):grid;
  const budget=upscale?backgroundUpscaleMaxBytes:maxBundleBytes;
- require(exact(output,['frames','width','height','fps'])&&output.fps===WAN_I2V_FPS&&(qhd?frameCount===8&&isBackgroundQhd(output.width,output.height):outputGrid(output.width)&&outputGrid(output.height))&&
+ require(exact(output,['frames','width','height','fps'])&&output.fps===WAN_I2V_FPS&&(backgroundDerivative?output.width<=5120&&output.width*9===output.height*16:qhd?frameCount===8&&isBackgroundQhd(output.width,output.height):outputGrid(output.width)&&outputGrid(output.height))&&
   Array.isArray(output.frames)&&output.frames.length===frameCount,'CINEMATIC_SEQUENCE_RENDER_SHAPE');
  let total=0;
  const frames=Array.from(output.frames,(buffer,index)=>{
-  const shape=png(buffer,qhd?backgroundQhdBytes:maxFrameBytes,{rgb:true});total+=buffer.length;
+  const shape=png(buffer,qhd||backgroundDerivative?backgroundQhdBytes:maxFrameBytes,{rgb:true,largeBackground:backgroundDerivative});total+=buffer.length;
   require(shape.width===output.width&&shape.height===output.height&&total<=budget,'CINEMATIC_SEQUENCE_FRAME_SHAPE');
   return {index,sha256:sha(buffer),bytes:buffer.length};
  });
@@ -210,7 +213,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
  if(signal.aborted)return {state:'stale',taskId:t.taskId};
  const found=claimSequence(db,t);
  if(!found)return {state:'stale',taskId:t.taskId};
- const {claim,input,row,resultId,group,phase,prior,derive}=found;
+ const {claim,input,row,resultId,group,phase,prior,derive,backgroundDerivative}=found;
  const current=()=>{
   const next=candidate(db,t,claim.claimStamp);
   require(next&&canonical(next.prior??null)===canonical(prior??null)&&['payload','task_input','payload_sha256','registered_at'].every(k=>row[k]===next.row[k]),'CINEMATIC_SEQUENCE_CLAIM_CHANGED');
@@ -233,10 +236,11 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
   if(derive){
    const source=r?.original;
    require(exact(r,['input','original'])&&canonical(r.input)===canonical(input)&&
-    source?.schemaVersion==='ngs.cinematic-sequence-result.v1'&&!source.group&&!source.upscale&&
+    source?.schemaVersion==='ngs.cinematic-sequence-result.v1'&&(backgroundDerivative?source.group&&!source.upscale?.sourceSequenceId:!source.group&&!source.upscale)&&
     source.officialRequestId===input.sequenceId&&source.sourceSha256===input.sourceSha256&&
-    source.masterFps===WAN_I2V_FPS&&source.frameCount===WAN_I2V_LENGTH&&source.frames?.length===WAN_I2V_LENGTH&&
-    grid(source.width)&&grid(source.height),'CINEMATIC_UPSCALE_SOURCE');
+    source.masterFps===WAN_I2V_FPS&&source.frameCount===(backgroundDerivative&&compactPlayback(input.playback)?8:WAN_I2V_LENGTH)&&source.frames?.length===source.frameCount&&
+    (backgroundDerivative?source.width*9===source.height*16&&source.width<=2560:grid(source.width)&&grid(source.height)),'CINEMATIC_UPSCALE_SOURCE');
+   const sourceFrameLimit=backgroundDerivative?backgroundQhdBytes:maxFrameBytes;
    require(typeof runUpscale==='function','CINEMATIC_UPSCALE_MODEL_UNAVAILABLE');
    stage='upscale_preflight';if(probeUpscale)await probeUpscale();
    stage='read_frames';
@@ -245,20 +249,22 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
     signal.throwIfAborted();
     const f=await ports.inputFrame(claim,index,signal);
     require(exact(f,['index','bytes','sha256','base64'])&&meta.index===index&&f.index===index&&f.bytes===meta.bytes&&
-     hash(f.sha256)&&f.sha256===meta.sha256&&typeof f.base64==='string'&&f.base64.length<=4*Math.ceil(maxFrameBytes/3),'CINEMATIC_UPSCALE_FRAME_RECEIPT');
-    const bytes=Buffer.from(f.base64,'base64'),shape=png(bytes,maxFrameBytes,{rgb:true});
+     hash(f.sha256)&&f.sha256===meta.sha256&&typeof f.base64==='string'&&f.base64.length<=4*Math.ceil(sourceFrameLimit/3),'CINEMATIC_UPSCALE_FRAME_RECEIPT');
+    const bytes=Buffer.from(f.base64,'base64'),shape=png(bytes,sourceFrameLimit,{rgb:true});
     total+=bytes.length;
     require(bytes.length===meta.bytes&&sha(bytes)===meta.sha256&&shape.width===source.width&&shape.height===source.height&&
-     total<=maxBundleBytes,'CINEMATIC_UPSCALE_FRAME_INTEGRITY');
+     total<=(backgroundDerivative?backgroundUpscaleMaxBytes:maxBundleBytes),'CINEMATIC_UPSCALE_FRAME_INTEGRITY');
     frames.push(bytes);
    }
    signal.throwIfAborted();tx(db,current);dir=await makeDir();
    stage='upscale';
-   try{output=await runUpscale({dir,output:{frames,width:source.width,height:source.height,fps:WAN_I2V_FPS},signal});}
+   try{output=await runUpscale({dir,output:{frames,width:source.width,height:source.height,fps:WAN_I2V_FPS},signal,...(backgroundDerivative?{backgroundDerivative:true}:{})});}
    catch(e){unknownStop=e?.rendererJoined!==true;throw e;}
    stage='validate_upscale';
    require(output?.width===source.width*2&&output?.height===source.height*2,'CINEMATIC_UPSCALE_OUTPUT_GEOMETRY');
-   manifest=nativeManifest(output,resultId,{...input,title:cinematicUpscaleTitle(source)},{model:backgroundUpscaleModel,scale:2,sourceWidth:source.width,sourceHeight:source.height,sourceSequenceId:input.sequenceId});
+   const upscale={model:backgroundUpscaleModel,scale:2,sourceWidth:source.width,sourceHeight:source.height,sourceSequenceId:input.sequenceId};
+   manifest=backgroundDerivative?{...nativeManifest(output,resultId,input,upscale,source.frameCount,true),group:{...source.group,requestId:resultId}}:
+    nativeManifest(output,resultId,{...input,title:cinematicUpscaleTitle(source)},upscale);
   }else{
   const pinned=async()=>{
    const source=await ports.asset(claim,signal),shape=png(source,backgroundQhdBytes);
@@ -311,6 +317,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
    }else{
     stage='verify_publish_input';output=prev.output;manifest={...prev.manifest,group};
     require(manifest.upscale&&(group.variant!=='pixel'||manifest.upscale.pixelCorrection),'CINEMATIC_SEQUENCE_PUBLICATION_INPUT');
+    if(row.schema_version===spiritualStageSchema)require(output.width*9===output.height*16,'BACKGROUND_ANIMATION_16_9_REQUIRED');
     if(short&&manifest.upscale.sourceWidth===backgroundQhdWan.width&&manifest.upscale.sourceHeight===backgroundQhdWan.height){
      stage='finalize_qhd';
      const frames=[];
