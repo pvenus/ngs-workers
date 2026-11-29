@@ -121,8 +121,29 @@ def process_background(raw,source_sha):
     return stream.getvalue()
 
 
+def process_production(raw,stage,w,h):
+    if not 0<w<=1024 or not 0<h<=1024:
+        raise ValueError('PORTRAIT_PRODUCTION_CANVAS')
+    with Image.open(io.BytesIO(raw)) as png:
+        if png.format!='PNG' or getattr(png,'n_frames',1)!=1 or png.width*png.height>8_388_608:
+            raise ValueError('PORTRAIT_PRODUCTION_SOURCE')
+        source=png.convert('RGBA')
+    if stage=='portrait-quarter':
+        if (w,h)!=tuple((x+2)//4 for x in source.size):raise ValueError('PORTRAIT_PRODUCTION_QUARTER')
+        output=source.resize((w,h),Image.Resampling.LANCZOS)
+    elif stage=='portrait-pixel':
+        if source.size!=(w,h):raise ValueError('PORTRAIT_PRODUCTION_PIXEL_GEOMETRY')
+        pixels=source.get_flattened_data() if hasattr(source,'get_flattened_data') else source.getdata()
+        output=Image.new('RGBA',(w,h))
+        output.putdata(correct_pixels([(*p[:3],255) if p[3]>=ALPHA else (0,0,0,0) for p in pixels]))
+    else:raise ValueError('PORTRAIT_PRODUCTION_STAGE')
+    data=io.BytesIO();output.save(data,format='PNG',optimize=False)
+    return data.getvalue()
+
 if __name__=='__main__':
     root=Path(sys.argv[1])
     raw=(root/'source.png').read_bytes()
-    result=process_background(raw,sys.argv[3]) if len(sys.argv)==4 and sys.argv[2]=='background' else process(raw)
+    if len(sys.argv)==5 and sys.argv[2] in ('portrait-quarter','portrait-pixel'):
+        result=process_production(raw,sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
+    else:result=process_background(raw,sys.argv[3]) if len(sys.argv)==4 and sys.argv[2]=='background' else process(raw)
     (root/'pixel.png').write_bytes(result)

@@ -1,3 +1,5 @@
+import {productionPorts,nextProduction,runProduction,recoverProductionReads} from './portrait-production-runner.mjs';
+import {createProductionPostRenderer} from './portrait-production-render.mjs';
 import {effectTrimPorts,nextEffectTrim,runEffectTrim} from './effect-silence-worker.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
@@ -30,8 +32,9 @@ async function main(){
  const pds=postprocessPorts(),presetPds=presetPostprocessPorts();
  const propPds=propStagePorts();
  const bgPds=backgroundPixelPorts();
- const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts();
- let render,renderProp,renderBG,renderCrop;
+ const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts(),productionPds=productionPorts();
+ let render,renderProp,renderBG,renderCrop,renderProduction;
+ void createProductionPostRenderer(options.configPath).then(value=>{renderProduction=value;}).catch(()=>{});
  void createCinematicCropRenderer(options).then(value=>{renderCrop=value;}).catch(()=>{});
  void createBackgroundPixelRenderer(options).then(value=>{renderBG=value;}).catch(()=>{});
  // Existing NPC alpha/pixel setup never blocks or becomes a dependency of the
@@ -55,12 +58,16 @@ async function main(){
     const bgReady=Boolean(renderBG)&&await bgPds.ready(stop.signal);
     const cropReady=Boolean(renderCrop)&&await cropPds.ready(stop.signal);
     const effectReady=await effectPds.ready(stop.signal);
-    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady||effectReady;
+    const productionReady=Boolean(renderProduction)&&await productionPds.ready(stop.signal);
+    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady||effectReady||productionReady;
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;
     const available=!stop.signal.aborted;
     const effect=available&&effectReady&&nextEffectTrim(options.dbPath);
+    if(available&&productionReady)recoverProductionReads(options.dbPath,'postprocess');
+    const production=available&&productionReady&&nextProduction(options.dbPath,'postprocess');
     if(effect)result=await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal});
+    else if(production)result=await runProduction({...options,...production,lane:'postprocess',pds:productionPds,render:renderProduction,signal:stop.signal});
     else{
      const target=available&&(frames||portraits)&&nextPostprocessFromPath(options.dbPath,{frames,portraits});
      const preset=available&&!target&&motion&&choosePresetPostprocess(options.dbPath);

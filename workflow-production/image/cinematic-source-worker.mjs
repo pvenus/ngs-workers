@@ -1,3 +1,4 @@
+import {productionSchema} from './portrait-production-contract.mjs';
 import {eightType,eightSchema,eightInputs,eightInput,eightRef,validateEight} from './portrait-eight-contract.mjs';
 import {namedPortraitType,namedPortraitSchema,namedPortraitTask,namedPortraitInput,namedPortraitFields,namedPortraitRef} from './named-portrait-contract.mjs';
 import {backgroundQhdBytes,isBackgroundStill} from './background-qhd.mjs';
@@ -122,7 +123,22 @@ export function sourceGeometry(png,{background=false}={}){
  require(png[24]===8&&[2,6].includes(png[25]),'CINEMATIC_SOURCE_PNG_INVALID');
  return {width,height};
 }
-export const nextCinematicSourceFromPath=(dbPath,operation=sourceType)=>operation===eightType?nextEightWayFromPath(dbPath):nextWorkflowTaskFromPath(dbPath,
+function nextNamed(dbPath){
+ assertDatabasePath(dbPath);
+ const db=new DatabaseSync(dbPath,{readOnly:true,timeout:1500});
+ try{
+  protectSchema(db);
+  return db.prepare(`SELECT t.task_id AS taskId,t.official_request_id AS officialRequestId
+   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
+   WHERE r.state='planned' AND r.reason IS NULL AND r.request_type=? AND r.schema_version IN (?,?)
+   AND t.task_type=? AND t.task_key=? AND t.worker_type='image' AND t.result_ref IS NULL AND ${workflowTaskEligibleSql(db,'t')}
+   AND EXISTS(SELECT 1 FROM workflow_tasks p WHERE p.task_id=t.depends_on_task_id AND p.official_request_id=t.official_request_id
+    AND p.task_key='planning_add' AND p.status='completed')
+   ORDER BY r.registered_at,t.official_request_id LIMIT 1`)
+   .get(namedPortraitType,namedPortraitSchema,productionSchema,namedPortraitType,namedPortraitTask)??null;
+ }finally{db.close();}
+}
+export const nextCinematicSourceFromPath=(dbPath,operation=sourceType)=>operation===namedPortraitType?nextNamed(dbPath):operation===eightType?nextEightWayFromPath(dbPath):nextWorkflowTaskFromPath(dbPath,
  {workerType,taskType:sourceProfiles[operation].type,taskKey:sourceProfiles[operation].key,predecessorKey:sourceProfiles[operation].named?'planning_add':sourceProfiles[operation].chain===2?chainKeys[0]:null});
 export function nextEightWayFromPath(dbPath){
  assertDatabasePath(dbPath);
@@ -151,9 +167,9 @@ function tx(db,fn){
 function candidate(db,t,stamp){
  const running=stamp!==undefined;
  const row=db.prepare(`SELECT t.*,r.payload,r.payload_sha256,r.registered_at
-  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${scope}
+  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${t.profile.named?scope.replace('r.schema_version=?','(r.schema_version=? OR r.schema_version=?)'):scope}
   AND t.task_id=? AND t.official_request_id=? AND ${running?"t.status='running' AND t.updated_at=?":workflowTaskEligibleSql(db,'t')}`)
-  .get(...args(t.profile),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
+  .get(...(t.profile.named?[projectId,t.profile.type,t.profile.schema,productionSchema,workerType,t.profile.type,t.profile.key]:args(t.profile)),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
  if(!row)return null;
  const p=JSON.parse(row.payload),background=t.profile.type===backgroundSourceType||Boolean(t.profile.chain);
  if(t.profile.eight){
@@ -164,11 +180,12 @@ function candidate(db,t,stamp){
  }
  const fields=t.profile.named?namedPortraitFields:t.profile.ui?uiInputKeys:background?Object.keys(backgroundLims):inputKeys;
  const valid=t.profile.named?namedPortraitInput:t.profile.ui?uiInput:background?validBackground:validCinematicSource;
- require(exact(p,['schemaVersion','projectId',...fields])&&p.schemaVersion===t.profile.schema&&p.projectId===projectId&&
+ require(exact(p,['schemaVersion','projectId',...fields])&&(p.schemaVersion===t.profile.schema||t.profile.named&&p.schemaVersion===productionSchema)&&p.projectId===projectId&&
   canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
  const input=Object.fromEntries(fields.map(k=>[k,p[k]]));
  require(valid(input)&&canonical(input)===row.task_input);
- const tasks=db.prepare('SELECT task_id,task_key,task_type,worker_type,task_input,depends_on_task_id,status FROM workflow_tasks WHERE official_request_id=? LIMIT 4').all(t.officialRequestId);
+ const tasks=db.prepare(`SELECT task_id,task_key,task_type,worker_type,task_input,depends_on_task_id,status FROM workflow_tasks
+  WHERE official_request_id=? AND (?=0 OR task_key IN ('planning_add','npc_portrait_add')) LIMIT 4`).all(t.officialRequestId,Number(Boolean(t.profile.named)));
  if(t.profile.chain){
   require(tasks.length===3&&chainKeys.every((key,i)=>{
    const q=tasks.find(v=>v.task_key===key),id=key=>taskIdFor(t.officialRequestId,{key});

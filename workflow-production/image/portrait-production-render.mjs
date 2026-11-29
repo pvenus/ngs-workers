@@ -1,0 +1,32 @@
+import {promisify} from 'node:util';
+import {execFile} from 'node:child_process';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {dimensions} from './portrait-production-runner.mjs';
+const exec=promisify(execFile);
+const ffmpeg='/opt/homebrew/bin/ffmpeg';
+async function fit(bytes,width,height,signal){
+ const [w,h]=dimensions(bytes);if(w===width&&h===height)return bytes;
+ const dir=await mkdtemp(join(tmpdir(),'ngs-pixel-canvas-'));
+ try{
+  const input=join(dir,'candidate.png'),output=join(dir,'fit.png');
+  await writeFile(input,bytes,{mode:0o600});
+  await exec(ffmpeg,['-v','error','-threads','1','-i',input,'-vf',
+   `format=rgba,scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=neighbor,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1`,
+   '-frames:v','1','-threads','1','-pix_fmt','rgba',output],{signal,timeout:20000,maxBuffer:16384});
+  return await readFile(output);
+ }finally{await rm(dir,{recursive:true,force:true});}
+}
+export function productionImageRenderer(render){
+ return async (b,_raw,oid,signal)=>{
+  const raw=b.stage==='original';
+  const input={character:b.character,artDirection:raw?'Keep the exact original identity, pose, palette and framing. Do not redesign the character.':
+   `At the exact ${b.width} × ${b.height} logical pixel canvas, preserve the supplied transparent pose and framing. Use hand-placed SD pixel art, coherent clusters, crisp edges, and no blur.`,
+   poseDirection:raw?'Rotate the view of the exact new source portrait.':'Use the exact viewpoint and silhouette of the supplied quarter-size image. Do not change direction, pose, or equipment.',
+   imageStyle:raw?'original-eight-way.v1':'production-pixel.v1',posePreset:'named-'+b.key,
+   direction:b.direction,generationId:oid,reference:b.reference};
+  const png=await render(input,{signal});
+  return raw?png:fit(png,b.width,b.height,signal);
+ };
+}

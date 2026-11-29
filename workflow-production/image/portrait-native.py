@@ -184,7 +184,11 @@ def prompt(data, pairs, direction_views):
         values = {key: data[key] for key in ("character", "intent", "planningContent", "conceptSources")}
         return guidance + guard + json.dumps(values, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     if "artDirection" in data:
-        if data.get("imageStyle") == "original-eight-way.v1":
+        if data.get("imageStyle") == "production-pixel.v1":
+            guidance = ("Redraw one full-body SD pixel-art sprite using the supplied angle, without rotating the image or "
+                        "changing proportions, pose, outfit, age, palette, and carried items. Use deliberately placed crisp "
+                        "pixel clusters, restrained colors, clear silhouette, with transparent background. ")
+        elif data.get("imageStyle") == "original-eight-way.v1":
             guidance = ("Render one original full-body rotation view from " + direction_views[data["direction"]] +
                         ". Turn the camera around the same character in depth; do not mirror or rotate a flat image. "
                         "Keep the same pose, age, face, proportions, outfit, colors and carried objects. "
@@ -570,7 +574,9 @@ def run(session, call, path, expected):
             original = modern and data.get("imageStyle") == "original-portrait.v1" and data.get("posePreset") == "combat" and "direction" not in data
             named = (modern and data.get("imageStyle") == "named-portrait.v1" and "direction" not in data and
                      isinstance(data.get("posePreset"), str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", data["posePreset"]))
-            eight = (modern and data.get("imageStyle") == "original-eight-way.v1" and data.get("direction") in direction_views and
+            prod_pixel = modern and data.get("imageStyle") == "production-pixel.v1"
+            eight = (modern and (data.get("imageStyle") == "original-eight-way.v1" or prod_pixel) and
+                     (data.get("direction") in direction_views or (prod_pixel and data.get("direction") == "center")) and
                      isinstance(data.get("posePreset"),str) and re.fullmatch(r"(?:standard-(?:representative|idle|combat)|named-[a-z0-9][a-z0-9_-]{0,47})",data["posePreset"]) and
                      isinstance(data.get("generationId"),str) and re.fullmatch(r"request\.official\.[a-f0-9]{64}",data["generationId"]))
             if eight:
@@ -579,7 +585,7 @@ def run(session, call, path, expected):
                 raise ValueError("IMAGE_NATIVE_INPUT_INVALID")
             base |= {"imageStyle", "posePreset"}
         if (set(data) not in (base, base | {"reference"}, base | {"direction", "reference"}) or stopped.is_set() or
-                ("direction" in data and data["direction"] not in direction_views)):
+                ("direction" in data and data["direction"] not in direction_views and not (data.get("imageStyle")=="production-pixel.v1" and data["direction"]=="center"))):
             raise ValueError("IMAGE_NATIVE_INPUT_INVALID")
         if modern:
             if any(not isinstance(data[k], str) or not data[k].strip() for k in ("artDirection", "poseDirection")):

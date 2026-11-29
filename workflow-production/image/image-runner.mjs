@@ -1,3 +1,5 @@
+import {productionType} from './portrait-production-contract.mjs';
+import {nextProduction,runProduction} from './portrait-production-runner.mjs';
 import {oldestRunnable} from './workflow-ready.mjs';
 import {sourceType,backgroundSourceType,backgroundCineOperation,backgroundDraftOperation,nextCinematicSourceFromPath,runCinematicSourceFromPath,uiOperations,runUiAssetFromPath} from './cinematic-source-worker.mjs';
 import {propBaseOperations,nextPropBaseFromPath,runPropBaseFromPath} from './prop-base-worker.mjs';
@@ -31,15 +33,16 @@ export async function imageHealth({dbPath,pds,providerReady,signal,operation=POR
 }
 
 export function selectImageTasks(dbPath){
+ const production=nextProduction(dbPath,'image');
  const motion=nextMotionImageFromPath(dbPath);
  const prop=nextPropImageFromPath(dbPath);
  const source=nextCinematicSourceFromPath(dbPath),background=nextCinematicSourceFromPath(dbPath,backgroundSourceType);
  const chain=[backgroundCineOperation,backgroundDraftOperation,...uiOperations].map(operation=>{const row=nextCinematicSourceFromPath(dbPath,operation);return row&&{...row,operation};});
- return oldestRunnable(dbPath,[...portraitCandidatesFromPath(dbPath),
+ return oldestRunnable(dbPath,[...portraitCandidatesFromPath(dbPath),production&&{...production,operation:productionType},
   motion&&{...motion,operation:motionImageOperation},prop&&{...prop,operation:propImageOperation},
   nextPropBaseFromPath(dbPath),...chain,source&&{...source,operation:sourceType},background&&{...background,operation:backgroundSourceType}]);
 }
-const executeImage=options=>uiOperations.includes(options.operation)?runUiAssetFromPath(options):[sourceType,backgroundSourceType,backgroundCineOperation,backgroundDraftOperation].includes(options.operation)?runCinematicSourceFromPath(options):Object.hasOwn(propBaseOperations,options.operation)?runPropBaseFromPath(options):options.operation===propImageOperation?runPropImageFromPath(options):options.operation===motionImageOperation?runMotionImageFromPath(options):runPortraitFromPath(options);
+const executeImage=options=>options.operation===productionType?runProduction({...options,lane:'image',pds:options.productionPds,render:options.renderProduction}):uiOperations.includes(options.operation)?runUiAssetFromPath(options):[sourceType,backgroundSourceType,backgroundCineOperation,backgroundDraftOperation].includes(options.operation)?runCinematicSourceFromPath(options):Object.hasOwn(propBaseOperations,options.operation)?runPropBaseFromPath(options):options.operation===propImageOperation?runPropImageFromPath(options):options.operation===motionImageOperation?runMotionImageFromPath(options):runPortraitFromPath(options);
 
 /** At most one claimed image task per tick; bypasses lost claims, never reclaims running rows. */
 export async function imageTick(options,{select=selectImageTasks,execute=executeImage,check=imageHealth}={}){
@@ -60,7 +63,8 @@ export async function imageTick(options,{select=selectImageTasks,execute=execute
   let current;
   for(const target of targets){
    if(skipped.has(target.taskId))continue;
-   if(target.operation&&target.operation!==PORTRAIT&&!await options.pds.capability(signal,target.operation))continue;
+   if(target.operation===productionType){if(!await options.productionPds?.ready(signal))continue;}
+   else if(target.operation&&target.operation!==PORTRAIT&&!await options.pds.capability(signal,target.operation))continue;
    if(stopping())return {state:'stopping'};
    current=target;break;
   }

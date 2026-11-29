@@ -1,3 +1,5 @@
+import {productionPorts,recoverProductionReads} from './portrait-production-runner.mjs';
+import {productionImageRenderer} from './portrait-production-render.mjs';
 import {createImageSlot,imageSlotIdentity} from './image-slot.mjs';
 import {detectLostPortraitReadsFromPath} from './portrait-read-owner.mjs';
 import {imageOperations} from './worker.mjs';
@@ -27,6 +29,7 @@ try{
  const heartbeat=startImageHeartbeat({pds,signal,serverName});
  const onHealth=heartbeat.setReady;
  const render=(...args)=>(renderPort??=createPortraitRenderer())(...args);
+ const productionPds=productionPorts(),renderProduction=productionImageRenderer(render);
  const renderNeutral=(...args)=>(neutralRenderPort??=createNeutralReferenceRenderer())(...args);
  const renderProp=(...args)=>(propRenderPort??=createPropImageRenderer())(...args);
  const renderCinematicSource=(...args)=>(cinematicSourcePort??=createCinematicSourceRenderer())(...args);
@@ -41,9 +44,10 @@ try{
     const health=await imageHealth({...settings,pds,providerReady,signal});onHealth(health.ready===true);
     result={state:health.ready?'draining':'not_ready',...(health.code?{code:health.code}:{})};
    }else{
+   if(settings.mode==='run'&&!admissionSignal.aborted)recoverProductionReads(settings.dbPath,'image');
    if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,sourceType,backgroundSourceType,...Object.keys(propBaseOperations),...uiOperations]))
     console.log(JSON.stringify({service:serverName,...failure}));
-   result=await imageTick({...settings,pds,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderUiAsset,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
+   result=await imageTick({...settings,pds,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderUiAsset,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
    }
   }
   catch{onHealth(false);result={state:'not_ready',code:'IMAGE_WORKER_OPERATION_FAILED'};}finally{release?.();}
