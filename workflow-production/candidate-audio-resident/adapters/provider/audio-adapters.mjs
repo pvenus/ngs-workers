@@ -1,4 +1,5 @@
 /** HQ-only BGM port for the common worker; unconfigured until trusted assembly. */
+import {createSoundEffectAdapter} from './sound-effect.mjs';
 import {spawn} from 'node:child_process';
 import {homedir} from 'node:os';
 import {isAbsolute,join,normalize} from 'node:path';
@@ -83,7 +84,7 @@ function launch(binary,argv,value,signal,spawnProcess,overrides={}){
 export function createAudioAdapters({
  pythonPath='/opt/homebrew/bin/python3.12',helper=defaultHelper,
  hqBinding=join(homedir(),'Workspaces/Workers/config/ngs-music-hq.private.json'),
- spawnProcess=spawn,resident=false,idleMs=warmIdleMs,
+ spawnProcess=spawn,resident=false,idleMs=warmIdleMs,effectRuntime=null,
 }={}){
  if(![pythonPath,helper,hqBinding].every(abs)||typeof spawnProcess!=='function'||typeof resident!=='boolean'||
     !Number.isSafeInteger(idleMs)||idleMs<1)throw fail('AUDIO_ONE_CONFIGURATION');
@@ -116,7 +117,7 @@ export function createAudioAdapters({
   return await launch(separatorPython,['-I','-B',separationHelper],bytes,signal,spawnProcess,
     {OMP_NUM_THREADS:'3',OPENBLAS_NUM_THREADS:'1',VECLIB_MAXIMUM_THREADS:'4',TORCH_FORCE_WEIGHTS_ONLY_LOAD:'1'});
  };
- const result={bgm,separate};
+ const result={bgm,separate,...(effectRuntime?{effect:createSoundEffectAdapter(effectRuntime,{spawnProcess})}:{})};
  if(bridge)Object.defineProperty(result,audioLifecycle,{value:Object.freeze(bridge)});
  return Object.freeze(result);
 }

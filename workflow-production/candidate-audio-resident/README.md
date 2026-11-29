@@ -1,6 +1,6 @@
 # Formal one-result BGM worker
 
-The only audio model configured for this worker is ACE-Step 1.5 XL-SFT + LM 4B HQ. No Turbo, effect, or TTS fallback. Accepts
+The BGM model configured for this worker is ACE-Step 1.5 XL-SFT + LM 4B HQ. No Turbo, effect, or TTS fallback for BGM. This lane accepts
 one official `audio.generate` / `audio_generate` / `audio` task, acknowledged by
 Request Service and bound to the exact Planner payload, whose only accepted
 kind is `bgm`. Fixed duration is 10–30 seconds; `durationSeconds: null`
@@ -118,3 +118,33 @@ the checkpoint, normalized audition configuration and source SHA-256s plus
 dependency versions before strict weights-only load. Provision reviewed
 artifacts separately; no downloads or fallback occur during a job. This
 runtime is never required for normal BGM generation.
+
+## Effect generation (Stable Audio 3 Small SFX)
+
+`audio.effect.generate` is a separate formal contract (`ngs.audio-effect-generate.v1`),
+with one `audio_effect_generate` claim on the existing audio worker. The exact
+approved prompt and 0.25–8 second duration go to the SFX-specific model, not
+ACE-Step, Master Concepts, Codex, or a hosted model. The adapter executes the
+pre-provisioned Apple Silicon MLX runtime only when its reviewed Small SFX
+checkpoint set is present. A missing installation disables only effect
+polling; no model download or fallback occurs in a job.
+
+The reviewed Stable Audio 3 optimized MLX files and Small SFX reference use
+the Stability AI Community License ([model card](https://huggingface.co/stabilityai/stable-audio-3-small-sfx),
+[optimized weights](https://huggingface.co/stabilityai/stable-audio-3-optimized),
+[license](https://stability.ai/license)). Model/runtime files are owner-local;
+the worker source bundle contains only its bounded adapter. To provision the
+tested Mac binding, keep the approved private runtime in
+`~/Workspaces/Workers/runtime/stable-audio-3-sfx-20261111` and its three pinned
+MLX assets in the already-installed HF snapshot. The worker verifies exact
+checkpoint paths, byte lengths and the audited MLX entrypoint hash; do not
+redirect model paths or accept installation requests through the formal API.
+
+PDS effect readiness is read separately at
+`/v1/audio/ownership/workflow-effect` (`workflow.audio-effect-write.v1`).
+The worker sends only `{claim,artifact}`, one 44.1 kHz stereo PCM16 WAV, no
+BPM, source concept or music metadata. PDS and Filex own publication and
+terminal completion at `canonical-files/binari/audio/effect/<officialRequestId>/`.
+The renderer applies bounded waveform gain and short edge fades, rejects
+silent/non-finite/grossly overloaded output, and never sends a temporary file
+name to PDS. All other audio ports remain independent.

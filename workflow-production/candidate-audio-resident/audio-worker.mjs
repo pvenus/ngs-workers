@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {buildPlan,exact} from './vendor/planner/planner.mjs';
 import {canonical} from './vendor/planner/envelope.mjs';
+import {audioEffectType,audioEffectTask,audioEffectRef} from './vendor/planner/audio-effect-envelope.mjs';
 import {audioSeparateType,audioSeparateTaskKey} from './vendor/planner/audio-separate-envelope.mjs';
 import {audioKind,audioRequestType,audioTaskKey} from './vendor/planner/audio-generate-envelope.mjs';
 import {assertDatabasePath,protectSchema,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
@@ -17,7 +18,7 @@ const sourceText=(value,max)=>typeof value==='string'&&value.isWellFormed()&&val
 const check=(pass,code)=>{if(!pass)throw Error(code);};
 const cancelled=signal=>check(!signal?.aborted,'AUDIO_CANCELLED');
 export class AudioDefinitelyRejected extends Error{}
-export function nextAudioFromPath(dbPath,{generate=true,separate=false}={}){
+export function nextAudioFromPath(dbPath,{generate=true,separate=false,effect=false}={}){
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath,{readOnly:true});
  try{
@@ -28,13 +29,16 @@ export function nextAudioFromPath(dbPath,{generate=true,separate=false}={}){
     AND t.worker_type=? AND t.depends_on_task_id IS NULL AND (
      (? AND r.request_type=? AND t.task_type=? AND t.task_key=? AND
       (CASE WHEN json_valid(t.task_input) THEN json_extract(t.task_input,'$.kind') END)=?) OR
+     (? AND r.request_type=? AND t.task_type=? AND t.task_key=?) OR
      (? AND r.request_type=? AND t.task_type=? AND t.task_key=?))
    ORDER BY r.registered_at,t.official_request_id,t.task_id LIMIT 1`).get(WORKER,
-    +generate,audioRequestType,audioRequestType,audioTaskKey,audioKind,+separate,audioSeparateType,audioSeparateType,audioSeparateTaskKey)??null;
+    +generate,audioRequestType,audioRequestType,audioTaskKey,audioKind,+separate,audioSeparateType,audioSeparateType,audioSeparateTaskKey,
+    +effect,audioEffectType,audioEffectType,audioEffectTask)??null;
  }finally{db.close();}
 }
-export function audioResultRef(projectId,officialRequestId){
+export function audioResultRef(projectId,officialRequestId,effect=false){
  check(projectId==='binari'&&requestPattern.test(officialRequestId),'AUDIO_RESULT_SCOPE');
+ if(effect)return audioEffectRef(officialRequestId);
  return 'canonical-files/'+projectId+'/audio/'+officialRequestId+'/metadata.json';
 }
 function tx(db,fn){
@@ -48,8 +52,9 @@ function selected(db,taskId,requestId,state,stamp){
  const task=db.prepare(`SELECT t.* FROM workflow_tasks t WHERE task_id=? AND official_request_id=?${eligible?` AND ${workflowTaskEligibleSql(db, 't')}`:''}`).get(taskId,requestId);
  if(!row||!task||(!eligible&&task.status!==state)||(stamp!==undefined&&task.updated_at!==stamp)||
   task.worker_type!==WORKER||task.result_ref!==null||task.depends_on_task_id!==null)return null;
- const separate=row.request_type===audioSeparateType;
- const [type,key]=separate?[audioSeparateType,audioSeparateTaskKey]:[audioRequestType,audioTaskKey];
+ const separate=row.request_type===audioSeparateType,effect=row.request_type===audioEffectType;
+ const [type,key]=separate?[audioSeparateType,audioSeparateTaskKey]:
+  effect?[audioEffectType,audioEffectTask]:[audioRequestType,audioTaskKey];
  if(row.request_type!==type||task.task_type!==type||task.task_key!==key)return null;
  const payload=JSON.parse(row.payload);
  const plan=buildPlan({officialRequestId:requestId,projectId:row.project_id,requestType:row.request_type,
@@ -58,7 +63,7 @@ function selected(db,taskId,requestId,state,stamp){
  check(others.length===0&&target?.id===taskId&&target.type===type&&target.key===key&&
   target.workerType===WORKER&&target.dependsOn===null&&canonical(target.input)===task.task_input&&
   plan.payload===row.payload,'AUDIO_TASK_BINDING_INVALID');
- return {row,task,payload,separate};
+ return {row,task,payload,separate,effect};
 }
 function sameClaim(db,claim,found){
  const current=selected(db,claim.taskId,claim.officialRequestId,'running',claim.claimStamp);
@@ -76,9 +81,10 @@ function captionInput(payload,source){
 export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adapters,composeCaption,composeLyrics,signal}){
  check(typeof taskId==='string'&&taskPattern.test(taskId)&&typeof officialRequestId==='string'&&requestPattern.test(officialRequestId),'AUDIO_IDS_REQUIRED');
  check(pds&&typeof pds==='object'&&adapters&&typeof adapters==='object'&&
-  Object.keys(adapters).every(k=>[audioKind,'separate'].includes(k)&&typeof adapters[k]==='function')&&
+  Object.keys(adapters).every(k=>[audioKind,'separate','effect'].includes(k)&&typeof adapters[k]==='function')&&
   (!Object.hasOwn(adapters,audioKind)||(typeof pds.read==='function'&&typeof pds.publish==='function'&&typeof composeCaption==='function'))&&
-  (!Object.hasOwn(adapters,'separate')||(typeof pds.readSeparate==='function'&&typeof pds.publishSeparate==='function')),'AUDIO_PORTS_REQUIRED');
+  (!Object.hasOwn(adapters,'separate')||(typeof pds.readSeparate==='function'&&typeof pds.publishSeparate==='function'))&&
+  (!Object.hasOwn(adapters,'effect')||typeof pds.publishEffect==='function'),'AUDIO_PORTS_REQUIRED');
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath);
  try{
@@ -87,7 +93,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
   const admitted=tx(db,()=>{
    const found=selected(db,taskId,officialRequestId,'eligible');
    if(!found)return null;
-   const kind=found.separate?'separate':found.payload.kind;
+   const kind=found.separate?'separate':found.effect?'effect':found.payload.kind;
    if(!Object.hasOwn(adapters,kind))return {unavailable:true,kind};
    const claimStamp=Math.max(Date.now(),found.task.updated_at+1);
    check(Number.isSafeInteger(claimStamp)&&claimStamp<Number.MAX_SAFE_INTEGER,'AUDIO_CLAIM_STAMP_INVALID');
@@ -103,8 +109,17 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
   try{
    cancelled(signal);
    let r,targetDurationSeconds,actualDurationSeconds;
-   const resultRef=audioResultRef(claim.projectId,claim.officialRequestId);
-   if(found.separate){
+   const resultRef=audioResultRef(claim.projectId,claim.officialRequestId,found.effect);
+   if(found.effect){
+    code='AUDIO_RENDER_FAILED';
+    const {prompt,durationSeconds}=found.payload;
+    const outcome=await adapters.effect(Object.freeze({prompt,durationSeconds}),{signal});
+    code='AUDIO_EFFECT_WAV_INVALID';cancelled(signal);
+    check(exact(outcome,['wav']),code);
+    const rendered=validateWavWithDuration(outcome.wav,'effect',durationSeconds);
+    code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
+    publishing=true;r=await pds.publishEffect(claim,rendered.artifact);
+   }else if(found.separate){
     code='AUDIO_SEPARATION_SOURCE_INVALID';
     const source=await pds.readSeparate(claim,{signal});
     check(exact(source,['sourceOfficialRequestId','sourceSha256','bytes','mimeType','wav'])&&

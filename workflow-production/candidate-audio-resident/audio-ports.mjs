@@ -8,6 +8,8 @@ export const capabilitySchema='workflow.audio-generate-write.v2';
 export const rejectBeforeWrite='WORKFLOW_AUDIO_REJECTED_BEFORE_WRITE';
 export const separatePath='/v1/audio/ownership/workflow-separate';
 export const separateCapabilitySchema='workflow.audio-separate-write.v2';
+export const effectPath='/v1/audio/ownership/workflow-effect';
+export const effectCapabilitySchema='workflow.audio-effect-write.v1';
 const heartbeatPath='/api/service-heartbeat';
 
 export function requestLocalJson({port,path,method,body,deadline,signal,binary=false}){
@@ -41,6 +43,18 @@ export function audioPorts({transport=requestLocalJson}={}){
     const {status,value}=await call(audioPath,'GET',{signal});
     return status===200&&exact(value,['enabled','schemaVersion'])&&value.enabled===true&&value.schemaVersion===capabilitySchema;
    }catch{return false;}
+  },
+  async capabilityEffect(signal){
+   try{
+    const {status,value}=await call(effectPath,'GET',{signal});
+    return status===200&&exact(value,['enabled','schemaVersion'])&&value.enabled===true&&value.schemaVersion===effectCapabilitySchema;
+   }catch{return false;}
+  },
+  async publishEffect(claim,artifact){
+   const {status,value}=await call(effectPath,'POST',{deadline:120000,body:{claim,artifact}});
+   if(status===422&&exact(value,['error'])&&value.error===rejectBeforeWrite)throw new AudioDefinitelyRejected(rejectBeforeWrite);
+   if(status!==200)throw Error('AUDIO_PUBLICATION_UNCERTAIN');
+   return value;
   },
   async capabilitySeparate(signal){
    try{

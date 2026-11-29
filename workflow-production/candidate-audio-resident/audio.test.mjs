@@ -352,3 +352,61 @@ test('separation uses exact typed source from PDS and publishes one new WAV with
  assert.equal(db.prepare('SELECT result_ref FROM workflow_tasks WHERE task_id=?').get(target.id).result_ref,outputRef);
  assert.equal(sha(src),payload.sourceSha256);
 });
+
+test('effect only claims its exact admitted row and hands off one PCM16 to PDS without BGM paths',async t=>{
+ const {db,dbPath,store}=fixture(t);
+ const payload={schemaVersion:'ngs.audio-effect-generate.v1',projectId:'binari',title:'작은 방울',prompt:'A single bell strike',durationSeconds:2};
+ const officialRequestId='request.official.'+sha('effect');
+ const row={officialRequestId,registeredAt:1000,projectId:'binari',requestType:'audio.effect.generate',
+  schemaVersion:payload.schemaVersion,payload,payloadSha256:sha(canonical(payload)),status:'registered'};
+ store.stage(row);
+ const taskId=buildPlan(row).tasks[0].id;
+ const get=()=>db.prepare('SELECT * FROM workflow_tasks WHERE task_id=?').get(taskId);
+ assert.equal(nextAudioFromPath(dbPath,{generate:false,effect:true}),null);
+ store.acknowledge(officialRequestId);
+ assert.equal(nextAudioFromPath(dbPath),null);
+ assert.equal(nextAudioFromPath(dbPath,{generate:false,effect:true})?.taskId,taskId);
+ let renders=0,writes=0;
+ const chosen=wav(2),resultRef='canonical-files/binari/audio/effect/'+officialRequestId+'/metadata.json';
+ const args={dbPath,taskId,officialRequestId,pds:{read:()=>assert.fail('no BGM concept'),
+  publishEffect:async(claim,artifact)=>{
+   writes++;assert.equal(get().status,'running');
+   assert.deepEqual(claim,{officialRequestId,taskId,projectId:'binari',payloadSha256:row.payloadSha256,claimStamp:get().updated_at});
+   assert.deepEqual(artifact,{mimeType:'audio/wav',sha256:sha(chosen),bytes:chosen.length,base64:chosen.toString('base64')});
+   return {ok:true,resultRef};
+  }},composeCaption:()=>assert.fail('no BGM caption'),composeLyrics:()=>assert.fail('no lyrics')};
+ assert.equal((await runAudioFromPath({...args,adapters:{}})).state,'provider_unavailable');
+ assert.equal(get().status,'pending');
+ const adapters={effect:async input=>{
+  renders++;assert.deepEqual(input,{prompt:payload.prompt,durationSeconds:2});return {wav:chosen};
+ }};
+ db.prepare("UPDATE workflow_tasks SET task_input='{}' WHERE task_id=?").run(taskId);
+ await assert.rejects(runAudioFromPath({...args,adapters}),/AUDIO_TASK_BINDING_INVALID/);
+ db.prepare("UPDATE workflow_tasks SET task_input=? WHERE task_id=?").run(canonical({durationSeconds:2}),taskId);
+ assert.deepEqual(await runAudioFromPath({...args,adapters}),{state:'handed_off',taskId,resultRef});
+ assert.deepEqual([renders,writes],[1,1]);
+ assert.equal(get().status,'running');assert.equal(get().result_ref,null); // PDS solely owns completion
+ assert.equal((await runAudioFromPath({...args,adapters})).state,'not_claimable');
+});
+
+test('effect WAV rejects out-of-range or incorrect duration and preserves unchanged BGM thresholds',()=>{
+ assert.equal(validateWav(wav(.25),'effect',.25).bytes,wav(.25).length);
+ assert.equal(validateWav(wav(8),'effect',8).bytes,wav(8).length);
+ for(const [length,expected] of [[2,2.03],[2,9],[.2,.2],[8,12]])
+  assert.throws(()=>validateWav(wav(length),'effect',expected),/AUDIO_WAV_INVALID/);
+ assert.throws(()=>validateWav(wav(2),'bgm',2),/AUDIO_WAV_INVALID/);
+});
+
+test('PDS effect capability and publish use the standalone fixed path',async()=>{
+ const calls=[],pds=audioPorts({transport:async call=>{
+  calls.push(call);return {status:200,value:call.method==='GET'?
+   {enabled:true,schemaVersion:'workflow.audio-effect-write.v1'}:{ok:true,resultRef:'test'}};
+ }});
+ assert.equal(await pds.capabilityEffect(),true);
+ const claim={id:'scope'},artifact={sha256:'a'.repeat(64)};
+ assert.deepEqual(await pds.publishEffect(claim,artifact),{ok:true,resultRef:'test'});
+ assert.deepEqual(calls.map(({port,path,method,body})=>({port,path,method,body})),[
+  {port:8030,path:'/v1/audio/ownership/workflow-effect',method:'GET',body:undefined},
+  {port:8030,path:'/v1/audio/ownership/workflow-effect',method:'POST',body:{claim,artifact}},
+ ]);
+});

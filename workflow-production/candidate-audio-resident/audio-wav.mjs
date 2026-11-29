@@ -27,7 +27,9 @@ export function validateWavWithDuration(wav,kind,durationSeconds){
  }
  if(rate===undefined||data===undefined)reject();
  const duration=data/(rate*align);
- if(kind!==audioKind||!(durationSeconds===null
+ if(kind==='effect'){
+  if(!Number.isFinite(durationSeconds)||durationSeconds<.25||durationSeconds>8||Math.abs(duration-durationSeconds)>.020000001)reject();
+ }else if(kind!==audioKind||!(durationSeconds===null
    ? duration>=audioDuration.min&&duration<=audioDuration.autoMax
    : Number.isFinite(durationSeconds)&&durationSeconds>=audioDuration.min&&durationSeconds<=audioDuration.max&&
      Math.abs(duration-durationSeconds)<=0.100000001))reject();

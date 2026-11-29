@@ -1,6 +1,7 @@
 import {constants} from 'node:fs';
 import {open,realpath} from 'node:fs/promises';
 import {isAbsolute,resolve} from 'node:path';
+import {availableEffectRuntime} from './provider/sound-effect.mjs';
 import {createAudioAdapters} from './provider/audio-adapters.mjs';
 
 export async function loadAudioAdapters(configPath){
@@ -15,5 +16,5 @@ export async function loadAudioAdapters(configPath){
  }finally{await fd.close();}
  if(!conf||typeof conf!=='object'||Object.keys(conf).sort().join(',')!=='hqBinding,schemaVersion'||
   conf.schemaVersion!=='workflow.bgm-adapter-binding.v1')fail();
- return createAudioAdapters({hqBinding:conf.hqBinding,resident:true});
+ return createAudioAdapters({hqBinding:conf.hqBinding,resident:true,effectRuntime:availableEffectRuntime()});
 }

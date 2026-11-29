@@ -16,7 +16,7 @@ export function parseArgs(args){
 export async function residentAudio({dbPath,pds,adapters,composeCaption,composeLyrics,signal,log=console.log,pause=delay}){
  assertDatabasePath(dbPath);
  const hasBgm=typeof adapters?.bgm==='function',hasSeparate=typeof adapters?.separate==='function',base={dbPath,pds,adapters,composeCaption,composeLyrics,signal};
- const lifecycle=adapters?.[audioLifecycle];
+ const lifecycle=adapters?.[audioLifecycle],hasEffect=typeof adapters?.effect==='function';
  let ready=false,pulsing=false,last;
  const pulse=async()=>{
   if(ready&&!signal.aborted&&!pulsing){
@@ -32,9 +32,10 @@ export async function residentAudio({dbPath,pds,adapters,composeCaption,composeL
     const previouslyReady=ready;
     const generationReady=hasBgm&&await pds.capability(signal);
     const separationReady=hasSeparate&&await pds.capabilitySeparate(signal);
-    ready=generationReady||separationReady;
+    const effectReady=hasEffect&&await pds.capabilityEffect(signal);
+    ready=generationReady||separationReady||effectReady;
     if(ready&&!previouslyReady)void pulse();
-    const target=ready&&!signal.aborted&&nextAudioFromPath(dbPath,{generate:generationReady,separate:separationReady});
+    const target=ready&&!signal.aborted&&nextAudioFromPath(dbPath,{generate:generationReady,separate:separationReady,effect:effectReady});
     if(target){
      lifecycle?.beginTask();
      try{r=await runAudioFromPath({...base,...target});}
