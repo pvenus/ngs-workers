@@ -1,3 +1,5 @@
+import {nextNpcAnimationScale,npcAnimationScalePorts,runNpcAnimationScale} from './npc-animation-scale.mjs';
+import {createNpcAnimationUpscaler} from './npc-animation-scale-render.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtemp,readFile,writeFile,rm,open} from 'node:fs/promises';
@@ -289,18 +291,18 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const i2v=i2vPorts(local);
  const prop=propAnimationPorts(local);
  const cinematic=cinematicPorts(local);
- const sequence=cinematicSequencePorts(local);
+ const sequence=cinematicSequencePorts(local),npcScale=npcAnimationScalePorts(local);
  // Existing resident owns both model families. Fixed, private host binding
  // enables I2V only with the exact A14B high/low Q4_K_M pair and Wan 2.1 VAE.
  const override=process.env.WORKFLOW_I2V_A14B_BINDING;
  const a14bBinding=override??defaultPropBinding;
- let i2vModel,preparePropInput,backgroundUpscaler,backgroundPixelCorrection;
+ let i2vModel,preparePropInput,backgroundUpscaler,backgroundPixelCorrection,i2vPython;
  try{
   insist(a14bBinding.startsWith('/'),'I2V_BINDING_INVALID');
   if(!override)await confirmBindingPath(a14bBinding);
   const {readWanI2VBinding,createWanI2V}=await import('./i2v-wan.mjs');
   const binding=await readWanI2VBinding(a14bBinding);
-  i2vModel=createWanI2V({binding});
+  i2vModel=createWanI2V({binding});i2vPython=binding.python;
   preparePropInput=createPropI2VInputFraming(binding.python);
   const modelsRoot=process.env.WORKFLOW_SEEDVR2_MODELS_ROOT??join(homedir(),'Workspaces','Workers','runtime','seedvr2-fp16-staging','models');
   backgroundPixelCorrection=createReferencePaletteCorrection(binding.python);
@@ -311,6 +313,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const warm=createWarmAnimation({launch:root=>spawnAnimationChannel({py,helper,provider,binding,root}),
   onIdleUnload:()=>console.log(JSON.stringify({state:'idle_model_unloaded'}))});
  const modelSlot=createAnimationModelSwitch(warm,i2vModel,backgroundUpscaler);
+ const renderNpcScale=backgroundUpscaler&&i2vPython?createNpcAnimationUpscaler(i2vPython,job=>modelSlot.runUpscale(job)):null;
  let inFlightModelProbe;
  const probeModel=()=>{
   if(i2vModel&&!inFlightModelProbe)inFlightModelProbe=i2vModel.probe().finally(()=>{inFlightModelProbe=undefined;});
@@ -335,8 +338,10 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  try{while(!signal.aborted){
   let idle=false;
   try{
+   const scaleJob=renderNpcScale&&upscaleReady.ready()?nextNpcAnimationScale(dbPath,'up'):null;
    const byLane=[
     ['npc',animationCandidates(dbPath)],
+    ['npc-scale',[scaleJob&&await npcScale.ready(signal)?scaleJob:null]],
     ['preset',[choosePresetFrames(dbPath)]],
     ['prop',[propReady.ready()?choosePropAnimation(dbPath):null]],
     ['i2v',[i2vModel&&override?chooseI2V(dbPath):null]],
@@ -385,6 +390,13 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
      checkpointRoot:join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints'),
      ...(backgroundUpscaler?{runUpscale:job=>modelSlot.runUpscale(job),probeUpscale:()=>backgroundUpscaler.probe(),runPixelCorrection:backgroundPixelCorrection}:{})});
     if(result.state==='completed'||result.state==='handed_off')console.log(JSON.stringify(result));
+    else if(result.state!=='stale')console.error(JSON.stringify(result));
+    if(result.rendererStop==='unknown')await invalidateReady();
+    idle=result.state==='stale'||result.rendererStop==='unknown';
+   }else if(lane==='npc-scale'){
+    assertKnown();
+    const result=await runNpcAnimationScale({dbPath,...t,mode:'up',ports:npcScale,render:renderNpcScale,signal});
+    if(result.state==='handed_off')console.log(JSON.stringify(result));
     else if(result.state!=='stale')console.error(JSON.stringify(result));
     if(result.rendererStop==='unknown')await invalidateReady();
     idle=result.state==='stale'||result.rendererStop==='unknown';
