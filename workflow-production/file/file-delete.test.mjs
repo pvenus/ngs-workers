@@ -52,3 +52,23 @@ test('common delete sends one exact scene-sequence directory and rejects changed
    assert.throws(()=>deleteCommandFromPlannedTask({...task,input:{target,expected}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
  }
 });
+
+test('motion preset delete sends only the exact pinned directory and rejects unsafe scope or metadata',async()=>{
+ const target={root:'canonical-files/binari/motion-presets',kind:'directory',path:'Walk-2d_v1'};
+ const expected={presetSha256:'a'.repeat(64)};
+ const planned={type:'file.delete',key:'file_delete',workerType:'file',input:{target,expected}};
+ const command=deleteCommandFromPlannedTask(planned);
+ assert.deepEqual(command,{operation:'file.delete',targets:[{kind:'motion-preset-directory',id:target.path}]});
+ const calls=[];
+ const pds=localPorts({singleTarget:true,transport:opts=>{calls.push(opts);return {ok:true};}});
+ await pds.deleteTargets(command,binding,'file.delete');
+ assert.deepEqual(calls[0].body,{claim:binding,target});
+ for(const path of ['assets','mEtA','PRESETS','../walk','walk/child','walk\\child','walk\n','a'.repeat(129)]){
+  assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target:{...target,path},expected}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
+  assert.throws(()=>exactDeleteTarget({...command,targets:[{...command.targets[0],id:path}]}),/WORKFLOW_DELETE_TARGET_INVALID/);
+ }
+ for(const pin of [{},{presetSha256:'A'.repeat(64)},{...expected,revision:2},{presetSha256:'a'.repeat(64)+'\n'}]){
+  assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target,expected:pin}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
+ }
+ assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target:{...target,kind:'file'},expected}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
+});
