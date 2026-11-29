@@ -3,6 +3,8 @@ export const fileDeleteType='file.delete',fileDeleteSchema='ngs.file-delete.v1',
 export const propDeleteRoot='canonical-files/binari/props';
 export const npcDeleteRoot='canonical-files/binari/npcs';
 export const assemblyDeleteRoot='canonical-files/binari/cinematics/assemblies';
+export const uiDeleteRoot='canonical-files/binari/ui/assets';
+export const titleDeleteRoot='canonical-files/binari/ui/titles';
 export const motionPresetDeleteRoot='canonical-files/binari/motion-presets';
 const motionPresetId=/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 export const motionPresetDeleteId=id=>typeof id==='string'&&id===id.trim()&&motionPresetId.test(id)&&
@@ -11,6 +13,7 @@ export const mapDeleteRoot='canonical-files/binari/cinematics/maps';
 export const backgroundDeleteRoot='canonical-files/binari/cinematics/backgrounds';
 const background=/^[a-f0-9]{64}\.(?:png|json)$/u;
 const source=/^request\.official\.[a-f0-9]{64}$/u;
+export const uiTitleDeleteId=id=>typeof id==='string'&&id.length===81&&source.test(id);
 export const cinematicDeleteRoot='canonical-files/binari/cinematics';
 const sourcePath=/^sources\/([a-f0-9]{64})\.(png|json)$/u;
 const sequencePath=/^sequences\/request\.official\.[a-f0-9]{64}$/u;
@@ -37,6 +40,9 @@ export function validateFileDelete(value,projectId){
   projectId==='binari'&&value.projectId===projectId&&exact(t,['root','path','kind'])&&
   typeof t.path==='string'&&t.path.trim()===t.path;
  let expected;
+ if(common&&t.kind==='directory'&&[uiDeleteRoot,titleDeleteRoot].includes(t.root)&&uiTitleDeleteId(t.path)&&
+    exact(p,['sha256'])&&typeof p.sha256==='string'&&p.sha256.length===64&&sha.test(p.sha256))
+  expected={sha256:p.sha256};
  if(common&&t.kind==='directory'&&t.root===motionPresetDeleteRoot&&motionPresetDeleteId(t.path)&&
     exact(p,['presetSha256'])&&typeof p.presetSha256==='string'&&p.presetSha256.length===64&&sha.test(p.presetSha256))
   expected={presetSha256:p.presetSha256};

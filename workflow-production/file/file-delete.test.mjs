@@ -72,3 +72,24 @@ test('motion preset delete sends only the exact pinned directory and rejects uns
  }
  assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target:{...target,kind:'file'},expected}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
 });
+
+for(const [section,scope] of [['assets','ui'],['titles','title']])
+ test(scope+' deletion accepts only the exact pinned official directory',async()=>{
+ const target={root:'canonical-files/binari/ui/'+section,kind:'directory',path:'request.official.'+'b'.repeat(64)};
+ const expected={sha256:'a'.repeat(64)};
+ const planned={type:'file.delete',key:'file_delete',workerType:'file',input:{target,expected}};
+ const command=deleteCommandFromPlannedTask(planned);
+ assert.deepEqual(command,{operation:'file.delete',targets:[{kind:scope+'-directory',id:target.path}]});
+ const calls=[];
+ const pds=localPorts({singleTarget:true,transport:opts=>{calls.push(opts);return {ok:true};}});
+ await pds.deleteTargets(command,binding,'file.delete');
+ assert.deepEqual(calls[0].body,{claim:binding,target});
+ for(const path of ['assets','metadata.json','../'+target.path,target.path+'/child',target.path+'\n','request.official.'+'B'.repeat(64)]){
+  assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target:{...target,path},expected}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
+  assert.throws(()=>exactDeleteTarget({...command,targets:[{...command.targets[0],id:path}]}),/WORKFLOW_DELETE_TARGET_INVALID/);
+ }
+ for(const pin of [{},{sha256:'A'.repeat(64)},{sha256:'a'.repeat(64)+'\n'},{...expected,revision:1}]){
+  assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target,expected:pin}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
+ }
+ assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target:{...target,kind:'file'},expected}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
+});
