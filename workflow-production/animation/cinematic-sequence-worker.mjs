@@ -47,10 +47,11 @@ export function validSequencePlayback(v){
   curve(v.cameraCurve,v.durationFrames,['zoom','x','y'],k=>n(k.zoom,1,3)&&n(k.x,0,1)&&n(k.y,0,1));
 }
 const backgroundType='background.animation.workflow',backgroundSchema='ngs.background-animation-workflow.v1';
-const backgroundKeys={cinematic:'background_animation_cinematic',pixel:'background_animation_pixel'};
+const backgroundKeys={cinematic:'background_animation_cinematic',pixel:'background_animation_pixel',spiritual:'background_animation_spiritual'};
 const backgroundStageSchema='ngs.background-animation-workflow.v2';
+const spiritualStageSchema='ngs.background-animation-workflow.v3';
 const sequenceOperations={wan:'media.animation.render',upscale:'media.frames.upscale',pixel_correct:'media.frames.pixel-correct',publish:'media.sequence.publish'};
-const phases={cinematic:['wan','upscale','publish'],pixel:['wan','upscale','pixel_correct','publish']};
+const phases={cinematic:['wan','upscale','publish'],pixel:['wan','upscale','pixel_correct','publish'],spiritual:['wan','upscale','publish']};
 const stagedKeys=Object.entries(phases).flatMap(([v,steps])=>steps.map(stage=>backgroundKeys[v]+'_'+stage));
 const links=`(t.depends_on_task_id IS NULL OR EXISTS (SELECT 1 FROM workflow_tasks p
  WHERE p.task_id=t.depends_on_task_id AND p.official_request_id=t.official_request_id AND p.status='completed' AND p.result_ref IS NOT NULL))`;
@@ -58,10 +59,10 @@ const scope=`r.state='planned' AND r.reason IS NULL AND r.project_id=?
  AND t.worker_type=? AND t.result_ref IS NULL AND ${links}`+
  ` AND ((r.request_type=? AND r.schema_version IN (?,?) AND t.task_type=? AND t.task_key=? AND t.depends_on_task_id IS NULL)
   OR (r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.task_key IN (?,?) AND t.depends_on_task_id IS NULL)
-  OR (r.request_type=? AND r.schema_version=? AND t.task_key IN (${stagedKeys.map(()=>'?').join(',')}))
+  OR (r.request_type=? AND r.schema_version IN (?,?) AND t.task_key IN (${stagedKeys.map(()=>'?').join(',')}))
   OR (r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.task_key=? AND t.depends_on_task_id IS NULL))`;
 const args=[projectId,workerType,sequenceType,sequenceSchema,namedSchema,sequenceTaskType,sequenceKey,
- backgroundType,backgroundSchema,backgroundType,...Object.values(backgroundKeys),backgroundType,backgroundStageSchema,...stagedKeys,upscaleType,upscaleSchema,upscaleType,upscaleKey];
+ backgroundType,backgroundSchema,backgroundType,backgroundKeys.cinematic,backgroundKeys.pixel,backgroundType,backgroundStageSchema,spiritualStageSchema,...stagedKeys,upscaleType,upscaleSchema,upscaleType,upscaleKey];
 const taskIdFor=(id,key)=>'workflow.task.'+sha(canonical([id,key]));
 const refFor=id=>projectId+'/cinematics/sequences/'+id+'/manifest.json';
 const inputKeys=['sourceSha256','motionPrompt','playback'];
@@ -103,10 +104,10 @@ function candidate(db,t,stamp){
   canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
  const only=db.prepare('SELECT * FROM workflow_tasks WHERE official_request_id=? LIMIT 8').all(t.officialRequestId);
  if(row.request_type===backgroundType){
-  const refs=p.references,variants=Object.keys(refs??{}),staged=row.schema_version===backgroundStageSchema;
+  const refs=p.references,variants=Object.keys(refs??{}),spiritual=row.schema_version===spiritualStageSchema,staged=spiritual||row.schema_version===backgroundStageSchema;
   require(exact(p,['schemaVersion','projectId','backgroundSha256','references','motionPrompt','playback'])&&p.schemaVersion===row.schema_version&&
    hash(p.backgroundSha256)&&variants.length>=1&&variants.length<=2&&exact(refs,variants)&&
-   variants.every(v=>Object.hasOwn(backgroundKeys,v)&&hash(refs[v]))&&new Set(Object.values(refs)).size===variants.length&&
+   variants.every(v=>(v==='pixel'||v===(spiritual?'spiritual':'cinematic'))&&hash(refs[v]))&&new Set(Object.values(refs)).size===variants.length&&
    only.length===variants.reduce((count,v)=>count+(staged?phases[v].length:1),0));
   let selected;
   for(const variant of variants){

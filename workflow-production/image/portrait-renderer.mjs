@@ -1,5 +1,5 @@
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
-import {validCinematicSourceRenderInput,validBackgroundRenderInput,sourceGeometry,uiPng,validUiRenderInput} from './cinematic-source-worker.mjs';
+import {validCinematicSourceRenderInput,validBackgroundRenderInput,validSpiritualDesign,sourceGeometry,uiPng,validUiRenderInput} from './cinematic-source-worker.mjs';
 /** Explicit runner for one original portrait, using the pinned legacy native provider. */
 import {createCodexSessionClient} from './codex-session-client.mjs';
 import {constants} from 'node:fs';
@@ -146,8 +146,12 @@ export function createPortraitRenderer(config){
 export function createCinematicSourceRenderer(config){
  const pinned=options(config);
  return async (input,{signal}={})=>{
-  const {reference,cinematic,...scene}=input??{};
+  const {reference,cinematic,backgroundStage,spiritual,...scene}=input??{};
   const background=validBackgroundRenderInput(scene);
+  const staged=Object.hasOwn(input??{},'backgroundStage');
+  if(staged&&(!background||!['original','spiritual','pixel'].includes(backgroundStage)||cinematic||
+    (backgroundStage==='spiritual'?!validSpiritualDesign(spiritual):spiritual!==undefined)||
+    (backgroundStage!=='original'&&!reference))||!staged&&spiritual!==undefined)throw fail('BACKGROUND_RENDER_STAGE_INVALID');
   if(reference&&(!background||cinematic||!exact(reference,['assetId','sha256','base64'])||
     !/^[a-f0-9]{64}$/u.test(reference.sha256)||reference.assetId!==reference.sha256+'.png'||
     typeof reference.base64!=='string'||reference.base64.length>Math.ceil(backgroundQhdBytes/3)*4))
@@ -156,7 +160,7 @@ export function createCinematicSourceRenderer(config){
    throw fail('BACKGROUND_CINEMATIC_DESIGN_INVALID');
   if(!background&&!validCinematicSourceRenderInput(input))throw fail('CINEMATIC_SOURCE_INPUT_INVALID');
   const raw=await call(pinned,background?'render-background-source':'render-cinematic-source',Buffer.from(JSON.stringify(input)),signal);
-  const output=background?await resizeBackgroundQhd(raw,{pixel:Boolean(reference),providerRounding:true,signal}):raw;
+  const output=background?await resizeBackgroundQhd(raw,{pixel:staged?backgroundStage==='pixel':Boolean(reference),providerRounding:true,signal}):raw;
   sourceGeometry(output,{background});
   return output;
  };

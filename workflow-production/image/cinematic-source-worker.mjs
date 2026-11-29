@@ -10,7 +10,7 @@ import {settleFailure} from './failure-state.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
-import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
+import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql,oldestRunnable} from './workflow-ready.mjs';
 import {nextWorkflowTaskFromPath,markWorkflowTaskFailed} from './workflow-ready.mjs';
 
 export const sourceType='cinematic.source.generate',sourceSchema='ngs.cinematic-source-generate.v1';
@@ -18,9 +18,14 @@ export const sourceKey='cinematic_source_generate';
 const projectId='binari',workerType='image',inputKeys=['title','prompt'];
 export const backgroundSourceType='background.source.generate';
 export const backgroundCineOperation='background.pixel.workflow.cinematic';
+export const backgroundOriginalOperation='background.pixel.workflow.original';
+export const backgroundSpiritualOperation='background.pixel.workflow.spiritual';
 export const backgroundDraftOperation='background.pixel.workflow.draft';
 const backgroundChainType='background.pixel.workflow',backgroundChainSchema='ngs.background-pixel-workflow.v1';
 const chainKeys=['background_cinematic_source','background_pixel_generate','background_pixel_postprocess'];
+const chainV2Schema='ngs.background-pixel-workflow.v2';
+const chainV2Keys=['background_original','background_spiritual',chainKeys[1],chainKeys[2]];
+const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);
 const uiGen='ui.asset.generate';
 export const uiOperations=Object.freeze([uiGen,namedPortraitType,eightType]);
 const uiDesignId='category.add.4573d0a2e2c659fc0bba561ba5774ac8';
@@ -47,6 +52,8 @@ const sourceProfiles=Object.freeze({
  [uiGen]:{type:uiGen,schema:'ngs.ui-asset-generate.v1',key:'ui_asset_generate',ui:true},
  [sourceType]:{type:sourceType,schema:sourceSchema,key:sourceKey,collection:'sources'},
  [backgroundCineOperation]:{type:backgroundChainType,schema:backgroundChainSchema,key:chainKeys[0],collection:'backgrounds',chain:1},
+ [backgroundOriginalOperation]:{type:backgroundChainType,schema:chainV2Schema,key:chainV2Keys[0],collection:'backgrounds',v2:'original'},
+ [backgroundSpiritualOperation]:{type:backgroundChainType,schema:chainV2Schema,key:chainV2Keys[1],collection:'backgrounds',v2:'spiritual'},
  [backgroundDraftOperation]:{type:backgroundChainType,schema:backgroundChainSchema,key:chainKeys[1],collection:'backgrounds',chain:2},
  [backgroundSourceType]:{type:backgroundSourceType,schema:'ngs.background-source-generate.v1',key:'background_source_generate',collection:'backgrounds'}
 });
@@ -75,6 +82,22 @@ function validCinematicDesign(d,background=false){
   Buffer.byteLength(d.markdown)<=24000&&d.markdown.startsWith('# '+title+'\n')&&
   d.sha256===sha(d.markdown);
 }
+export const backgroundSpiritualDesignId='category.add.a0e8220bcf67b2be3252ecd122ec299b';
+const spiritualTitle='영적 시야 배경 디자인';
+const validSpiritualDesign=d=>exact(d,['categoryId','sha256','markdown'])&&d.categoryId===backgroundSpiritualDesignId&&
+ typeof d.markdown==='string'&&d.markdown.startsWith('# '+spiritualTitle+'\n')&&validText(d.markdown.trim(),12000,24000)&&d.sha256===sha(d.markdown);
+export function selectSpiritualDesign(snapshot){
+ const doc=snapshot?.document,groups=doc?.hierarchy?.groups,archived=doc?.hierarchy?.archivedCategoryIds,marker=backgroundSpiritualDesignId;
+ const sections=doc?.sections?.filter(s=>s?.id===marker);
+ const group=groups?.filter(g=>g.id===cinematicDesignGroup);
+ const heading=sections?.[0],md=heading?.fields?.[0]?.value;
+ const result={categoryId:marker,markdown:md,sha256:typeof md==='string'?sha(md):null};
+ require(doc?.projectId===masterConceptProjectId&&sections?.length===1&&group?.length===1&&group[0]?.categoryIds?.includes(marker)&&
+  Array.isArray(archived)&&!archived.includes(marker)&&heading.title===spiritualTitle&&heading.fields.length===1&&
+  heading.fields[0].id==='content'&&validSpiritualDesign(result),'BACKGROUND_SPIRITUAL_DESIGN_UNAVAILABLE');
+ return result;
+}
+export {validSpiritualDesign};
 export function selectCinematicDesign(snapshot,background=false){
  const id=background?backgroundDesignId:cinematicDesignId,title=background?backgroundDesignTitle:cinematicDesignTitle;
  const doc=snapshot?.document,groups=doc?.hierarchy?.groups,archived=doc?.hierarchy?.archivedCategoryIds;
@@ -140,8 +163,14 @@ function nextNamed(dbPath){
     namedPortraitDirectSchema,namedPortraitDirectSchema)??null;
  }finally{db.close();}
 }
-export const nextCinematicSourceFromPath=(dbPath,operation=sourceType)=>operation===namedPortraitType?nextNamed(dbPath):operation===eightType?nextEightWayFromPath(dbPath):nextWorkflowTaskFromPath(dbPath,
- {workerType,taskType:sourceProfiles[operation].type,taskKey:sourceProfiles[operation].key,predecessorKey:sourceProfiles[operation].named?'planning_add':sourceProfiles[operation].chain===2?chainKeys[0]:null});
+export function nextCinematicSourceFromPath(dbPath,operation=sourceType){
+ if(operation===namedPortraitType)return nextNamed(dbPath);
+ if(operation===eightType)return nextEightWayFromPath(dbPath);
+ const profile=sourceProfiles[operation];
+ const find=predecessorKey=>nextWorkflowTaskFromPath(dbPath,{workerType,taskType:profile.type,taskKey:profile.key,predecessorKey});
+ if(profile.chain===2)return oldestRunnable(dbPath,[find(chainKeys[0]),find(chainV2Keys[0])])[0]??null;
+ return find(profile.v2==='spiritual'?chainV2Keys[0]:null);
+}
 export function nextEightWayFromPath(dbPath){
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath,{readOnly:true,timeout:1500});
@@ -169,26 +198,42 @@ function tx(db,fn){
 function candidate(db,t,stamp){
  const running=stamp!==undefined;
  const row=db.prepare(`SELECT t.*,r.payload,r.payload_sha256,r.registered_at
-  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${t.profile.named?scope.replace('r.schema_version=?','r.schema_version IN (?,?,?)'):scope}
+  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${t.profile.named?scope.replace('r.schema_version=?','r.schema_version IN (?,?,?)'):t.profile.chain===2?scope.replace('r.schema_version=?','r.schema_version IN (?,?)'):scope}
   AND t.task_id=? AND t.official_request_id=? AND ${running?"t.status='running' AND t.updated_at=?":workflowTaskEligibleSql(db,'t')}`)
-  .get(...(t.profile.named?[projectId,t.profile.type,t.profile.schema,productionSchema,namedPortraitDirectSchema,workerType,t.profile.type,t.profile.key]:args(t.profile)),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
+  .get(...(t.profile.named?[projectId,t.profile.type,t.profile.schema,productionSchema,namedPortraitDirectSchema,workerType,t.profile.type,t.profile.key]:t.profile.chain===2?[projectId,t.profile.type,t.profile.schema,chainV2Schema,workerType,t.profile.type,t.profile.key]:args(t.profile)),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
  if(!row)return null;
- const p=JSON.parse(row.payload),background=t.profile.type===backgroundSourceType||Boolean(t.profile.chain);
+ const p=JSON.parse(row.payload),background=t.profile.type===backgroundSourceType||Boolean(t.profile.chain||t.profile.v2);
  if(t.profile.eight){
   const wire=validateEight(p,projectId),expected=eightInputs(p).find(x=>x.key===t.profile.key);
   require(wire===row.payload&&sha(wire)===row.payload_sha256&&expected&&
    canonical(expected.input)===row.task_input&&row.depends_on_task_id===null,'NPC_EIGHT_CLAIM_BINDING');
   return {input:expected.input,row};
  }
+ let parentSha256=null;
  const fields=t.profile.named?namedPortraitFields:t.profile.ui?uiInputKeys:background?Object.keys(backgroundLims):inputKeys;
  const valid=t.profile.named?namedPortraitInput:t.profile.ui?uiInput:background?validBackground:validCinematicSource;
- require(exact(p,['schemaVersion','projectId',...fields])&&(p.schemaVersion===t.profile.schema||t.profile.named&&[productionSchema,namedPortraitDirectSchema].includes(p.schemaVersion))&&p.projectId===projectId&&
+ const v2=p.schemaVersion===chainV2Schema;
+ const referenceKeys=v2&&Object.hasOwn(p,'sourceSceneSha256')?['sourceSceneSha256']:[];
+ require(exact(p,['schemaVersion','projectId',...fields,...referenceKeys])&&(!referenceKeys.length||digest(p.sourceSceneSha256))&&(p.schemaVersion===t.profile.schema||t.profile.chain===2&&v2||t.profile.named&&[productionSchema,namedPortraitDirectSchema].includes(p.schemaVersion))&&p.projectId===projectId&&
   canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
  const input=Object.fromEntries(fields.map(k=>[k,p[k]]));
- require(valid(input)&&canonical(input)===row.task_input);
- const tasks=db.prepare(`SELECT task_id,task_key,task_type,worker_type,task_input,depends_on_task_id,status FROM workflow_tasks
-  WHERE official_request_id=? AND (?=0 OR task_key IN ('planning_add','npc_portrait_add')) LIMIT 4`).all(t.officialRequestId,Number(Boolean(t.profile.named)));
- if(t.profile.chain){
+ const taskInput=v2?{...input,sourceSceneSha256:p.sourceSceneSha256??null}:input;
+ require(valid(input)&&canonical(taskInput)===row.task_input);
+ const tasks=db.prepare(`SELECT task_id,task_key,task_type,worker_type,task_input,depends_on_task_id,status,result_ref FROM workflow_tasks
+  WHERE official_request_id=? AND (?=0 OR task_key IN ('planning_add','npc_portrait_add')) LIMIT 5`).all(t.officialRequestId,Number(Boolean(t.profile.named)));
+ if(v2){
+  require(tasks.length===4&&chainV2Keys.every((key,i)=>{
+   const q=tasks.find(v=>v.task_key===key),parent=i===3?chainV2Keys[2]:i?chainV2Keys[0]:null;
+   const targetParent=t.profile.key===chainV2Keys[0]?null:chainV2Keys[0];
+   return q&&q.task_id===taskIdFor(t.officialRequestId,{key})&&q.task_type===t.profile.type&&q.worker_type===(i===3?'postprocess':'image')&&
+    q.task_input===row.task_input&&q.depends_on_task_id===(parent?taskIdFor(t.officialRequestId,{key:parent}):null)&&
+    (key!==targetParent||q.status==='completed');
+  }));
+  if(t.profile.key!==chainV2Keys[0]){
+   parentSha256=/^binari\/cinematics\/backgrounds\/([a-f0-9]{64})\.json$/u.exec(tasks.find(q=>q.task_key===chainV2Keys[0])?.result_ref??'')?.[1];
+   require(parentSha256);
+  }
+ }else if(t.profile.chain){
   require(tasks.length===3&&chainKeys.every((key,i)=>{
    const q=tasks.find(v=>v.task_key===key),id=key=>taskIdFor(t.officialRequestId,{key});
    return q&&q.task_id===id(key)&&q.task_type===t.profile.type&&q.worker_type===(i===2?'postprocess':'image')&&q.task_input===row.task_input&&
@@ -205,7 +250,7 @@ function candidate(db,t,stamp){
     row.depends_on_task_id===parent.task_id);
   }
  }else require(tasks.length===1&&tasks[0].task_id===t.taskId&&row.depends_on_task_id===null);
- return {input,row,direct:p.schemaVersion===namedPortraitDirectSchema};
+ return {input,row,v2,parentSha256,sourceSceneSha256:p.sourceSceneSha256??null,direct:p.schemaVersion===namedPortraitDirectSchema};
 }
 function claimSource(db,t){
  require(official(t.officialRequestId)&&t.taskId===taskIdFor(t.officialRequestId,t.profile));
@@ -258,8 +303,8 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
  reconcileDelays=[0,1000,2000,4000,8000,10000,15000,20000]}){
  const profile=Object.hasOwn(sourceProfiles,operation)?sourceProfiles[operation]:null;
  require(profile!==null);
- const background=operation===backgroundSourceType||Boolean(profile.chain);
- if(profile.chain){
+ const background=operation===backgroundSourceType||Boolean(profile.chain||profile.v2);
+ if(profile.chain||profile.v2){
   const originalPds=pds;
   pds={readCinematicSource:(...a)=>originalPds.readBackgroundChain(operation,...a),readCinematicConcept:originalPds.readCinematicConcept,
    publishCinematicSource:(...a)=>originalPds.publishBackgroundChain(operation,...a),reconcileCinematicSource:(...a)=>originalPds.reconcileBackgroundChain(operation,...a)};
@@ -273,7 +318,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');protectSchema(db);
   const target={officialRequestId,taskId,profile},found=claimSource(db,target);
   if(!found)return {state:'not_claimable',taskId};
-  const {row,input,claim}=found;
+  const {row,input,claim,v2,parentSha256,sourceSceneSha256}=found;
 
   const current=()=>{
    const next=candidate(db,target,claim.claimStamp);
@@ -284,13 +329,22 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
   try{
    verifyCurrent();
    const rawBound=await pds.readCinematicSource(claim,signal);
-   const {sourceSha256,base64,...bound}=rawBound;
+   const {sourceSha256,base64,sceneReference,...wire}=rawBound;
+   const {sourceSceneSha256:wireReference,...bound}=wire;
+   require(wireReference===undefined||v2&&wireReference===sourceSceneSha256);
    require((background?validBackground:validCinematicSource)(bound)&&canonical(bound)===canonical(input),'CINEMATIC_SOURCE_READ_MISMATCH');
    let reference;
-   if(profile.chain===2){
+   if(profile.v2==='original'&&sourceSceneSha256){
+    require(exact(sceneReference,['sha256','base64'])&&sceneReference.sha256===sourceSceneSha256&&
+     typeof sceneReference.base64==='string'&&sceneReference.base64.length<=Math.ceil(backgroundQhdBytes/3)*4);
+    const bytes=Buffer.from(sceneReference.base64,'base64');sourceGeometry(bytes,{background:true});
+    require(sha(bytes)===sourceSceneSha256);
+    reference={assetId:sourceSceneSha256+'.png',sha256:sourceSceneSha256,base64:sceneReference.base64};
+   }else require(sceneReference===undefined);
+   if(profile.chain===2||profile.v2==='spiritual'){
     require(typeof base64==='string'&&base64.length<=Math.ceil(backgroundQhdBytes/3)*4);
     const bytes=Buffer.from(base64,'base64');sourceGeometry(bytes,{background:true});
-    require(sha(bytes)===sourceSha256);
+    require(sha(bytes)===sourceSha256&&(!v2||sourceSha256===parentSha256));
     reference={assetId:sourceSha256+'.png',sha256:sourceSha256,base64};
    }else require(sourceSha256===undefined&&base64===undefined);
    stage='read-design';
@@ -298,9 +352,12 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    const selected=background?selectCinematicDesign(snapshot,true):{design:selectCinematicDesign(snapshot)};
    signal?.throwIfAborted();verifyCurrent();
    stage='render';
-   const png=await renderCinematicSource({...background?{title:input.title,prompt:Object.entries(backgroundLabels).flatMap(([key,label])=>input[key]?[label+': '+input[key]]:[]).join('\n')}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(reference?{reference}:{})},{signal});
+   const backgroundStage=v2?(profile.v2??'pixel'):null;
+   const spiritual=backgroundStage==='spiritual'?selectSpiritualDesign(snapshot):null;
+   const png=await renderCinematicSource({...background?{title:input.title,prompt:Object.entries(backgroundLabels).flatMap(([key,label])=>input[key]?[label+': '+input[key]]:[]).join('\n')}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{})},{signal});
    stage='validate-png';
    const geometry=sourceGeometry(png,{background}),sha256=sha(png),resultRef=refFor(sha256,profile);
+   require(!v2||!reference||sha256!==reference.sha256,'BACKGROUND_RENDER_UNCHANGED');
    const artifact={sha256,bytes:png.length,...geometry,base64:png.toString('base64')};
    signal?.throwIfAborted();verifyCurrent();
    stage='release-prewrite-owner';
@@ -324,7 +381,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    return {state:'completed',taskId,resultRef,designSha256:selected.design.sha256};
   }catch(error){
    const allowed=new Set(['CINEMATIC_SOURCE_PNG_INVALID','CINEMATIC_SOURCE_PNG_GEOMETRY_INVALID','CINEMATIC_SOURCE_READ_MISMATCH',
-    'CINEMATIC_SOURCE_OWNER_CHANGED','CINEMATIC_SOURCE_ACK_UNCONFIRMED','CINEMATIC_DESIGN_UNAVAILABLE','BACKGROUND_COMMON_DESIGN_UNAVAILABLE',
+    'CINEMATIC_SOURCE_OWNER_CHANGED','CINEMATIC_SOURCE_ACK_UNCONFIRMED','CINEMATIC_DESIGN_UNAVAILABLE','BACKGROUND_COMMON_DESIGN_UNAVAILABLE','BACKGROUND_SPIRITUAL_DESIGN_UNAVAILABLE','BACKGROUND_RENDER_UNCHANGED',
     'CINEMATIC_SOURCE_PUBLICATION_ABSENT_FENCED',
     'WORKFLOW_IMAGE_CLI_OUTCOME_UNCONFIRMED','WORKFLOW_IMAGE_CLI_PROCESS_FAILED','WORKFLOW_IMAGE_CLI_RESPONSE_INVALID',
     'WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED','WORKFLOW_IMAGE_CLI_RESULT_REJECTED','WORKFLOW_IMAGE_NATIVE_UNCONFIRMED',
@@ -337,7 +394,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    if(!sent||error instanceof PublicationAbsentFenced){
     try{
      const changed=await settleFailure(()=>ownerTracked?finishPortraitRead(db,claim,{failed:true}):markWorkflowTaskFailed(db,{...claim,workerType}));
-     if(changed)return {state:'failed',taskId,code:sent?reason:stage==='read-design'?(reason==='BACKGROUND_COMMON_DESIGN_UNAVAILABLE'?reason:'CINEMATIC_DESIGN_UNAVAILABLE'):'CINEMATIC_SOURCE_FAILED_BEFORE_PUBLISH',diagnostic};
+     if(changed)return {state:'failed',taskId,code:sent?reason:stage==='read-design'?(reason.startsWith('BACKGROUND_')?reason:'CINEMATIC_DESIGN_UNAVAILABLE'):'CINEMATIC_SOURCE_FAILED_BEFORE_PUBLISH',diagnostic};
      diagnostic.failureTransition='CLAIM_NOT_UPDATED';
     }catch{
      diagnostic.failureTransition='STATE_WRITE_UNCONFIRMED';

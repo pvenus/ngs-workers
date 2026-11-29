@@ -240,19 +240,19 @@ test('background-only postprocess: '+scenario,async t=>{
  assert.equal(chooseCinematicSequence(path),null);
 });
 
-for(const qhd of [false,true])test('staged request persists isolated dependencies and publishes only final frames: '+(qhd?'QHD':'legacy'),async t=>{
+for(const [qhd,spiritual] of [[false,false],[true,false],[true,true]])test('staged request persists isolated dependencies and publishes only final frames: '+(spiritual?'QHD spiritual':qhd?'QHD pixel':'legacy'),async t=>{
  const {db,path,root}=fixture(t);
  const playback={durationFrames:84,speedCurve:[{frame:0,rate:1/6}],cameraCurve:[{frame:0,zoom:1,x:.5,y:.5}]};
  const source=qhd?still(18,{w:2560,h:1440}):still(143);
  const wireInput={...input,sourceSha256:sha(source),playback};
- const variant='pixel',sourceSha256=sha(source),backgroundSha256=sourceSha256;
- const refs={pixel:sourceSha256},type='background.animation.workflow',schema='ngs.background-animation-workflow.v2';
+ const variant=spiritual?'spiritual':'pixel',sourceSha256=sha(source),backgroundSha256=spiritual?'b'.repeat(64):sourceSha256;
+ const refs={[variant]:sourceSha256},type='background.animation.workflow',schema='ngs.background-animation-workflow.'+(spiritual?'v3':'v2');
  const body=canonical({schemaVersion:schema,projectId:'binari',backgroundSha256,references:refs,motionPrompt:input.motionPrompt,playback});
  db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(type,schema,body,sha(body));
  db.prepare('DELETE FROM workflow_tasks').run();
  const chain=[['wan','media.animation.render'],['upscale','media.frames.upscale'],
-  ['pixel_correct','media.frames.pixel-correct'],['publish','media.sequence.publish']];
- const base='background_animation_pixel',id='request.official.'+sha(canonical([officialRequestId,base]));
+  ...(!spiritual?[['pixel_correct','media.frames.pixel-correct']]:[]),['publish','media.sequence.publish']];
+ const base='background_animation_'+variant,id='request.official.'+sha(canonical([officialRequestId,base]));
  let dep=null;
  const jobs=chain.map(([stage,op])=>{
   const key=base+'_'+stage,taskId='workflow.task.'+sha(canonical([officialRequestId,key]));
@@ -277,24 +277,24 @@ for(const qhd of [false,true])test('staged request persists isolated dependencie
     publish:async(_,manifest)=>{final=manifest;return {ok:true,resultRef:'binari/cinematics/sequences/'+id+'/manifest.json'};}},
    runI2V:async({length})=>{stages.push(stage);assert.equal(length,17);return shortWan;},
    runUpscale:async({output})=>{stages.push(stage);assert.deepEqual(output,picked);return {frames:upscale,width:w*2,height:h*2,fps:24};},
-   runPixelCorrection:async({output,reference,downscale})=>{stages.push(stage);assert.deepEqual(reference,source);
+   runPixelCorrection:async({output,reference,downscale})=>{assert.ok(!spiritual);stages.push(stage);assert.deepEqual(reference,source);
     assert.equal(downscale,2);assert.deepEqual(output.frames,upscale);return {...output,width:w,height:h,frames:corrected};},
-   runQhdResize:async(frame,opts)=>{assert.ok(qhd&&opts.pixel);assert.deepEqual(frame,corrected[finalizedCount++]);return finalized;},
+   runQhdResize:async(frame,opts)=>{assert.ok(qhd&&opts.pixel===!spiritual);assert.deepEqual(frame,(spiritual?upscale:corrected)[finalizedCount++]);return finalized;},
    checkpointRoot,makeDir:async()=>root,cleanup:async()=>{},
   });
   assert.equal(result.state,'completed',JSON.stringify(result));
   if(stage!=='publish')assert.match(result.resultRef,/^background\.transient\.[a-f0-9]{64}$/u);
  }
- assert.deepEqual(stages,['wan','upscale','pixel_correct']);
+ assert.deepEqual(stages,spiritual?['wan','upscale']:['wan','upscale','pixel_correct']);
  assert.deepEqual(uploads,qhd?Array(8).fill(sha(finalized)):corrected.map(sha));
  assert.equal(finalizedCount,qhd?8:0);
  assert.equal(final.group.variant,variant);
- assert.deepEqual([final.frameCount,final.width,final.height,final.upscale.pixelCorrection.downscale],qhd?[8,2560,1440,2]:[8,128,128,2]);
+ assert.deepEqual([final.frameCount,final.width,final.height,final.upscale.pixelCorrection?.downscale],qhd?[8,2560,1440,spiritual?undefined:2]:[8,128,128,2]);
  assert.deepEqual(final.upscale.finalGeometry,qhd?{method:'uniform-resize-v1',width:2560,height:1440}:undefined);
- assert.equal(final.upscale.pixelCorrection.upscaledFramesSha256,sha(canonical(upscale.map(sha))));
+ assert.equal(final.upscale.pixelCorrection?.upscaledFramesSha256,spiritual?undefined:sha(canonical(upscale.map(sha))));
  assert.equal(chooseCinematicSequence(path),null);
  const {readdir}=await import('node:fs/promises');
- assert.deepEqual(await readdir(join(checkpointRoot,officialRequestId,'pixel')),[]);
+ assert.deepEqual(await readdir(join(checkpointRoot,officialRequestId,variant)),[]);
 });
 
 test('upscale claim consumes all pinned frames once, never calls Wan, and does not write final state after handoff',async t=>{

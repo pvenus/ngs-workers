@@ -15,6 +15,8 @@ import {nextWorkflowTaskFromPath,assertDatabasePath,protectSchema,workflowTaskEl
 const run=promisify(execFile),entry=fileURLToPath(new URL('./postprocess-pixel.py',import.meta.url));
 const family='background.pixel.workflow',schema='ngs.background-pixel-workflow.v1',workerType='postprocess',key='background_pixel_postprocess';
 const keys=['background_cinematic_source','background_pixel_generate',key];
+const stageSchema='ngs.background-pixel-workflow.v2';
+const stageKeys=['background_original','background_spiritual',keys[1],key];
 const fields=['additionalNotes','color','location','mood','requirements','season','timeOfDay','title'];
 const route='/v1/cinematics/ownership/workflow-background-pixel';
 const hash=v=>createHash('sha256').update(v).digest('hex');
@@ -62,29 +64,36 @@ export async function runBackgroundPixel({dbPath,officialRequestId,taskId,pds,re
  try{
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');protectSchema(db);
   const input=tx(db,()=>{
-   const r=db.prepare("SELECT * FROM workflow_runs WHERE official_request_id=? AND request_type=? AND schema_version=? AND project_id='binari' AND state='planned' AND reason IS NULL").get(officialRequestId,family,schema);
+   const r=db.prepare("SELECT * FROM workflow_runs WHERE official_request_id=? AND request_type=? AND schema_version IN (?,?) AND project_id='binari' AND state='planned' AND reason IS NULL").get(officialRequestId,family,schema,stageSchema);
    if(!r)return null;
-   const tasks=db.prepare('SELECT * FROM workflow_tasks WHERE official_request_id=? LIMIT 4').all(officialRequestId);
+   const tasks=db.prepare('SELECT * FROM workflow_tasks WHERE official_request_id=? LIMIT 5').all(officialRequestId);
    const values=JSON.parse(r.payload);
-   need(exact(values,[...fields,'projectId','schemaVersion'])&&values.projectId==='binari'&&values.schemaVersion===schema&&hash(r.payload)===r.payload_sha256);
-   const inp=Object.fromEntries(fields.map(k=>[k,values[k]])),wire=JSON.stringify(inp);
-   need(tasks.length===3&&keys.every((k,i)=>{
-    const t=tasks.find(x=>x.task_key===k);
-    return t&&t.task_id===taskID(officialRequestId,k)&&t.task_type===family&&t.worker_type===(i===2?workerType:'image')&&
-      t.depends_on_task_id===(i?taskID(officialRequestId,keys[i-1]):null)&&t.task_input===wire&&
-      (i===2||t.status==='completed'&&/^binari\/cinematics\/backgrounds\/[a-f0-9]{64}\.json$/u.test(t.result_ref));
+   const v2=values.schemaVersion===stageSchema;
+   const refField=v2&&Object.hasOwn(values,'sourceSceneSha256')?['sourceSceneSha256']:[];
+   need(exact(values,[...fields,...refField,'projectId','schemaVersion'])&&values.projectId==='binari'&&values.schemaVersion===r.schema_version&&
+    (!refField.length||typeof values.sourceSceneSha256==='string'&&digest.test(values.sourceSceneSha256))&&hash(r.payload)===r.payload_sha256);
+   const inp=Object.fromEntries(fields.map(k=>[k,values[k]])),all=v2?stageKeys:keys;
+   const taskInput=v2?{...inp,sourceSceneSha256:values.sourceSceneSha256??null}:inp;
+   const wire=JSON.stringify(Object.fromEntries(Object.entries(taskInput).sort(([a],[b])=>a<b?-1:a>b?1:0)));
+   need(tasks.length===all.length&&all.every((k,i)=>{
+    const t=tasks.find(x=>x.task_key===k),parent=v2?(i===3?all[2]:i?all[0]:null):(i?all[i-1]:null);
+    const prerequisite=k!==key&&(!v2||k!==stageKeys[1]);
+    return t&&t.task_id===taskID(officialRequestId,k)&&t.task_type===family&&t.worker_type===(k===key?workerType:'image')&&
+      t.depends_on_task_id===(parent?taskID(officialRequestId,parent):null)&&t.task_input===wire&&
+      (!prerequisite||t.status==='completed'&&/^binari\/cinematics\/backgrounds\/[a-f0-9]{64}\.json$/u.test(t.result_ref));
    }));
    const row=tasks.find(t=>t.task_id===taskId),claimStamp=Math.max(Date.now(),row.updated_at+1);
    const change=db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?,${workflowTaskRetrySetSql}
     WHERE task_id=? AND updated_at=? AND result_ref IS NULL AND ${workflowTaskEligibleSql(db)}`).run(claimStamp,taskId,row.updated_at);
    if(change.changes!==1)return null;
    claim={officialRequestId,taskId,claimStamp,projectId:'binari',payloadSha256:r.payload_sha256};
-   return inp;
+   const draftRef=tasks.find(t=>t.task_key===keys[1]).result_ref;
+   return {inp,taskInput,v2,sourceSha256:draftRef.slice(-69,-5)};
   });
   if(!input)return {state:'not_claimable',taskId};
   const alive=()=>need(db.prepare("SELECT 1 ok FROM workflow_tasks WHERE task_id=? AND updated_at=? AND status='running' AND result_ref IS NULL").get(taskId,claim.claimStamp));
   stage='read';const bound=await pds.read(claim,signal);
-  need(exact(bound,[...fields,'sourceSha256'])&&fields.every(k=>bound[k]===input[k])&&digest.test(bound.sourceSha256),'BACKGROUND_PIXEL_BOUND_INPUT');
+  need(exact(bound,[...fields,'sourceSha256',...(input.v2&&Object.hasOwn(bound??{},'sourceSceneSha256')?['sourceSceneSha256']:[])])&&fields.every(k=>bound[k]===input.inp[k])&&(!Object.hasOwn(bound,'sourceSceneSha256')||bound.sourceSceneSha256===input.taskInput.sourceSceneSha256)&&digest.test(bound.sourceSha256)&&(!input.v2||bound.sourceSha256===input.sourceSha256),'BACKGROUND_PIXEL_BOUND_INPUT');
   const source=await pds.asset(claim,signal);geom(source);need(hash(source)===bound.sourceSha256,'BACKGROUND_PIXEL_SOURCE_CHANGED');
   stage='pixel-correct';const png=await render(source,bound.sourceSha256,signal);geom(png);
   const width=png.readUInt32BE(16),height=png.readUInt32BE(20);

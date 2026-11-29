@@ -422,9 +422,15 @@ def cinematic_source_prompt(data):
 
 def background_source_prompt(data):
     cinematic,reference=data.get('cinematic'),data.get('reference')
+    stage,spiritual=data.get('backgroundStage'),data.get('spiritual')
+    if stage is not None and (stage not in ("original", "spiritual", "pixel") or cinematic is not None or
+            (stage != "original" and reference is None) or ("spiritual" in data) != (stage == "spiritual")):
+        raise ValueError("BACKGROUND_RENDER_STAGE_INVALID")
+    if stage is None and ("backgroundStage" in data or "spiritual" in data):
+        raise ValueError("BACKGROUND_RENDER_STAGE_INVALID")
     if cinematic is not None and reference is not None:
         raise ValueError('BACKGROUND_SOURCE_INPUT_INVALID')
-    data={k:v for k,v in data.items() if k not in ('cinematic','reference')}
+    data={k:v for k,v in data.items() if k not in ('cinematic','reference','backgroundStage','spiritual')}
     if type(data) is not dict or set(data) != {"title", "prompt", "design", "common"}:
         raise ValueError("BACKGROUND_SOURCE_INPUT_INVALID")
     title, prompt, design, common = [data[x] for x in ("title", "prompt", "design", "common")]
@@ -453,11 +459,31 @@ def background_source_prompt(data):
         art=("Use the cinematic design only for mood, light falloff, value hierarchy and depth; "
              "keep the game camera and walkable layout and exclude characters and narrative props.\n"
              +cinematic['markdown'])
-    if reference is not None:
+    if reference is not None and stage in (None, 'pixel'):
         art=("The attached image is the exact layout and lighting reference. Preserve camera, architecture, placement, paths and focal light. "
              "Translate the whole background into authored pixel art on one fixed square 640×360 logical grid, displayed at 4x. "
              "Use readable clusters and stepped edges; no anti-aliasing, phototexture or mixed pixel scales. "
              "Do not add or move objects, lamps or signs; retain low emphasis at gameplay placement areas.")
+    if stage == 'original' and reference is not None:
+        art=("Use the attached existing background as a strong same-place reference, not as a render-style reference. "
+             "The location must remain immediately recognizable: preserve its geometry, camera perspective, relative depths, layout, "
+             "architecture, landmarks, walkable routes and their relative positions. Change only the requested environmental conditions "
+             "of that same place, such as season, time, weather, vegetation, atmosphere and lighting. Do not copy the reference drawing "
+             "style, pixel treatment or palette merely because it is attached. Use the master design for rendering. Do not move the camera, "
+             "redesign the terrain or reinterpret the location.")
+    if stage == 'spiritual':
+        if (type(spiritual) is not dict or set(spiritual)!={"categoryId","sha256","markdown"} or
+            spiritual["categoryId"] != "category.add.a0e8220bcf67b2be3252ecd122ec299b" or type(spiritual["markdown"]) is not str or
+            not spiritual["markdown"].startswith("# 영적 시야 배경 디자인\n") or
+            not 0 < len(spiritual["markdown"].encode()) <= 24000 or
+            hashlib.sha256(spiritual["markdown"].encode()).hexdigest() != spiritual["sha256"]):
+            raise ValueError("BACKGROUND_SPIRITUAL_DESIGN_UNAVAILABLE")
+        art=("Reinterpret the attached original as the spiritual-sight rendering of exactly the same playable scene. "
+             "Keep composition, geometry, camera perspective, depth, architectural silhouette, object placement, paths and walkable "
+             "areas precisely aligned with the original. Change the palette, lighting and atmosphere using the dedicated spiritual "
+             "design below. Do not create pixel art, reuse the original unchanged, add actors, or change the scene layout. "
+             "In this rendering only, the spiritual design controls palette and atmosphere over ordinary scene colors.\n"
+             "[Spiritual-sight master design]\n"+spiritual["markdown"])
     return ("Render exactly one opaque edge-to-edge 16:9 landscape PNG as a playable game BACKGROUND, ideally 2560×1440; never use another aspect ratio, "
             "not a storyboard. Paint the full canvas edge-to-edge with one stable spatial perspective, "
             "readable walking and placement surfaces and room for independent actors and interaction props. "

@@ -367,3 +367,73 @@ test('direct named portrait dispatches without a document and renders the exact 
  assert.equal(rendered,1);
  assert.equal(f.db.prepare("SELECT count(*) n FROM workflow_tasks WHERE worker_type='document'").get().n,0);
 });
+
+test('v2 pins the selected scene and gives spiritual and pixel independent copies of the original',async t=>{
+ const {runBackgroundPixel}=await import('../postprocess/background-pixel-worker.mjs');
+ const opts={title:'빈 마루',timeOfDay:'저녁',season:'가을',mood:'적막',color:'먹색',location:'한옥',requirements:'기둥 유지',additionalNotes:''};
+ const f=fixture(t,opts,true);
+ const sourceSceneSha256=sha(backgroundPng),taskInput={...opts,sourceSceneSha256};
+ const payload=canonical({schemaVersion:'ngs.background-pixel-workflow.v2',projectId:'binari',...taskInput});
+ const taskFor=key=>'workflow.task.'+sha(canonical([officialRequestId,key]));
+ const type='background.pixel.workflow',resultRef=bytes=>'binari/cinematics/backgrounds/'+sha(bytes)+'.json';
+ f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(type,'ngs.background-pixel-workflow.v2',payload,sha(payload));
+ f.db.prepare('DELETE FROM workflow_tasks').run();
+ const keys=['background_original','background_spiritual','background_pixel_generate','background_pixel_postprocess'];
+ for(const [idx,key] of keys.entries()){
+  const parent=idx===3?keys[2]:idx?keys[0]:null;
+  f.db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,?,NULL,2,?,'pending',0,NULL,NULL)").run(taskFor(key),officialRequestId,key,type,
+   idx===3?'postprocess':'image',canonical(taskInput),parent?taskFor(parent):null);
+ }
+ const snapshot=concept(),spiritMarkdown='# 영적 시야 배경 디자인\n\n흑청색 안개로 대기를 변화시킨다.';
+ snapshot.document.hierarchy.groups[0].categoryIds.push(backgroundDesignId,'category.add.a0e8220bcf67b2be3252ecd122ec299b');
+ snapshot.document.sections.push({id:backgroundDesignId,title:'배경 디자인 설계',fields:[{id:'content',value:'# 배경 디자인 설계\n\n동선 유지'}]},
+  {id:'category.add.a0e8220bcf67b2be3252ecd122ec299b',title:'영적 시야 배경 디자인',fields:[{id:'content',value:spiritMarkdown}]},
+  {id:'expression',fields:[{id:'visualStyle',value:{schemaVersion:'ngs.character-style-contract.v1'}},
+    {id:'visualProhibitions',value:{schemaVersion:'ngs.character-style-constraints.v1'}}]});
+ const [original,spiritual,draft,final]=[1,2,3,4].map(n=>{
+  const rows=Buffer.alloc(1024*(1536*3+1));rows[1]=n;return image(1024,rows);
+ });
+ const operations=['original','spiritual','draft'],assets=[original,spiritual,draft];
+ const rendered=[];
+ const pds={readCinematicConcept:async()=>snapshot,
+  readBackgroundChain:async operation=>{
+   if(operation.endsWith('.original'))return {...taskInput,sceneReference:{sha256:sourceSceneSha256,base64:backgroundPng.toString('base64')}};
+   return {...taskInput,sourceSha256:sha(original),base64:original.toString('base64')};
+  },
+  publishBackgroundChain:async(operation,_,artifact)=>({ok:true,resultRef:resultRef(assets[operations.indexOf(operation.split('.').at(-1))])}),
+ };
+ const renderCinematicSource=async data=>{
+  rendered.push(data);return assets[['original','spiritual','pixel'].indexOf(data.backgroundStage)];
+ };
+ // Verify pixel + polish don't wait for the other rendering branch.
+ for(const idx of [0,2]){
+  const result=await imageTick({...f,mode:'execute',operation:type+'.'+operations[idx],officialRequestId,taskId:taskFor(keys[idx]),
+   pds,renderCinematicSource},{check:safeCheck});
+  assert.equal(result.state,'completed',JSON.stringify(result));assert.equal(result.resultRef,resultRef(assets[idx]));
+ }
+ const polished=await runBackgroundPixel({...f,officialRequestId,taskId:taskFor(keys[3]),pds:{
+  read:async()=>({...taskInput,sourceSha256:sha(draft)}),asset:async()=>draft,
+  publish:async()=>({ok:true,resultRef:resultRef(final)})},render:async bytes=>{assert.deepEqual(bytes,draft);return final;}});
+ assert.equal(polished.state,'completed',JSON.stringify(polished));
+ const spirit=await imageTick({...f,mode:'execute',operation:type+'.spiritual',officialRequestId,taskId:taskFor(keys[1]),pds,renderCinematicSource},{check:safeCheck});
+ assert.equal(spirit.state,'completed',JSON.stringify(spirit));
+ assert.deepEqual(rendered.map(c=>[c.backgroundStage,c.reference.sha256]),[['original',sourceSceneSha256],['pixel',sha(original)],['spiritual',sha(original)]]);
+ assert.equal(rendered[1].spiritual,undefined);
+ assert.equal(rendered[2].spiritual.sha256,sha(spiritMarkdown));
+ const helper=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ const script=`
+import importlib.util,json,sys
+m=importlib.util.spec_from_file_location("native",sys.argv[1])
+p=importlib.util.module_from_spec(m);m.loader.exec_module(p)
+print(json.dumps([p.background_source_prompt(x) for x in json.load(sys.stdin)],ensure_ascii=False))
+`;
+ const native=spawnSync('/usr/bin/python3',['-B','-c',script,helper],{input:JSON.stringify(rendered),encoding:'utf8',maxBuffer:3*1024*1024});
+ assert.equal(native.status,0,native.stderr);
+ const [originPrompt,pixelPrompt,spiritPrompt]=JSON.parse(native.stdout);
+ assert.match(originPrompt,/strong same-place reference, not as a render-style reference/);
+ assert.match(originPrompt,/preserve its geometry, camera perspective, relative depths, layout/);
+ assert.match(originPrompt,/Change only the requested environmental conditions/);
+ assert.match(pixelPrompt,/640×360 logical grid/);
+ assert.match(spiritPrompt,/Change the palette, lighting and atmosphere/);
+ assert.ok(spiritPrompt.includes(spiritMarkdown));
+});

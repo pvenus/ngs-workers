@@ -23,7 +23,7 @@ const encodedRef=c=>'background.transient.'+sha(canonical(c));
 
 export function sequenceCheckpoints(root){
  const checked=async (requestId,variant,create=false)=>{
-  need(identity.test(requestId)&&['cinematic','pixel'].includes(variant));
+  need(identity.test(requestId)&&['cinematic','pixel','spiritual'].includes(variant));
   const parent=join(root,requestId), branch=join(parent,variant);
   for(const path of [root,parent,branch]){
    if(create)try{await mkdir(path,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}
