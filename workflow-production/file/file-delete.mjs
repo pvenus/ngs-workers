@@ -1,4 +1,4 @@
-import {fileDeleteSchema,fileDeleteTaskKey,fileDeleteType,validateFileDelete,backgroundDeleteRoot,cinematicDeleteRoot,mapDeleteRoot,assemblyDeleteRoot,motionPresetDeleteRoot,motionPresetDeleteId,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcPortraitGroupDeleteRoot,validNpcPortraitGroupDeletePath,uiTitleDeleteId,cinematicDeleteTarget,cinematicSequenceDeleteTarget} from './file-delete-envelope.mjs';
+import {fileDeleteSchema,fileDeleteTaskKey,fileDeleteType,validateFileDelete,backgroundDeleteRoot,cinematicDeleteRoot,mapDeleteRoot,assemblyDeleteRoot,motionPresetDeleteRoot,motionPresetDeleteId,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,validNpcAnimationItemDeletePath,npcPortraitGroupDeleteRoot,validNpcPortraitGroupDeletePath,uiTitleDeleteId,cinematicDeleteTarget,cinematicSequenceDeleteTarget} from './file-delete-envelope.mjs';
 // Machine-only execution boundary. One workflow claim can authorize one target.
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
 
@@ -35,6 +35,7 @@ export function exactDeleteTarget(command){
   if(!uiTitleDeleteId(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
   return target;
  }
+ if(target.kind==='npc-animation-item'){if(!validNpcAnimationItemDeletePath(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');return target;}
  if(target.kind==='npc-portrait-group'){
   if(!validNpcPortraitGroupDeletePath(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
   return target;
@@ -66,7 +67,7 @@ export function deleteCommandFromPlannedTask(task){
  else if(task.type===fileDeleteType&&task.key===fileDeleteTaskKey&&exact(task.input,['target','expected'])){
   const physical=task.input.target;
   validateFileDelete({schemaVersion:fileDeleteSchema,projectId:'binari',target:physical,expected:task.input.expected},'binari');
-  target={kind:physical.root===npcDeleteRoot?'npc-directory':physical.root===backgroundDeleteRoot?'background-file':physical.root===cinematicDeleteRoot?'cinematic-'+physical.kind:physical.root===mapDeleteRoot?'map-directory':physical.root===assemblyDeleteRoot?'assembly-directory':physical.root===motionPresetDeleteRoot?'motion-preset-directory':physical.root===uiDeleteRoot?'ui-directory':physical.root===titleDeleteRoot?'title-directory':physical.root===effectDeleteRoot?'effect-directory':physical.root===npcPortraitGroupDeleteRoot?'npc-portrait-group':'prop-directory',id:physical.path};
+  target={kind:physical.root===npcDeleteRoot?'npc-directory':physical.root===backgroundDeleteRoot?'background-file':physical.root===cinematicDeleteRoot?'cinematic-'+physical.kind:physical.root===mapDeleteRoot?'map-directory':physical.root===assemblyDeleteRoot?'assembly-directory':physical.root===motionPresetDeleteRoot?'motion-preset-directory':physical.root===uiDeleteRoot?'ui-directory':physical.root===titleDeleteRoot?'title-directory':physical.root===effectDeleteRoot?'effect-directory':physical.root===npcAnimationItemDeleteRoot?'npc-animation-item':physical.root===npcPortraitGroupDeleteRoot?'npc-portrait-group':'prop-directory',id:physical.path};
  }
  else if(task.type===audioDelete&&task.key===audioDeleteKey&&exact(task.input,['officialRequestId','target'])&&
          typeof task.input.officialRequestId==='string'&&audioResultId.test(task.input.officialRequestId)&&
@@ -92,6 +93,7 @@ export function workflowDeleteFolder(command){
  if(target.kind==='assembly-directory')return Object.freeze({root:assemblyDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='map-directory')return Object.freeze({root:mapDeleteRoot,path:target.id,kind:'directory'});
  if(['ui-directory','title-directory','effect-directory'].includes(target.kind))return Object.freeze({root:target.kind==='ui-directory'?uiDeleteRoot:target.kind==='title-directory'?titleDeleteRoot:effectDeleteRoot,path:target.id,kind:'directory'});
+ if(target.kind==='npc-animation-item')return Object.freeze({root:npcAnimationItemDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='npc-portrait-group')return Object.freeze({root:npcPortraitGroupDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='motion-preset-directory')return Object.freeze({root:motionPresetDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='prop-directory')return Object.freeze({root:propDeleteRoot,path:target.id,kind:'directory'});

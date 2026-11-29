@@ -427,3 +427,38 @@ test('nonrepresentative NPC portrait group uses its own readiness and standard d
  assert.equal((await pollOnce({...f,pds})).state,'completed');
  assert.equal(task().status,'completed');assert.equal(posts,1);
 });
+
+test('named NPC animation item uses its own readiness and standard delete target',async t=>{
+ const f=audioSetup(t),root='canonical-files/binari/npcs/animation-items';
+ const target={root,path:'npc.momo/animation.'+'b'.repeat(64),kind:'directory'};
+ const expected={officialRequestId:'request.official.'+'c'.repeat(64),sha256:'d'.repeat(64)},schemaVersion='ngs.file-delete.v1',type='file.delete',key='file_delete';
+ const payload=canonical({target,expected,projectId:'binari',schemaVersion}),payloadSha256=sha(payload);
+ const taskId='workflow.task.'+sha(canonical([f.officialRequestId,key]));
+ f.db.prepare('DELETE FROM workflow_tasks').run();
+ f.db.prepare("UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=? WHERE official_request_id=?")
+  .run(type,schemaVersion,payload,payloadSha256,f.officialRequestId);
+ f.db.prepare("INSERT INTO workflow_tasks (task_id,official_request_id,task_key,task_type,worker_type,task_input,updated_at,status) VALUES (?,?,?,?, 'file',?,2,'pending')")
+  .run(taskId,f.officialRequestId,key,type,canonical({target,expected}));
+ const task=()=>f.db.prepare('SELECT * FROM workflow_tasks WHERE task_id=?').get(taskId);
+ let enabled=false,posts=0;
+ const pds=localPorts({singleTarget:true,transport:async({method,path,body})=>{
+  if(method==='GET'){
+   assert.equal(path,storageDeletePath+'/npc-animation-item');
+   return {enabled,schemaVersion:singleTargetDeleteSchema,roots:enabled?[root]:[]};
+  }
+  assert.equal(path,storageDeletePath);
+  assert.deepEqual(body,{target,claim:{officialRequestId:f.officialRequestId,projectId:'binari',payloadSha256,claimStamp:task().updated_at,taskId}});
+  posts++;
+  return {ok:true,operationId:taskId,targetAbsent:true,recoveryId:'a'.repeat(64)};
+ }});
+ assert.equal((await pollOnce({...f,pds})).state,'unavailable');
+ assert.equal(task().status,'pending');assert.equal(posts,0);
+ enabled=true;
+ for(const suffix of ['standard-representative','animation.'+'a'.repeat(64)+'/raw','../animation.'+'a'.repeat(64)]){
+  f.db.prepare('UPDATE workflow_tasks SET task_input=? WHERE task_id=?').run(canonical({target:{...target,path:'npc.momo/'+suffix},expected}),taskId);
+  assert.equal((await pollOnce({...f,pds})).state,'blocked');assert.equal(posts,0);
+ }
+ f.db.prepare('UPDATE workflow_tasks SET task_input=? WHERE task_id=?').run(canonical({target,expected}),taskId);
+ assert.equal((await pollOnce({...f,pds})).state,'completed');
+ assert.equal(task().status,'completed');assert.equal(posts,1);
+});
