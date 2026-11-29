@@ -121,7 +121,7 @@ export function sourceGeometry(png,{background=false}={}){
  return {width,height};
 }
 export const nextCinematicSourceFromPath=(dbPath,operation=sourceType)=>nextWorkflowTaskFromPath(dbPath,
- {workerType,taskType:sourceProfiles[operation].type,taskKey:sourceProfiles[operation].key,predecessorKey:sourceProfiles[operation].chain===2?chainKeys[0]:null});
+ {workerType,taskType:sourceProfiles[operation].type,taskKey:sourceProfiles[operation].key,predecessorKey:sourceProfiles[operation].named?'planning_add':sourceProfiles[operation].chain===2?chainKeys[0]:null});
 const require=(ok,code='CINEMATIC_SOURCE_CLAIM_BINDING')=>{if(!ok)throw Error(code);};
 const scope=`r.state='planned' AND r.reason IS NULL AND r.project_id=? AND r.request_type=? AND r.schema_version=?
  AND t.worker_type=? AND t.task_type=? AND t.task_key=? AND t.result_ref IS NULL`;
@@ -155,6 +155,11 @@ function candidate(db,t,stamp){
     q.depends_on_task_id===(i?id(chainKeys[i-1]):null)&&
     (i>=t.profile.chain-1||q.status==='completed');
   }));
+ }else if(t.profile.named){
+  const parent=tasks.find(v=>v.task_key==='planning_add');
+  require(tasks.length===2&&parent?.task_id===taskIdFor(t.officialRequestId,{key:'planning_add'})&&
+   parent.task_type==='npc.planning.add'&&parent.worker_type==='document'&&parent.status==='completed'&&
+   row.depends_on_task_id===parent.task_id);
  }else require(tasks.length===1&&tasks[0].task_id===t.taskId&&row.depends_on_task_id===null);
  return {input,row};
 }
@@ -319,13 +324,13 @@ export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,re
    const bound=await pds.readUiAsset(operation,claim,signal);
    let artifact;
    if(named){
-    const {basis,character,artDirection,reference,...fields}=bound??{};
+    const {basis,character,artDirection,reference,poseDirection,...fields}=bound??{};
     require(namedPortraitInput(fields)&&canonical(fields)===canonical(input)&&/^[a-f0-9]{64}$/u.test(basis??'')&&
-     character?.npcId===input.npcId&&typeof artDirection==='string'&&typeof reference?.base64==='string'&&
+     character?.npcId===input.npcId&&typeof artDirection==='string'&&typeof poseDirection==='string'&&poseDirection.trim()&&typeof reference?.base64==='string'&&
      /^[a-f0-9]{64}$/u.test(reference.sha256??'')&&sha(Buffer.from(reference.base64,'base64'))===reference.sha256,
      'NPC_NAMED_PORTRAIT_INPUT_MISMATCH');
     stage='render';
-    const png=await render({character,artDirection,poseDirection:input.requirements,reference,imageStyle:'named-portrait.v1',posePreset:input.key},{signal});
+    const png=await render({character,artDirection,poseDirection,reference,imageStyle:'named-portrait.v1',posePreset:input.key},{signal});
     sourceGeometry(png);
     artifact={basis,sha256:sha(png),base64:png.toString('base64')};
    }else{

@@ -1,5 +1,7 @@
 import {retrySqliteBusy,isSqliteBusyExhausted} from './sqlite-busy-retry.mjs';
 import {failUnreservedSave} from './sqlite-busy-retry.mjs';
+import {namedPortraitType,validateNamedPortrait} from './named-portrait-contract.mjs';
+import {namedPortraitPlanning} from './named-portrait-plan.mjs';
 import {npcPlanningAddSchema,validateNPCPlanningAdd} from './npc-planning-add-envelope.mjs';
 import {resolvePlanningDocument,resolvePlanningRole} from './planning-document-storage.mjs';
 import {npcPlanningUpdateSchema,validateNPCPlanningUpdate} from './npc-planning-update-envelope.mjs';
@@ -78,6 +80,13 @@ const planningFailureFields=(stage,error)=>stage?{
 const roleOperation=Object.freeze({overview:OVERVIEW,'portrait.art':ART,
  'portrait.representative':REPRESENTATIVE,'portrait.idle':IDLE});
 function buildAddPlan(row){
+ if(row.requestType===namedPortraitType){
+  const payload=validateNamedPortrait(row.payload,row.projectId);
+  if(sha(payload)!==row.payloadSha256||row.schemaVersion!==row.payload.schemaVersion)throw Error('WORKFLOW_PLAN_ADD_BINDING');
+  const spec=namedPortraitPlanning(row.officialRequestId,row.payload);
+  return {payload,planningAddPayload:spec,tasks:[{id:taskKey(row.officialRequestId,'planning_add'),key:'planning_add',
+   dependsOn:null,input:{npcId:spec.npcId,categoryId:spec.categoryId}}]};
+ }
  if(row.requestType!==ADD||row.schemaVersion!==npcPlanningAddSchema)throw Error('WORKFLOW_PLAN_ADD_BINDING');
  const payload=validateNPCPlanningAdd(row.payload,row.projectId);
  if(sha(payload)!==row.payloadSha256)throw Error('WORKFLOW_PLAN_ADD_BINDING');
@@ -127,7 +136,7 @@ function claim(db,taskId,officialRequestId,operation){
   const changed=db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?,${workflowTaskRetrySetSql}
     WHERE task_id=(SELECT task_id FROM (${readySql})) AND updated_at=?`).run(stamp,taskId,officialRequestId,operation,row.task_updated_at).changes;
   if(changed!==1)throw Error('WORKFLOW_PRESET_CLAIM_CHANGED');
-  const payload=JSON.parse(plan.payload);
+  const payload=plan.planningAddPayload??JSON.parse(plan.payload);
   const command=Object.freeze({officialRequestId:row.official_request_id,taskId,projectId:row.project_id,
    ...(operation===CONCEPT?{categoryId:expected.input.categoryId}:{npcId:expected.input.npcId}),
    payloadSha256:row.payload_sha256,operation,

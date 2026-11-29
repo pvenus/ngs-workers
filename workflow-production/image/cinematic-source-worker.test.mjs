@@ -297,13 +297,16 @@ test('named portrait sends one referenced render and leaves completion to PDS',a
  const id='workflow.task.'+sha(canonical([officialRequestId,key])),payload=canonical({schemaVersion:schema,projectId:'binari',...fields});
  f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(operation,schema,payload,sha(payload));
  f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?').run(id,key,operation,canonical(fields));
+ const doc='workflow.task.'+sha(canonical([officialRequestId,'planning_add']));
+ f.db.prepare("INSERT INTO workflow_tasks VALUES(?,?,'planning_add','npc.planning.add','document','{}',NULL,2,NULL,'completed',0,NULL,NULL)").run(doc,officialRequestId);
+ f.db.prepare('UPDATE workflow_tasks SET depends_on_task_id=? WHERE task_id=?').run(doc,id);
  const ref='binari/npcs/npc.fixture/assets/portraits/combat/image.png',basis='d'.repeat(64);
  const reference={assetId:sha(png)+'.png',sha256:sha(png),base64:png.toString('base64')};
  const character={npcId:fields.npcId},artDirection='현재 대표 기획';
  let rendered=0;
  const pds={capability:async(_s,kind)=>kind===operation,readUiAsset:async(kind,claim)=>{
   assert.equal(kind,operation);assert.equal(claim.taskId,id);
-  return {...fields,character,artDirection,reference,basis};
+  return {...fields,character,artDirection,reference,basis,poseDirection:'기획 문서 본문'};
  },publishUiAsset:async(kind,claim,artifact)=>{
   assert.equal(f.state().status,'running');
   assert.equal(kind,operation);assert.equal(claim.taskId,id);
@@ -312,7 +315,7 @@ test('named portrait sends one referenced render and leaves completion to PDS',a
   return {ok:true,resultRef:ref};
  }};
  const result=await imageTick({...f,mode:'run',pds,render:async data=>{
-  rendered++;assert.deepEqual(data,{character,artDirection,reference,poseDirection:fields.requirements,imageStyle:'named-portrait.v1',posePreset:'combat'});
+  rendered++;assert.deepEqual(data,{character,artDirection,reference,poseDirection:'기획 문서 본문',imageStyle:'named-portrait.v1',posePreset:'combat'});
   return png;
  }},{check:safeCheck});
  assert.deepEqual(result,{state:'completed',taskId:id,resultRef:ref});
