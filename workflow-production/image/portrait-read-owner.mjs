@@ -21,7 +21,7 @@ export function finishPortraitRead(db,{taskId,officialRequestId,claimStamp},{fai
 export function detectLostPortraitReads(db,{knownTypes,ownerExited=exited}){
  if(!hasPortraitReadOwner(db))return [];
  const noUiHandoff=db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='save_started_at')
-  ? "AND (t.task_type NOT IN ('ui.asset.generate','ui.asset.import') OR t.save_started_at IS NULL)" : '';
+  ? "AND (t.task_type<>'ui.asset.generate' OR t.save_started_at IS NULL)" : '';
  const candidates=db.prepare(`SELECT task_id,official_request_id,task_type,t.updated_at AS stamp,portrait_read_owner_pid AS pid
   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
   WHERE t.worker_type='image' AND t.status='running' AND t.result_ref IS NULL AND r.state='planned'

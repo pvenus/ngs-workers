@@ -8,8 +8,8 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {crc32,deflateSync} from 'node:zlib';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {imageTick} from './image-runner.mjs';
-import {sourceType,sourceSchema,sourceKey,cinematicDesignId,selectCinematicDesign,backgroundSourceType,backgroundDesignId,validBackgroundRenderInput} from './cinematic-source-worker.mjs';
+import {imageTick,parseImageArgs} from './image-runner.mjs';
+import {sourceType,sourceSchema,sourceKey,cinematicDesignId,selectCinematicDesign,backgroundSourceType,backgroundDesignId,validBackgroundRenderInput,runUiAssetFromPath} from './cinematic-source-worker.mjs';
 
 const input={title:'빈 마루',prompt:'저녁의 마당, 바람에 흔들리는 한 점의 불빛.'};
 const title='시네마틱 영상 디자인',markdown='# '+title+'\n\n## 먹선과 형태\n\n마른 붓의 굵은 먹선과 큰 여백.\n';
@@ -222,37 +222,44 @@ const uiPngFixture=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
  chunk('IDAT',deflateSync(Buffer.alloc(3*(8*4+1)))),chunk('IEND',Buffer.alloc(0))]);
 const uiDesignMarkdown='# UI 디자인\n\n한지와 먹글씨';
 const uiDesign={categoryId:'category.add.4573d0a2e2c659fc0bba561ba5774ac8',markdown:uiDesignMarkdown,sha256:sha(uiDesignMarkdown)};
-test('UI work uses existing image slot; manual never renders and generated uses only bound design; PDS alone completes',async t=>{
- for(const mode of ['generate','import']){
-  const input={kind:'button',title:'들어가기',...(mode==='generate'?{prompt:'wide 3:1'}:{sha256:sha(uiPngFixture)})};
-  const f=fixture(t,input,mode),events=[];
-  const ref='binari/ui/assets/'+officialRequestId+'/manifest.json';
-  const pds={
-   capability:async(_signal,type)=>{assert.equal(type,'ui.asset.'+mode);return true;},
-   readUiAsset:async(op,claim)=>{events.push('read');assert.equal(claim.claimStamp,f.state().updated_at);assert.equal(op,'ui.asset.'+mode);return {...input,...(mode==='generate'?{design:uiDesign}:{})};},
-   publishUiAsset:async(_op,claim,artifact)=>{
-    events.push('publish');
-    assert.equal(f.state().status,'running');
-    if(mode==='generate')assert.deepEqual(artifact,{sha256:sha(uiPngFixture),base64:uiPngFixture.toString('base64'),designSha256:uiDesign.sha256});
-    else assert.equal(artifact,undefined);
-    f.db.prepare("UPDATE workflow_tasks SET status='completed', result_ref=?,updated_at=?").run(ref,claim.claimStamp+1);
-    return {ok:true,resultRef:ref};
-   }};
-  const result=await imageTick({...f,mode:'run',pds,renderUiAsset:async args=>{
-   events.push('render');assert.deepEqual(args,{...input,design:uiDesign});return uiPngFixture;
-  }},{check:safeCheck});
-  assert.equal(result.state,'completed');assert.equal(f.state().result_ref,ref);
-  assert.deepEqual(events,mode==='generate'?['read','render','publish']:['read','publish']);
- }
+test('UI generation uses only bound design and PDS alone completes',async t=>{
+ const input={kind:'button',title:'들어가기',prompt:'wide 3:1'};
+ const f=fixture(t,input,'generate'),events=[];
+ const ref='binari/ui/assets/'+officialRequestId+'/manifest.json';
+ const pds={
+  capability:async(_signal,type)=>{assert.equal(type,'ui.asset.generate');return true;},
+  readUiAsset:async(op,claim)=>{events.push('read');assert.equal(claim.claimStamp,f.state().updated_at);assert.equal(op,'ui.asset.generate');return {...input,design:uiDesign};},
+  publishUiAsset:async(_op,claim,artifact)=>{
+   events.push('publish');
+   assert.equal(f.state().status,'running');
+   assert.deepEqual(artifact,{sha256:sha(uiPngFixture),base64:uiPngFixture.toString('base64'),designSha256:uiDesign.sha256});
+   f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?").run(ref,claim.claimStamp+1);
+   return {ok:true,resultRef:ref};
+  }};
+ const result=await imageTick({...f,mode:'run',pds,renderUiAsset:async args=>{
+  events.push('render');assert.deepEqual(args,{...input,design:uiDesign});return uiPngFixture;
+ }},{check:safeCheck});
+ assert.equal(result.state,'completed');assert.equal(f.state().result_ref,ref);
+ assert.deepEqual(events,['read','render','publish']);
+});
+test('retired UI import rows are never dispatched and remain unmodified',async t=>{
+ const f=fixture(t,{kind:'logo',title:'비나리',sha256:sha(uiPngFixture)},'import');
+ const operation='ui.asset.import',before=f.state(),never=()=>assert.fail('retired import must not dispatch');
+ const pds={capability:never,readUiAsset:never,publishUiAsset:never};
+ assert.deepEqual(await imageTick({...f,mode:'run',pds,renderUiAsset:never},{check:safeCheck}),{state:'idle'});
+ assert.throws(()=>parseImageArgs(['--execute','--db',f.dbPath,'--official-request-id',officialRequestId,
+  '--task-id',f.taskId,'--operation',operation]),/IMAGE_WORKER_EXPLICIT_MODE_REQUIRED/);
+ await assert.rejects(runUiAssetFromPath({...f,operation,pds,renderUiAsset:never}),/UI_ASSET_PORT_REQUIRED/);
+ assert.deepEqual(f.state(),before);
 });
 test('UI ambiguous handoff never lets the image worker own a reserved save',async t=>{
- const input={kind:'logo',title:'비나리',sha256:sha(uiPngFixture)};
- const f=fixture(t,input,'import');
- const pds={capability:async()=>true,readUiAsset:async()=>input,publishUiAsset:async()=>{
+ const input={kind:'logo',title:'비나리',prompt:'한지와 먹글씨'};
+ const f=fixture(t,input,'generate');
+ const pds={capability:async()=>true,readUiAsset:async()=>({...input,design:uiDesign}),publishUiAsset:async()=>{
   f.db.exec("UPDATE workflow_tasks SET save_started_at=updated_at");
   throw Error('connection lost');
  }};
- const result=await imageTick({...f,mode:'run',pds},{check:safeCheck});
+ const result=await imageTick({...f,mode:'run',pds,renderUiAsset:async()=>uiPngFixture},{check:safeCheck});
  assert.equal(result.state,'requires_reconciliation');
  assert.equal(f.state().status,'running');
 });
