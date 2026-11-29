@@ -223,8 +223,8 @@ test('NPC standalone claim waits for its own capability without probing props or
  assert.equal(task().status,'completed');assert.equal(posts,1);
 });
 
-test('background claim moves exactly one file through the generic DELETE transport',async t=>{
- const f=audioSetup(t),root='canonical-files/binari/cinematics/backgrounds',target={root,path:'e'.repeat(64)+'.json',kind:'file'};
+test('background claim moves exactly one folder through the generic DELETE transport',async t=>{
+ const f=audioSetup(t),root='canonical-files/binari/cinematics/backgrounds',target={root,path:'e'.repeat(64),kind:'directory'};
  const expected={sourceRequestId:'request.official.'+'d'.repeat(64)},schemaVersion='ngs.file-delete.v1',type='file.delete',key='file_delete';
  const payload=canonical({target,expected,projectId:'binari',schemaVersion}),payloadSha256=sha(payload);
  const taskId='workflow.task.'+sha(canonical([f.officialRequestId,key]));

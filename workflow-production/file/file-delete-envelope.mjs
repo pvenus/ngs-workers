@@ -67,7 +67,7 @@ export function validateFileDelete(value,projectId){
  if(common&&t.kind==='directory'&&t.root===npcDeleteRoot&&npc.test(t.path)&&exact(p,['creationTaskId'])&&
     typeof p.creationTaskId==='string'&&p.creationTaskId.length===78&&task.test(p.creationTaskId))
   expected={creationTaskId:p.creationTaskId};
- if(common&&t.kind==='file'&&t.root===backgroundDeleteRoot&&background.test(t.path)&&exact(p,['sourceRequestId'])&&
+ if(common&&t.root===backgroundDeleteRoot&&(t.kind==='directory'&&t.path.length===64&&sha.test(t.path)||t.kind==='file'&&background.test(t.path))&&exact(p,['sourceRequestId'])&&
     typeof p.sourceRequestId==='string'&&p.sourceRequestId.length===81&&source.test(p.sourceRequestId))expected={sourceRequestId:p.sourceRequestId};
  if(common&&t.root===cinematicDeleteRoot&&exact(p,['sourceSha256'])&&typeof p.sourceSha256==='string'&&
     p.sourceSha256.length===64&&sha.test(p.sourceSha256)&&cinematicDeleteTarget(t.path,t.kind,p.sourceSha256))
