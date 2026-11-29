@@ -20,6 +20,10 @@ export function exactDeleteTarget(command){
   throw Error('WORKFLOW_DELETE_TARGET_INVALID');
  const target=targets[0];
  const pattern=target.kind==='concept-category'?categoryId:target.kind==='npc-directory'?npcId:['audio-directory','map-directory','assembly-directory'].includes(target.kind)?audioResultId:null;
+ if(target.kind==='background-directory'){
+  if(typeof target.id!=='string'||!/^[a-f0-9]{64}$/u.test(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
+  return target;
+ }
  if(target.kind==='background-file'){
   if(typeof target.id!=='string'||!/^[a-f0-9]{64}\.(?:png|json)$/u.test(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
   return target;
@@ -88,7 +92,7 @@ export const npcDeleteRoot='canonical-files/binari/npcs';
 export function workflowDeleteFolder(command){
  const target=exactDeleteTarget(command);
  const concept=target.kind==='concept-category';
- if(target.kind==='background-file')return Object.freeze({root:backgroundDeleteRoot,path:target.id,kind:'file'});
+ if(target.kind.startsWith('background-'))return Object.freeze({root:backgroundDeleteRoot,path:target.id,kind:target.kind.split('-')[1]});
  if(target.kind.startsWith('cinematic-'))return Object.freeze({root:cinematicDeleteRoot,path:target.id,kind:target.kind.split('-')[1]});
  if(target.kind==='assembly-directory')return Object.freeze({root:assemblyDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='map-directory')return Object.freeze({root:mapDeleteRoot,path:target.id,kind:'directory'});
