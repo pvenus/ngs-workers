@@ -21,7 +21,7 @@ import {createPropI2VInputFraming} from './prop-i2v-input-framing.mjs';
 import {probeCutsceneEncoder} from './cutscene-i2v.mjs';
 import {WAN_I2V_MODEL_ID,WAN_I2V_QUANTIZATION} from './i2v-wan-graph.mjs';
 import {choosePresetFrames,executePresetFrames,presetFramePorts} from './preset-frame-worker.mjs';
-import {isSelectedMediaRun,isRegenerateRun,selectionSchemas,poseSelectionSchemas,regenerateType,regenerateSchemas,selectedMotionBranch,matchesMotionTask} from './vendor/npc-motion-selection-v1/media-branch.mjs';
+import {isSelectedMediaRun,isRegenerateRun,selectionSchemas,poseSelectionSchemas,regenerateType,regenerateSchemas,generateType,generateSchema,selectedMotionBranch,matchesMotionTask} from './vendor/npc-motion-selection-v1/media-branch.mjs';
 import {assertDatabasePath,protectSchema,nextWorkflowTaskFromPath,oldestRunnable,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
 
 const path='/v1/npcs/ownership/workflow-animation',type='npc.animation-native-png';
@@ -83,8 +83,8 @@ function chooseSelected(dbPath){
    AND t.task_key GLOB 'animation_motion_*' AND (
     (r.request_type='npc.workflow' AND r.schema_version IN (${selectionSchemas.map(()=>'?')})
       AND p.status='completed' AND p.worker_type=CASE WHEN r.schema_version IN (${poseSelectionSchemas.map(()=>'?')}) THEN 'postprocess' ELSE 'image' END)
-    OR (r.request_type=? AND r.schema_version IN (${regenerateSchemas.map(()=>'?')}) AND t.depends_on_task_id IS NULL))
-   ORDER BY r.registered_at,r.official_request_id,t.task_key LIMIT 1`).get(type,...selectionSchemas,...poseSelectionSchemas,regenerateType,...regenerateSchemas);
+    OR (((r.request_type=? AND r.schema_version IN (${regenerateSchemas.map(()=>'?')})) OR (r.request_type=? AND r.schema_version=?)) AND t.depends_on_task_id IS NULL))
+   ORDER BY r.registered_at,r.official_request_id,t.task_key LIMIT 1`).get(type,...selectionSchemas,...poseSelectionSchemas,regenerateType,...regenerateSchemas,generateType,generateSchema);
   if(!row)return;
   const {target,parent}=selectedMotionBranch(row,row.task_key);
   insist(target.id===row.task_id,'ANIMATION_DB_TARGET');
@@ -111,10 +111,10 @@ function claim(db,t){
   ${selected?'LEFT ':''}JOIN workflow_tasks p ON p.task_id=t.depends_on_task_id AND p.official_request_id=t.official_request_id
   WHERE r.state='planned' AND ${workflowTaskEligibleSql(db, 't')} AND t.result_ref IS NULL AND t.worker_type='animation'
    AND t.task_type=? AND t.task_id=? AND t.official_request_id=? AND t.task_key=? AND
-   ${selected?`((? IS NULL AND r.request_type=? AND r.schema_version IN (${regenerateSchemas.map(()=>'?')}) AND t.depends_on_task_id IS NULL) OR (p.task_key=? AND p.status='completed'))`:
+   ${selected?`((? IS NULL AND ((r.request_type=? AND r.schema_version IN (${regenerateSchemas.map(()=>'?')})) OR (r.request_type=? AND r.schema_version=?)) AND t.depends_on_task_id IS NULL) OR (p.task_key=? AND p.status='completed'))`:
      "(p.task_key=? AND p.status='completed')"}`);
  return transaction(db,()=>{
-  const args=selected?[t.parent,regenerateType,...regenerateSchemas,t.parent]:[t.parent];
+  const args=selected?[t.parent,regenerateType,...regenerateSchemas,generateType,generateSchema,t.parent]:[t.parent];
   const r=s.get(type,t.taskId,t.officialRequestId,t.key,...args);
   if(!r)return null;
   const params=JSON.parse(r.task_input), intent=JSON.parse(r.payload);

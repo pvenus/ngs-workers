@@ -1,9 +1,9 @@
 /** Exact projection of Planner's selected NPC media branch, without side effects. */
 import {canonical,sha,validateOneStop,isSelectionSchema,motionSelectionSlot,isPoseSelectionSchema,motionPoseRegistry,selectionSchemas,poseSelectionSchemas} from './envelope.mjs';
 import {npcAnimationRegenerateType as regenerateType,npcAnimationRegenerateSchema as regenerateSchema,npcAnimationRegeneratePoseSchema as regeneratePoseSchema,npcAnimationRegenerateSchemas as regenerateSchemas,
- validateNpcAnimationRegenerate} from './npc-animation-regenerate-envelope.mjs';
-export {canonical,isSelectionSchema,selectionSchemas,poseSelectionSchemas,motionPoseRegistry,regenerateType,regenerateSchema,regeneratePoseSchema,regenerateSchemas};
-export const isRegenerateRun=(type,schema)=>type===regenerateType&&regenerateSchemas.includes(schema);
+ validateNpcAnimationRegenerate,validateNpcAnimationGenerate,animationForPreset,npcAnimationGenerateType as generateType,npcAnimationGenerateSchema as generateSchema} from './npc-animation-regenerate-envelope.mjs';
+export {canonical,isSelectionSchema,selectionSchemas,poseSelectionSchemas,motionPoseRegistry,regenerateType,regenerateSchema,regeneratePoseSchema,regenerateSchemas,generateType,generateSchema};
+export const isRegenerateRun=(type,schema)=>(type===regenerateType&&regenerateSchemas.includes(schema))||(type===generateType&&schema===generateSchema);
 export const isSelectedMediaRun=(type,schema)=>isRegenerateRun(type,schema)||type==='npc.workflow'&&isSelectionSchema(schema);
 
 const id=/^request\.official\.[a-f0-9]{64}$/;
@@ -19,7 +19,7 @@ export function selectedMotionBranch(row,key){
   Number.isSafeInteger(row.registered_at)&&row.registered_at>=0);
  const payload=JSON.parse(row.payload);
  need(payload.schemaVersion===row.schema_version&&
-  (regenerate?validateNpcAnimationRegenerate(payload,row.project_id):validateOneStop(payload,row.project_id))===row.payload&&
+  (row.request_type===generateType?validateNpcAnimationGenerate(payload,row.project_id):regenerate?validateNpcAnimationRegenerate(payload,row.project_id):validateOneStop(payload,row.project_id))===row.payload&&
   sha(row.payload)===row.payload_sha256);
  const npcId=regenerate?payload.npcId:payload.character.npcId;
  const stableId=k=>'workflow.task.'+sha(canonical([row.official_request_id,k]));
@@ -51,7 +51,8 @@ export function selectedMotionBranch(row,key){
  const pin=regenerate?payload.portrait:null;
  const sourcePortraitStage=pin?'portrait_expansion_'+pin.sourceId+'_'+direction+'_'+pin.officialRequestId+'_'+pin.sourceSha256:
   (poseSelection||row.schema_version===regeneratePoseSchema?motionPoseRegistry[posePreset].directionPrefix:'portrait_')+direction;
- const common={npcId,direction,motion,posePreset,assetSetSha256};
+ const item=animationForPreset(payload,motion);
+ const common={npcId,direction,motion,posePreset,assetSetSha256,...(item?{animation:item}:{})};
  const animation=task(animationKey,'npc.animation-native-png','animation',portraitKey,{...common,output:'native-png'});
  const frames=task('frames_motion_'+slot+'_'+direction,'npc.frames-postprocess','postprocess',animationKey,
   {...common,input:'native-png'});
