@@ -1,3 +1,4 @@
+import {backgroundQhdBytes,isBackgroundStill} from './background-qhd.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 /** Official cinematic source lane. Native ImageGen output, no video generation. */
 import {DatabaseSync} from 'node:sqlite';
@@ -109,11 +110,11 @@ export const validBackgroundRenderInput=v=>exact(v,['title','prompt','design','c
  });
 const signature=Buffer.from('89504e470d0a1a0a','hex');
 export function sourceGeometry(png,{background=false}={}){
- const format=Buffer.isBuffer(png)&&png.length>=57&&png.length<=8*1024*1024&&
+ const format=Buffer.isBuffer(png)&&png.length>=57&&png.length<=(background?backgroundQhdBytes:8*1024*1024)&&
   png.subarray(0,8).equals(signature)&&png.readUInt32BE(8)===13&&png.toString('ascii',12,16)==='IHDR';
  require(format,'CINEMATIC_SOURCE_PNG_INVALID');
  const width=png.readUInt32BE(16),height=png.readUInt32BE(20);
- if(background?(width!==1536||height!==1024):(width<1||height<1||width>4096||height>4096||width*height>8388608))throw Object.assign(Error('CINEMATIC_SOURCE_PNG_GEOMETRY_INVALID'),{width,height});
+ if(background?!isBackgroundStill(width,height):(width<1||height<1||width>4096||height>4096||width*height>8388608))throw Object.assign(Error('CINEMATIC_SOURCE_PNG_GEOMETRY_INVALID'),{width,height});
  require(png[24]===8&&[2,6].includes(png[25]),'CINEMATIC_SOURCE_PNG_INVALID');
  return {width,height};
 }
@@ -236,7 +237,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    require((background?validBackground:validCinematicSource)(bound)&&canonical(bound)===canonical(input),'CINEMATIC_SOURCE_READ_MISMATCH');
    let reference;
    if(profile.chain===2){
-    require(typeof base64==='string'&&base64.length<=Math.ceil(8*1024*1024/3)*4);
+    require(typeof base64==='string'&&base64.length<=Math.ceil(backgroundQhdBytes/3)*4);
     const bytes=Buffer.from(base64,'base64');sourceGeometry(bytes,{background:true});
     require(sha(bytes)===sourceSha256);
     reference={assetId:sourceSha256+'.png',sha256:sourceSha256,base64};

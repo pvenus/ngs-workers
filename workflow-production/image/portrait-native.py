@@ -14,6 +14,7 @@ from codex_session import serve, diagnostic, executable_identity
 
 _LIMIT = 192 * 1024
 _IMAGE_LIMIT = 8 * 1024 * 1024
+_BACKGROUND_LIMIT = 16 * 1024 * 1024
 
 
 def read_config(path, expected):
@@ -440,10 +441,10 @@ def background_source_prompt(data):
              +cinematic['markdown'])
     if reference is not None:
         art=("The attached image is the exact layout and lighting reference. Preserve camera, architecture, placement, paths and focal light. "
-             "Translate the whole background into authored pixel art on one fixed square 384×256 logical grid, displayed at 4x. "
+             "Translate the whole background into authored pixel art on one fixed square 640×360 logical grid, displayed at 4x. "
              "Use readable clusters and stepped edges; no anti-aliasing, phototexture or mixed pixel scales. "
              "Do not add or move objects, lamps or signs; retain low emphasis at gameplay placement areas.")
-    return ("Render exactly one opaque 1536×1024 landscape PNG as a playable game BACKGROUND, "
+    return ("Render exactly one opaque edge-to-edge 16:9 landscape PNG as a playable game BACKGROUND, ideally 2560×1440; never use another aspect ratio, "
             "not a storyboard. Paint the full canvas edge-to-edge with one stable spatial perspective, "
             "readable walking and placement surfaces and room for independent actors and interaction props. "
             "No people, hands, separate gameplay props such as ritual candles or paper, no text or UI, "
@@ -479,7 +480,7 @@ def prepare_reference(data, pairs, root, *, green_prop=False, background=False):
         raise ValueError("IMAGE_NATIVE_REFERENCE_INVALID")
     ref_raw = base64.b64decode(ref["base64"], validate=True)
     ref_sha = hashlib.sha256(ref_raw).hexdigest()
-    if len(ref_raw) > _IMAGE_LIMIT or ref["sha256"] != ref_sha or ref["assetId"] != ref_sha + ".png":
+    if len(ref_raw) > (_BACKGROUND_LIMIT if background else _IMAGE_LIMIT) or ref["sha256"] != ref_sha or ref["assetId"] != ref_sha + ".png":
         raise ValueError("IMAGE_NATIVE_REFERENCE_INVALID")
     # The shared runner calls this opaque identifier npcId; for a prop it is
     # only a temporary, non-empty image binding key, not a character lookup.
@@ -598,7 +599,7 @@ def run(session, call, path, expected):
                 fields['evidenceCode']=reason
             diagnostic(**fields)
             return {"code": code}
-        if not isinstance(raw, bytes) or len(raw) > _IMAGE_LIMIT or type(proof) is not dict:
+        if not isinstance(raw, bytes) or len(raw) > (_BACKGROUND_LIMIT if mode=="render-background-source" else _IMAGE_LIMIT) or type(proof) is not dict:
             return {"code": 26}
         actual = hashlib.sha256(raw).hexdigest()
         if (stopped.is_set() or not client.settled or proof.get("actualToolOutput") is not True or

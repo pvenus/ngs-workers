@@ -116,7 +116,7 @@ export function localPorts({transport=requestLocalJson}={}){
    return await transport({port:8030,path:backgroundSourcePath+'/read',method:'POST',body:{claim},deadline:5000,signal});
   },
   readBackgroundChain(operation,claim,signal){
-   return transport({port:8030,path:chainPath[operation]+'/read',method:'POST',body:{claim},deadline:20000,signal,responseLimit:12*1024*1024});
+   return transport({port:8030,path:chainPath[operation]+'/read',method:'POST',body:{claim},deadline:20000,signal,responseLimit:24*1024*1024});
   },
   publishBackgroundChain(operation,claim,artifact){
    return transport({port:8030,path:chainPath[operation],method:'POST',body:{claim,artifact},deadline:120000});

@@ -1,3 +1,4 @@
+import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
 import {validCinematicSourceRenderInput,validBackgroundRenderInput,sourceGeometry,uiPng,validUiRenderInput} from './cinematic-source-worker.mjs';
 /** Explicit runner for one original portrait, using the pinned legacy native provider. */
 import {createCodexSessionClient} from './codex-session-client.mjs';
@@ -49,7 +50,7 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
  let result;
  try{
   result=await bridge.call({mode,data:mode==='probe'?null:JSON.parse(payload)},
-    {signal,timeoutMs:mode==='probe'?15000:920000,maxReply:12*1024*1024});
+    {signal,timeoutMs:mode==='probe'?15000:920000,maxReply:mode==='render-background-source'?24*1024*1024:12*1024*1024});
  }catch(error){
   throw fail(error.message==='cancelled'?'WORKFLOW_IMAGE_CANCELLED':error.message==='timeout'
    ?'WORKFLOW_IMAGE_NATIVE_TIMEOUT':'WORKFLOW_IMAGE_NATIVE_UNCONFIRMED');
@@ -57,7 +58,7 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
  if(result?.code!==0)throw fail(nativePortraitExitCode(result?.code));
  if(typeof result.base64!=='string')throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
  const raw=Buffer.from(result.base64,'base64');
- if(raw.length>(mode==='probe'?3:maxPNG))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
+ if(raw.length>(mode==='probe'?3:mode==='render-background-source'?backgroundQhdBytes:maxPNG))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
  return raw;
 }
 
@@ -144,14 +145,15 @@ export function createCinematicSourceRenderer(config){
   const background=validBackgroundRenderInput(scene);
   if(reference&&(!background||cinematic||!exact(reference,['assetId','sha256','base64'])||
     !/^[a-f0-9]{64}$/u.test(reference.sha256)||reference.assetId!==reference.sha256+'.png'||
-    typeof reference.base64!=='string'||reference.base64.length>Math.ceil(8*1024*1024/3)*4))
+    typeof reference.base64!=='string'||reference.base64.length>Math.ceil(backgroundQhdBytes/3)*4))
    throw fail('BACKGROUND_REFERENCE_INVALID');
   if(cinematic&&(!background||!validCinematicSourceRenderInput({title:scene.title,prompt:'Cinematic environment',design:cinematic})))
    throw fail('BACKGROUND_CINEMATIC_DESIGN_INVALID');
   if(!background&&!validCinematicSourceRenderInput(input))throw fail('CINEMATIC_SOURCE_INPUT_INVALID');
   const raw=await call(pinned,background?'render-background-source':'render-cinematic-source',Buffer.from(JSON.stringify(input)),signal);
-  sourceGeometry(raw,{background});
-  return raw;
+  const output=background?await resizeBackgroundQhd(raw,{pixel:Boolean(reference),providerRounding:true,signal}):raw;
+  sourceGeometry(output,{background});
+  return output;
  };
 }
 

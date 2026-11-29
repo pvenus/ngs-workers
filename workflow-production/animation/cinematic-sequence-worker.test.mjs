@@ -240,10 +240,11 @@ test('background-only postprocess: '+scenario,async t=>{
  assert.equal(chooseCinematicSequence(path),null);
 });
 
-test('staged request exposes every dependency, persists only its predecessor, and uploads only final corrected frames',async t=>{
+for(const qhd of [false,true])test('staged request persists isolated dependencies and publishes only final frames: '+(qhd?'QHD':'legacy'),async t=>{
  const {db,path,root}=fixture(t);
  const playback={durationFrames:84,speedCurve:[{frame:0,rate:1/6}],cameraCurve:[{frame:0,zoom:1,x:.5,y:.5}]};
- const wireInput={...input,playback};
+ const source=qhd?still(18,{w:2560,h:1440}):still(143);
+ const wireInput={...input,sourceSha256:sha(source),playback};
  const variant='pixel',sourceSha256=sha(source),backgroundSha256=sourceSha256;
  const refs={pixel:sourceSha256},type='background.animation.workflow',schema='ngs.background-animation-workflow.v2';
  const body=canonical({schemaVersion:schema,projectId:'binari',backgroundSha256,references:refs,motionPrompt:input.motionPrompt,playback});
@@ -261,10 +262,13 @@ test('staged request exposes every dependency, persists only its predecessor, an
  });
  const stages=[],uploads=[],checkpointRoot=join(root,'checkpoints');
  let final;
- const shortWan={...raw,frames:raw.frames.slice(0,17)};
- const picked={...raw,frames:shortWan.frames.slice(0,16).filter((_,i)=>i%2===0)};
- const upscale=picked.frames.map((_,i)=>still(i,{w:256,h:256}));
- const corrected=picked.frames.map((_,i)=>still(i+45,{w:128,h:128}));
+ const [w,h]=qhd?[512,288]:[128,128];
+ const shortWan={...raw,width:w,height:h,frames:Array.from({length:17},(_,i)=>still(i,{w,h}))};
+ const picked={...shortWan,frames:shortWan.frames.slice(0,16).filter((_,i)=>i%2===0)};
+ const upscale=picked.frames.map((_,i)=>still(i,{w:w*2,h:h*2}));
+ const corrected=picked.frames.map((_,i)=>still(i+45,{w,h}));
+ const finalized=qhd?still(99,{w:2560,h:1440}):null;
+ let finalizedCount=0;
  for(const {stage,...job} of jobs){
   assert.deepEqual({...chooseCinematicSequence(path)},job);
   const result=await executeCinematicSequence(db,job,new AbortController().signal,{
@@ -272,18 +276,21 @@ test('staged request exposes every dependency, persists only its predecessor, an
     stage:async(_,f)=>{assert.equal(stage,'publish');uploads.push(f.sha256);return {ok:true,index:f.index,sha256:f.sha256};},
     publish:async(_,manifest)=>{final=manifest;return {ok:true,resultRef:'binari/cinematics/sequences/'+id+'/manifest.json'};}},
    runI2V:async({length})=>{stages.push(stage);assert.equal(length,17);return shortWan;},
-   runUpscale:async({output})=>{stages.push(stage);assert.deepEqual(output,picked);return {frames:upscale,width:256,height:256,fps:24};},
+   runUpscale:async({output})=>{stages.push(stage);assert.deepEqual(output,picked);return {frames:upscale,width:w*2,height:h*2,fps:24};},
    runPixelCorrection:async({output,reference,downscale})=>{stages.push(stage);assert.deepEqual(reference,source);
-    assert.equal(downscale,2);assert.deepEqual(output.frames,upscale);return {...output,width:128,height:128,frames:corrected};},
+    assert.equal(downscale,2);assert.deepEqual(output.frames,upscale);return {...output,width:w,height:h,frames:corrected};},
+   runQhdResize:async(frame,opts)=>{assert.ok(qhd&&opts.pixel);assert.deepEqual(frame,corrected[finalizedCount++]);return finalized;},
    checkpointRoot,makeDir:async()=>root,cleanup:async()=>{},
   });
   assert.equal(result.state,'completed',JSON.stringify(result));
   if(stage!=='publish')assert.match(result.resultRef,/^background\.transient\.[a-f0-9]{64}$/u);
  }
  assert.deepEqual(stages,['wan','upscale','pixel_correct']);
- assert.deepEqual(uploads,corrected.map(sha));
+ assert.deepEqual(uploads,qhd?Array(8).fill(sha(finalized)):corrected.map(sha));
+ assert.equal(finalizedCount,qhd?8:0);
  assert.equal(final.group.variant,variant);
- assert.deepEqual([final.frameCount,final.width,final.height,final.upscale.pixelCorrection.downscale],[8,128,128,2]);
+ assert.deepEqual([final.frameCount,final.width,final.height,final.upscale.pixelCorrection.downscale],qhd?[8,2560,1440,2]:[8,128,128,2]);
+ assert.deepEqual(final.upscale.finalGeometry,qhd?{method:'uniform-resize-v1',width:2560,height:1440}:undefined);
  assert.equal(final.upscale.pixelCorrection.upscaledFramesSha256,sha(canonical(upscale.map(sha))));
  assert.equal(chooseCinematicSequence(path),null);
  const {readdir}=await import('node:fs/promises');

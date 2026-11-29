@@ -100,7 +100,7 @@ def process_background(raw,source_sha):
     if not re.fullmatch('[a-f0-9]{64}',source_sha):
         raise ValueError('BACKGROUND_PIXEL_SOURCE_PIN')
     with Image.open(io.BytesIO(raw)) as src:
-        if (src.format,src.size,getattr(src,'n_frames',1))!=('PNG',(1536,1024),1):
+        if src.format!='PNG' or src.size not in ((1536,1024),(2560,1440)) or getattr(src,'n_frames',1)!=1:
             raise ValueError('BACKGROUND_PIXEL_SOURCE_INVALID')
         src.load()
         if src.convert('RGBA').getchannel('A').getextrema()!=(255,255):
@@ -108,8 +108,8 @@ def process_background(raw,source_sha):
         original=src.convert('RGB')
     # A strided training sample defines the palette only. Every output pixel
     # still comes from the matching original coordinate, without interpolation.
-    sampled=Counter(original.getpixel((x,y)) for y in range(0,1024,3)
-                    for x in range(y%5,1536,5))
+    sampled=Counter(original.getpixel((x,y)) for y in range(0,original.height,3)
+                    for x in range(y%5,original.width,5))
     palette=palette_for(sampled)
     @lru_cache(maxsize=65536)
     def nearest(c):

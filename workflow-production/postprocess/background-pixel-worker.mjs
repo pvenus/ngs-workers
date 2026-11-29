@@ -1,3 +1,4 @@
+import {backgroundQhdBytes,isBackgroundStill} from './background-qhd.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 /** Existing CPU postprocess lane for the last stage of a pinned background graph. */
 import {DatabaseSync} from 'node:sqlite';
@@ -18,13 +19,13 @@ const fields=['additionalNotes','color','location','mood','requirements','season
 const route='/v1/cinematics/ownership/workflow-background-pixel';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const digest=/^[a-f0-9]{64}$/u;
-const maxPNG=8*1024*1024;
+const maxPNG=backgroundQhdBytes;
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const need=(ok,c='BACKGROUND_PIXEL_CLAIM_INVALID')=>{if(!ok)throw Error(c);};
 const taskID=(oid,k)=>'workflow.task.'+hash(JSON.stringify([oid,k]));
 function geom(bytes){
  need(Buffer.isBuffer(bytes)&&bytes.length>57&&bytes.length<=maxPNG&&bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))&&
-   bytes.toString('ascii',12,16)==='IHDR'&&bytes.readUInt32BE(16)===1536&&bytes.readUInt32BE(20)===1024,'BACKGROUND_PIXEL_GEOMETRY_INVALID');
+   bytes.toString('ascii',12,16)==='IHDR'&&isBackgroundStill(bytes.readUInt32BE(16),bytes.readUInt32BE(20)),'BACKGROUND_PIXEL_GEOMETRY_INVALID');
 }
 export const nextBackgroundPixel=db=>nextWorkflowTaskFromPath(db,{workerType,taskType:family,taskKey:key,predecessorKey:keys[1]});
 export function backgroundPixelPorts({transport=fixedMotionHttp}={}){
@@ -46,7 +47,7 @@ export async function createBackgroundPixelRenderer({configPath}){
   const root=await mkdtemp(join(tmpdir(),'binari-background-pixel-'));
   try{
    await writeFile(join(root,'source.png'),bytes,{mode:0o600});
-   await run(py,['-I','-B',entry,root,'background',sha],{signal,timeout:90000,maxBuffer:16384});
+   await run(py,['-I','-B',entry,root,'background',sha],{signal,timeout:bytes.readUInt32BE(16)===2560?180000:90000,maxBuffer:16384});
    return await readFile(join(root,'pixel.png'));
   }finally{await rm(root,{recursive:true,force:true});}
  };
@@ -86,9 +87,11 @@ export async function runBackgroundPixel({dbPath,officialRequestId,taskId,pds,re
   need(exact(bound,[...fields,'sourceSha256'])&&fields.every(k=>bound[k]===input[k])&&digest.test(bound.sourceSha256),'BACKGROUND_PIXEL_BOUND_INPUT');
   const source=await pds.asset(claim,signal);geom(source);need(hash(source)===bound.sourceSha256,'BACKGROUND_PIXEL_SOURCE_CHANGED');
   stage='pixel-correct';const png=await render(source,bound.sourceSha256,signal);geom(png);
+  const width=png.readUInt32BE(16),height=png.readUInt32BE(20);
+  need(width===source.readUInt32BE(16)&&height===source.readUInt32BE(20),'BACKGROUND_PIXEL_GEOMETRY_CHANGED');
   const sha256=hash(png),resultRef='binari/cinematics/backgrounds/'+sha256+'.json';
   need(sha256!==bound.sourceSha256,'BACKGROUND_PIXEL_RESULT_EQUALS_SOURCE');
-  const artifact={sha256,bytes:png.length,width:1536,height:1024,base64:png.toString('base64')};
+  const artifact={sha256,bytes:png.length,width,height,base64:png.toString('base64')};
   signal?.throwIfAborted();alive();stage='publish';sent=true;
   let proof;
   for(let i=0;i<2&&!proof;i++){

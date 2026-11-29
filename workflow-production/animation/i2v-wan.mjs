@@ -1,3 +1,4 @@
+import {backgroundQhdBytes,backgroundQhdWan,isBackgroundQhd} from './background-qhd.mjs';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {createReadStream,constants} from 'node:fs';
@@ -181,9 +182,10 @@ export function createWanI2V({binding,ports={}}){
    try{
     const timeout=AbortSignal.any([signal,AbortSignal.timeout(30*60_000)]);
     timeout.throwIfAborted();
-    const sourceShape=png(source,maxImageBytes);
+    const sourceShape=png(source,framing===WAN_I2V_CINEMATIC_FRAMING?maxImageBytes:backgroundQhdBytes);
+    need(source.length<=maxImageBytes||isBackgroundQhd(sourceShape.width,sourceShape.height),'I2V_BACKGROUND_QHD_SOURCE_BYTES');
     need(framing===undefined||framing===WAN_I2V_CINEMATIC_FRAMING,'I2V_FRAMING_INVALID');
-    const shape=framing===WAN_I2V_CINEMATIC_FRAMING?WAN_I2V_CINEMATIC_SIZE:resolution(sourceShape);
+    const shape=framing===WAN_I2V_CINEMATIC_FRAMING?WAN_I2V_CINEMATIC_SIZE:isBackgroundQhd(sourceShape.width,sourceShape.height)?backgroundQhdWan:resolution(sourceShape);
     await verify(binding,cache);
     const scratch=await realpath(dir);
     const engine=join(scratch,'i2v-comfy'),models=join(engine,'models'),custom=join(engine,'custom_nodes'),input=join(engine,'input'),out=join(engine,'output');
