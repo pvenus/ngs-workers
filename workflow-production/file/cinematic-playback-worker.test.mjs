@@ -202,3 +202,33 @@ test('generic file.update pins a mixed assembly revision including portal condit
  assert.deepEqual(calls,['GET','POST']);
  assert.equal(f.state().result_ref,'binari/cinematics/assemblies/'+sequenceId+'/3.json');
 });
+
+test('file.update claims title metadata with an optional click effect and hands off the exact digest',async t=>{
+ const {fileUpdateType,fileUpdateSchema,fileUpdatePds,fileUpdateRef,validFileUpdate}=await import('./file-update-envelope.mjs');
+ const {titleUpdateRoot}=await import('./title-contract.mjs');
+ const pin={id:'request.official.'+'b'.repeat(64),sha256:'c'.repeat(64)};
+ const type={mode:'text',fontSize:22,color:'#ffffff',letterSpacing:0,alignment:'center'};
+ const layout={leftRatio:.1,topRatio:.1,logoWidthRatio:.4,buttonWidthRatio:.2,maxLogoWidth:390,fallbackLogoHeight:80,minButtonWidth:100,
+  maxButtonWidth:190,buttonHeightRatio:.4,buttonSpacing:8,logoSpacing:15,leftSafePadding:0,topSafePadding:0,bottomSafePadding:0,
+  revealRisePixels:10,replayWidth:100,replayHeight:30,replayBottom:10};
+ const input={target:{root:titleUpdateRoot,path:sequenceId,kind:'metadata'},expected:{revision:1,officialRequestId:sequenceId},
+  content:{schemaVersion:'ngs.title-meta.v1',displayName:'Title',logo:null,titleTypography:type,bgm:null,layout,
+   background:{sequence:pin,fit:'cover',entryFit:'contain',entryFitSeconds:3,entryFitCurve:'smooth',loopMode:'pingpong',framePercent:30,loopSpeed:1,fadeSeconds:3},
+   opening:{fadeSeconds:5,hudRevealSeconds:1,fadeCurve:'smooth',hudRevealCurve:'smooth'},
+   closing:{hudHideSeconds:1,hudHideCurve:'smooth',fadeCurve:'smooth',replayText:'Replay'},
+   buttons:[{action:'enter',text:'Enter',asset:null,typography:type,sound:{asset:pin,volume:.72}}]}};
+ const payload={schemaVersion:fileUpdateSchema,projectId:'binari',...input};
+ assert.equal(validFileUpdate(payload),true);
+ const f=setup(t,input,fileUpdateType,fileUpdateSchema),calls=[];
+ const pds=await withHttp(t,async(req,packet)=>{
+  assert.equal(req.url,fileUpdatePds);calls.push(req.method);
+  if(!packet)return {body:{enabled:true,schemaVersion:'workflow.file-update.v1'}};
+  assert.equal(packet.claim.payloadSha256,sha(canonical(payload)));
+  assert.equal(f.state().status,'running');
+  f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(fileUpdateRef(input),f.taskId);
+  return {body:{ok:true,resultRef:fileUpdateRef(input)}};
+ });
+ assert.equal((await pollOnce({...f,pds})).state,'completed');
+ assert.deepEqual(calls,['GET','POST']);
+ assert.equal(f.state().result_ref,fileUpdateRef(input));
+});
