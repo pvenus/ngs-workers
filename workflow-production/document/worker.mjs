@@ -52,7 +52,7 @@ const planningFailureCodes=new Set([
  'WORKFLOW_PLAN_SOURCE_SHAPE','WORKFLOW_PLAN_SOURCE_BINDING','WORKFLOW_PLAN_SOURCE_ORDER','WORKFLOW_PLAN_SOURCE_SCOPE_EMPTY',
  'WORKFLOW_PLAN_MANIFEST_CHANGED','WORKFLOW_PLAN_SNAPSHOT_REQUIRED','WORKFLOW_PLAN_SNAPSHOT_UNTRUSTED',
  'WORKFLOW_PLAN_SNAPSHOT_FILE_INVALID','WORKFLOW_PLAN_SNAPSHOT_FILE_UNTRUSTED','WORKFLOW_PLAN_SOURCE_JSON_INVALID',
- 'WORKFLOW_PLAN_CONCEPT_SECTION','WORKFLOW_PLAN_CONCEPT_SUMMARY','WORKFLOW_PLAN_PROMPT_TOO_LARGE','REPRESENTATIVE_INPUT_INVALID',
+ 'WORKFLOW_PLAN_CONCEPT_REQUIRED','WORKFLOW_PLAN_CONCEPT_SECTION','WORKFLOW_PLAN_CONCEPT_SUMMARY','WORKFLOW_PLAN_PROMPT_TOO_LARGE','REPRESENTATIVE_INPUT_INVALID',
  'REPRESENTATIVE_CODEX_UNAVAILABLE','REPRESENTATIVE_CODEX_START_FAILED','REPRESENTATIVE_CODEX_TIMEOUT',
  'REPRESENTATIVE_CODEX_FAILED','REPRESENTATIVE_CODEX_OUTPUT_INVALID','REPRESENTATIVE_CODEX_STDIO_FAILED',
  'WORKFLOW_DOCUMENT_PUBLICATION_REJECTED','WORKFLOW_PLAN_MARKDOWN_INVALID','WORKFLOW_PLAN_CONTENT_INVALID','WORKFLOW_PLAN_COMBAT_WEAPON_REQUIRED',
@@ -259,18 +259,23 @@ async function generateConceptCategory(selected,pds,render,signal){
   ...(sections===undefined?{}:{requiredSections:[...sections]})},{signal});
  return {content:sections===undefined?checkAuthoredMarkdown(generated,title):formatConceptSections(title,sections,generated)};
 }
-async function generatePlanningAdd(selected,pds,render,withPlanningSnapshot,signal){
+async function generatePlanningAdd(selected,pds,render,withPlanningSnapshot,signal,phase=()=>{}){
  const {payload,command,stamp}=selected,{npcId,categoryId,title,outline,requirements,requiredSections}=payload;
+ phase('pds-read');
  const basis=await pds.readPlanningAdd(command,stamp,signal);
+ phase('pds-contract');
  if(!exact(basis,['categoryId','title','generationId'])||basis.categoryId!==categoryId||basis.title!==title||
     typeof basis.generationId!=='string'||!/^[a-f0-9]{48}$/u.test(basis.generationId))
   throw Error('WORKFLOW_PLAN_ADD_BASIS_INVALID');
+ phase('snapshot-download');
  const bodies=await withPlanningSnapshot({npcId,signal},async snapshot=>{
+  phase('snapshot-contract');
   const sources=await readPlanningSources(snapshot,npcId,{allowEmptyPlanning:true});
   const current=resolvePlanningRole(sources,'overview',{optional:true});
   if(current?.content&&!goodText(current.content))throw Error('WORKFLOW_PLAN_ADD_OVERVIEW_INVALID');
   if(sources.files.some(f=>f.scope===sources.scopes[1]&&[categoryId+'.json',categoryId+'/content.md'].includes(f.path)))
    throw Error('WORKFLOW_PLAN_ADD_TARGET_PRESENT');
+  phase('render');
   return render({npcId,categoryId,title,outline,requirements,requiredSections:[...requiredSections],
    overviewContent:current?.content||null,sources},{signal});
  });
@@ -323,7 +328,7 @@ export async function runSelectedDocument({db,taskId,officialRequestId,pds,opera
  try{
   let artifact,basis;
   if(operation===PRESET)artifact=canonical(presetArtifact(selected.payload,taskId,{selectedPlanningRoles:selected.selectedPlanningRoles}));
-  else if(operation===ADD)artifact=canonical(await generatePlanningAdd(selected,pds,render,withPlanningSnapshot,signal));
+  else if(operation===ADD)artifact=canonical(await generatePlanningAdd(selected,pds,render,withPlanningSnapshot,signal,value=>{planningFailureStage=value;}));
   else if(operation===UPDATE)artifact=canonical(await generatePlanningUpdate(selected,pds,render,withPlanningSnapshot,signal));
   else if(operation===CONCEPT)artifact=canonical({schemaVersion:spec.artifact,categoryId:selected.command.categoryId,
    title:selected.payload.title,...await generateConceptCategory(selected,pds,render,signal)});

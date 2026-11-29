@@ -82,10 +82,13 @@ export function preparePlanningSources(sources,npcId,{includeStatus=false,allowE
  const trace=validatePlanningSources(sources,npcId,{allowEmptyPlanning}),files=[],inventory=[];
  const current=new Map(trace.files.filter(row=>row.scope===trace.scopes[0]).map(row=>[row.path,row]));
  const selected=new Map(),marked=new Set();
- const root=current.has('metadata.json')?readJson(current.get('metadata.json')):null;
+ const currentLayout=current.has('meta/content.json');
+ const authority=currentLayout?'meta/content.json':'metadata.json';
+ const root=current.has(authority)?readJson(current.get(authority)):null;
+ const directoryFor=id=>currentLayout?id:'sections/'+id;
  for(const id of sections){
-  const directory=`sections/${id}`,path=directory+'/metadata.json',markdownPath=directory+'/content.md';
-  const body=readMasterMarkdown(root,id,current.get(markdownPath));
+  const directory=directoryFor(id),path=directory+'/metadata.json',markdownPath=directory+'/content.md';
+  const body=readMasterMarkdown(root,id,current.get(markdownPath),{directory});
   if(body){
    const {doc,fields}=body;
    safe(!Object.hasOwn(doc,'description')||typeof doc.description==='string','WORKFLOW_PLAN_CONCEPT_SECTION');
@@ -96,7 +99,7 @@ export function preparePlanningSources(sources,npcId,{includeStatus=false,allowE
    marked.add(id);
    continue;
   }
-  safe(current.has(path),'WORKFLOW_PLAN_CONCEPT_REQUIRED');
+  safe(!currentLayout&&current.has(path),'WORKFLOW_PLAN_CONCEPT_REQUIRED');
   const doc=readJson(current.get(path));
   safe(object(doc)&&doc.id===id,'WORKFLOW_PLAN_CONCEPT_IDENTITY');
   safe(nonempty(doc.title)&&Array.isArray(doc.fieldIds)&&doc.fieldIds.every(fid=>typeof fid==='string'&&fieldId.test(fid))&&
@@ -117,9 +120,9 @@ export function preparePlanningSources(sources,npcId,{includeStatus=false,allowE
  for(const {text,...binding} of trace.files){
   const inConcept=binding.scope===trace.scopes[0],entry=inConcept?selected.get(binding.path):undefined;
   const reason=entry?.kind??(!inConcept?'npc-planning-excluded':
-   binding.path==='metadata.json'&&marked.size?'concept-markdown-authority-index':
-   [...marked].some(id=>binding.path.startsWith(`sections/${id}/`))?'legacy-markdown-shadow-excluded':
-   sections.some(id=>binding.path.startsWith(`sections/${id}/`))?
+   binding.path===authority&&marked.size?'concept-markdown-authority-index':
+   [...marked].some(id=>binding.path.startsWith(directoryFor(id)+'/'))?'legacy-markdown-shadow-excluded':
+   sections.some(id=>binding.path.startsWith(directoryFor(id)+'/'))?
    'not-in-section-index':'other-concept-section');
   inventory.push({...binding,selected:Boolean(entry),reason});
   if(entry)files.push({...binding,format:'json',normalizedText:JSON.stringify(entry.data)});

@@ -48,7 +48,7 @@ function parseStructured(text,id,title){
  return {doc,fields};
 }
 
-export function readMasterMarkdown(root,id,row){
+export function readMasterMarkdown(root,id,row,{directory='sections/'+id}={}){
  const index=root?.[masterMarkdownIndexKey];
  if(!root||!Object.hasOwn(root,masterMarkdownIndexKey))return null;
  assert(object(index),'WORKFLOW_PLAN_CONCEPT_MARKDOWN_INDEX');
@@ -58,7 +58,7 @@ export function readMasterMarkdown(root,id,row){
   Number.isSafeInteger(binding.priority)&&binding.priority>0&&typeof binding.sha256==='string'&&sha256.test(binding.sha256)&&
   ['structured','authored'].includes(binding.mode)&&Array.isArray(root.sectionIds)&&root.sectionIds[binding.priority-1]===id,
   'WORKFLOW_PLAN_CONCEPT_MARKDOWN_INDEX');
- assert(row&&row.path==='sections/'+id+'/content.md'&&row.sha256===binding.sha256&&
+ assert(row&&row.path===directory+'/content.md'&&row.sha256===binding.sha256&&
   row.size>0&&row.size<=maxBody&&nonempty(row.text),'WORKFLOW_PLAN_CONCEPT_MARKDOWN_CHANGED');
  if(binding.mode==='structured')return parseStructured(row.text,id,binding.title);
  // Match the authored category projection (the exact Markdown, not a regenerated summary).
