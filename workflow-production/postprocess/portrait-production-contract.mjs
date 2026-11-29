@@ -8,6 +8,7 @@ export const productionInput=v=>exact(v,['npcId','key','stage','direction'])&&ty
  typeof v.key==='string'&&/^[a-z0-9][a-z0-9_-]{0,47}$/u.test(v.key)&&! /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/u.test(v.key)&&
  productionStages.includes(v.stage)&&productionDirections.includes(v.direction)&&!(v.stage==='original'&&v.direction==='center');
 export function productionGraph(payload){
+ if(payload.schemaVersion===eightExpansionSchema)return expansionGraph(payload);
  return productionDirections.flatMap(direction=>productionStages.flatMap((stage,i)=>{
   const input={npcId:payload.npcId,key:payload.key,stage,direction};
   if(!productionInput(input))return [];
@@ -15,4 +16,16 @@ export function productionGraph(payload){
   return [{key:productionKey(stage,direction),input,depends,workerType:(stage==='quarter'||stage==='pixel')?'postprocess':'image'}];
  }));
 }
-export const productionRef=({npcId,key,direction,stage})=>'binari/npcs/'+npcId+'/assets/portraits/production/'+key+'/'+direction+'/'+stage+'.png';
+export const productionRef=({npcId,key,sourceId,direction,stage})=>'binari/npcs/'+npcId+'/assets/portraits/'+(sourceId?'expansions/'+sourceId:'production/'+key)+'/'+direction+'/'+stage+'.png';
+
+export const eightExpansionSchema='ngs.npc-portrait-eight-way.v2';
+export function expansionGraph(payload){
+ if(payload.schemaVersion!==eightExpansionSchema||!Array.isArray(payload.portraits))return [];
+ return payload.portraits.flatMap((source,i)=>productionDirections.flatMap(direction=>productionStages.flatMap((stage,j)=>{
+  if(j===0&&direction==='center')return [];
+  const k=stage=>'portrait8p_'+i+'_'+productionKey(stage,direction).slice(14);
+  const depends=j===0||(j===1&&direction==='center')?null:k(productionStages[j-1]);
+  return [{key:k(stage),input:{npcId:payload.npcId,sourceId:source.id,sourceSha256:source.sha256,stage,direction},
+   depends,workerType:(stage==='quarter'||stage==='pixel')?'postprocess':'image'}];
+ })));
+}

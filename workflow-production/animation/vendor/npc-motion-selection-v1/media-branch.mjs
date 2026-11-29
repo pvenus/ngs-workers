@@ -48,7 +48,9 @@ export function selectedMotionBranch(row,key){
  const raw=regenerate?null:portraitDirection(poseSelection?posePreset:'idle',direction);
  const portrait=raw&&poseSelection?portraitPixel(posePreset,direction,raw):raw;
  const portraitKey=portrait?.key??null,animationKey='animation_motion_'+slot+'_'+direction;
- const sourcePortraitStage=(poseSelection||row.schema_version===regeneratePoseSchema?motionPoseRegistry[posePreset].directionPrefix:'portrait_')+direction;
+ const pin=regenerate?payload.portrait:null;
+ const sourcePortraitStage=pin?'portrait_expansion_'+pin.sourceId+'_'+direction+'_'+pin.officialRequestId+'_'+pin.sourceSha256:
+  (poseSelection||row.schema_version===regeneratePoseSchema?motionPoseRegistry[posePreset].directionPrefix:'portrait_')+direction;
  const common={npcId,direction,motion,posePreset,assetSetSha256};
  const animation=task(animationKey,'npc.animation-native-png','animation',portraitKey,{...common,output:'native-png'});
  const frames=task('frames_motion_'+slot+'_'+direction,'npc.frames-postprocess','postprocess',animationKey,

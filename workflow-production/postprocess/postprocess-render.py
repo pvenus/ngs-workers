@@ -27,7 +27,8 @@ def process(root, claim, motion, direction, raw, model_digest, alpha_runner, *, 
         import re
         legacy_stage='portrait_'+direction
         stage = source_portrait_stage if source_portrait_stage is not None else legacy_stage
-        if (not isinstance(stage,str) or stage not in (legacy_stage, 'portrait_'+pose_preset+'_'+direction)):
+        expanded=r'portrait_expansion_(?:standard-(?:representative|idle|combat)|named-[a-z0-9][a-z0-9_-]{0,47})_'+direction+r'_request\.official\.[a-f0-9]{64}_[a-f0-9]{64}'
+        if (not isinstance(stage,str) or (stage not in (legacy_stage, 'portrait_'+pose_preset+'_'+direction) and not re.fullmatch(expanded,stage))):
             raise ValueError('POSTPROCESS_SELECTED_SOURCE_HASH')
         if (not isinstance(asset_set_sha256,str) or not re.fullmatch('[a-f0-9]{64}',asset_set_sha256)
             or raw['sourceBindingHash']!=manifest_hash([claim['officialRequestId'],stage,motion,pose_preset,asset_set_sha256])):
