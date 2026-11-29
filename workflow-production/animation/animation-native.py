@@ -98,13 +98,12 @@ def main():
     mode=sys.argv[4:]
     sys.path.insert(0,str(provider.resolve(strict=True)))
     from workers.resident.backends.animation import binding,OwnedComfy
-    from workers.resident.backends.animation_wan import run
+    from workers.resident.backends.animation_wan import require_wan_int8_memory, run
     from PIL import Image
     config=binding(binding_path)
     if mode!=['--serve']:
         import psutil
-        if psutil.virtual_memory().available < 48*2**30:
-            raise ValueError('ANIMATION_MEMORY_NOT_READY')
+        require_wan_int8_memory(psutil.virtual_memory().available)
     if not mode and str(control_dir)=='--probe':
         import socket
         try:sock=socket.create_connection(('127.0.0.1',8192),timeout=1)

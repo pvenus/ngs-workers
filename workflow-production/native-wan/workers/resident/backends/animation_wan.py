@@ -3,6 +3,13 @@ import copy,hashlib,json,pathlib,shutil,subprocess,sys,time,urllib.request,urlli
 
 WAN_MODEL='wan_animate_2_distill_int8_convrot'
 WAN_CHECKPOINT=WAN_MODEL+'.safetensors'
+# Cold-start floor for the pinned INT8 checkpoint, not the retired BF16 model.
+# Still leave room for the text/image encoders, VAE and decode buffers.
+WAN_INT8_MIN_AVAILABLE_BYTES=36*2**30
+
+def require_wan_int8_memory(available_bytes):
+ if available_bytes<WAN_INT8_MIN_AVAILABLE_BYTES:
+  raise ValueError('ANIMATION_MEMORY_NOT_READY')
 
 class ComfyHTTPError(urllib.error.HTTPError):
  """Keep existing HTTP/URL retry semantics, expose no URL or response content."""
@@ -88,7 +95,7 @@ def run(root,job,session,cancel,*,decoded_output=None):
   raise ValueError('ANIMATION_NATIVE_OUTCOME_UNKNOWN_NO_REEXECUTION')
  if (root/'completed.json').exists():raise ValueError('ANIMATION_COMPLETION_WITHOUT_BINDING')
  owned_live=retain_main_model and session.process is not None and session.process.poll() is None
- if not owned_live and psutil.virtual_memory().available<48*2**30:raise ValueError('ANIMATION_MEMORY_NOT_READY')
+ if not owned_live:require_wan_int8_memory(psutil.virtual_memory().available)
  session.ensure_ready(cancel)
  prefix='ngs-animation/'+job['requestId'];staged=session.input_root/prefix;staged.mkdir(parents=True,exist_ok=True)
  from PIL import Image

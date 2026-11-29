@@ -11,10 +11,16 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'native-wan'))
 from workers.resident.backends.animation import OwnedComfy, binding
-from workers.resident.backends.animation_wan import _main_model_anchors
+from workers.resident.backends.animation_wan import _main_model_anchors, require_wan_int8_memory
 
 
 class ComfyAttentionLaunchTest(unittest.TestCase):
+    def test_int8_cold_start_accepts_40_gib_but_keeps_a_safety_floor(self):
+        require_wan_int8_memory(40*2**30)
+        require_wan_int8_memory(36*2**30)
+        with self.assertRaisesRegex(ValueError, 'ANIMATION_MEMORY_NOT_READY'):
+            require_wan_int8_memory(36*2**30-1)
+
     def test_launch_uses_pytorch_attention_without_changing_retention(self):
         for retain in (False, True):
             with self.subTest(retain=retain), tempfile.TemporaryDirectory() as root:
