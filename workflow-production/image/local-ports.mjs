@@ -19,7 +19,7 @@ const chainPath=Object.freeze({
  'background.pixel.workflow.cinematic':backgroundSourcePath+'-cinematic-source',
  'background.pixel.workflow.draft':backgroundSourcePath+'-pixel-draft'
 });
-const uiRoutes=Object.freeze({'npc.portrait.add':{path:'/v1/npcs/ownership/workflow-portrait-add',schema:'workflow.npc-portrait-add.v1'},'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
+const uiRoutes=Object.freeze({'npc.portrait.eight-way':{path:'/v1/npcs/ownership/workflow-portrait-eight-way',schema:'workflow.npc-portrait-eight-way.v1'},'npc.portrait.add':{path:'/v1/npcs/ownership/workflow-portrait-add',schema:'workflow.npc-portrait-add.v1'},'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
 const routes={...uiRoutes,...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),
  'background.source.generate':{path:backgroundSourcePath,schema:'workflow.background-source-write.v1'},
  'cinematic.source.generate':{path:cinematicSourcePath,schema:'workflow.cinematic-source-write.v1'},

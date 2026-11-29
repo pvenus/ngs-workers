@@ -321,3 +321,27 @@ test('named portrait sends one referenced render and leaves completion to PDS',a
  assert.deepEqual(result,{state:'completed',taskId:id,resultRef:ref});
  assert.equal(rendered,1);
 });
+
+test('eight-way worker renders one original with the exact pinned source and acknowledges PDS publication',async t=>{
+ const {eightType,eightSchema,eightKey,eightRef}=await import('./portrait-eight-contract.mjs');
+ const f=fixture(t),reference={assetId:sha(png)+'.png',sha256:sha(png),base64:png.toString('base64')};
+ const input={npcId:'npc.fixture',source:{id:'named-combat',sha256:reference.sha256},direction:'n'},key=eightKey(0,'n');
+ const payload=canonical({schemaVersion:eightSchema,projectId:'binari',npcId:input.npcId,portraits:[input.source]});
+ const id='workflow.task.'+sha(canonical([officialRequestId,key])), resultRef=eightRef(input),basis='d'.repeat(64);
+ f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(eightType,eightSchema,payload,sha(payload));
+ f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?').run(id,key,eightType,canonical(input));
+ let calls=0;
+ const pds={capability:async(_s,op)=>op===eightType,
+  readUiAsset:async()=>({...input,basis,character:{npcId:input.npcId},artDirection:'원본 유지',reference}),
+  publishUiAsset:async(op,claim,artifact)=>{
+   assert.equal(op,eightType);assert.equal(claim.taskId,id);
+   assert.deepEqual(artifact,{basis,sha256:sha(png),base64:reference.base64});
+   f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?,portrait_read_owner_pid=NULL").run(resultRef);
+   return {ok:true,resultRef};
+  }};
+ const result=await imageTick({...f,mode:'run',pds,render:async data=>{
+  calls++;assert.equal(data.reference.sha256,reference.sha256);assert.equal(data.imageStyle,'original-eight-way.v1');
+  assert.equal(data.direction,input.direction);assert.equal(data.generationId,officialRequestId);return png;
+ }},{check:safeCheck});
+ assert.deepEqual(result,{state:'completed',taskId:id,resultRef});assert.equal(calls,1);
+});
