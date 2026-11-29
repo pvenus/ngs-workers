@@ -1,6 +1,6 @@
 import {productionSchema} from './portrait-production-contract.mjs';
 import {eightType,eightSchema,eightInputs,eightInput,eightRef,validateEight} from './portrait-eight-contract.mjs';
-import {namedPortraitType,namedPortraitSchema,namedPortraitTask,namedPortraitInput,namedPortraitFields,namedPortraitRef} from './named-portrait-contract.mjs';
+import {namedPortraitType,namedPortraitSchema,namedPortraitDirectSchema,namedPortraitTask,namedPortraitInput,namedPortraitFields,namedPortraitRef} from './named-portrait-contract.mjs';
 import {backgroundQhdBytes,isBackgroundStill} from './background-qhd.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 /** Official cinematic source lane. Native ImageGen output, no video generation. */
@@ -130,12 +130,14 @@ function nextNamed(dbPath){
   protectSchema(db);
   return db.prepare(`SELECT t.task_id AS taskId,t.official_request_id AS officialRequestId
    FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
-   WHERE r.state='planned' AND r.reason IS NULL AND r.request_type=? AND r.schema_version IN (?,?)
+   WHERE r.state='planned' AND r.reason IS NULL AND r.request_type=? AND r.schema_version IN (?,?,?)
    AND t.task_type=? AND t.task_key=? AND t.worker_type='image' AND t.result_ref IS NULL AND ${workflowTaskEligibleSql(db,'t')}
-   AND EXISTS(SELECT 1 FROM workflow_tasks p WHERE p.task_id=t.depends_on_task_id AND p.official_request_id=t.official_request_id
-    AND p.task_key='planning_add' AND p.status='completed')
+   AND ((r.schema_version=? AND t.depends_on_task_id IS NULL) OR (r.schema_version<>? AND EXISTS(
+    SELECT 1 FROM workflow_tasks p WHERE p.task_id=t.depends_on_task_id AND p.official_request_id=t.official_request_id
+    AND p.task_key='planning_add' AND p.status='completed')))
    ORDER BY r.registered_at,t.official_request_id LIMIT 1`)
-   .get(namedPortraitType,namedPortraitSchema,productionSchema,namedPortraitType,namedPortraitTask)??null;
+   .get(namedPortraitType,namedPortraitSchema,productionSchema,namedPortraitDirectSchema,namedPortraitType,namedPortraitTask,
+    namedPortraitDirectSchema,namedPortraitDirectSchema)??null;
  }finally{db.close();}
 }
 export const nextCinematicSourceFromPath=(dbPath,operation=sourceType)=>operation===namedPortraitType?nextNamed(dbPath):operation===eightType?nextEightWayFromPath(dbPath):nextWorkflowTaskFromPath(dbPath,
@@ -167,9 +169,9 @@ function tx(db,fn){
 function candidate(db,t,stamp){
  const running=stamp!==undefined;
  const row=db.prepare(`SELECT t.*,r.payload,r.payload_sha256,r.registered_at
-  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${t.profile.named?scope.replace('r.schema_version=?','(r.schema_version=? OR r.schema_version=?)'):scope}
+  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${t.profile.named?scope.replace('r.schema_version=?','r.schema_version IN (?,?,?)'):scope}
   AND t.task_id=? AND t.official_request_id=? AND ${running?"t.status='running' AND t.updated_at=?":workflowTaskEligibleSql(db,'t')}`)
-  .get(...(t.profile.named?[projectId,t.profile.type,t.profile.schema,productionSchema,workerType,t.profile.type,t.profile.key]:args(t.profile)),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
+  .get(...(t.profile.named?[projectId,t.profile.type,t.profile.schema,productionSchema,namedPortraitDirectSchema,workerType,t.profile.type,t.profile.key]:args(t.profile)),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
  if(!row)return null;
  const p=JSON.parse(row.payload),background=t.profile.type===backgroundSourceType||Boolean(t.profile.chain);
  if(t.profile.eight){
@@ -180,7 +182,7 @@ function candidate(db,t,stamp){
  }
  const fields=t.profile.named?namedPortraitFields:t.profile.ui?uiInputKeys:background?Object.keys(backgroundLims):inputKeys;
  const valid=t.profile.named?namedPortraitInput:t.profile.ui?uiInput:background?validBackground:validCinematicSource;
- require(exact(p,['schemaVersion','projectId',...fields])&&(p.schemaVersion===t.profile.schema||t.profile.named&&p.schemaVersion===productionSchema)&&p.projectId===projectId&&
+ require(exact(p,['schemaVersion','projectId',...fields])&&(p.schemaVersion===t.profile.schema||t.profile.named&&[productionSchema,namedPortraitDirectSchema].includes(p.schemaVersion))&&p.projectId===projectId&&
   canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
  const input=Object.fromEntries(fields.map(k=>[k,p[k]]));
  require(valid(input)&&canonical(input)===row.task_input);
@@ -194,12 +196,16 @@ function candidate(db,t,stamp){
     (i>=t.profile.chain-1||q.status==='completed');
   }));
  }else if(t.profile.named){
-  const parent=tasks.find(v=>v.task_key==='planning_add');
-  require(tasks.length===2&&parent?.task_id===taskIdFor(t.officialRequestId,{key:'planning_add'})&&
-   parent.task_type==='npc.planning.add'&&parent.worker_type==='document'&&parent.status==='completed'&&
-   row.depends_on_task_id===parent.task_id);
+  if(p.schemaVersion===namedPortraitDirectSchema){
+   require(tasks.length===1&&tasks[0].task_id===t.taskId&&row.depends_on_task_id===null);
+  }else{
+   const parent=tasks.find(v=>v.task_key==='planning_add');
+   require(tasks.length===2&&parent?.task_id===taskIdFor(t.officialRequestId,{key:'planning_add'})&&
+    parent.task_type==='npc.planning.add'&&parent.worker_type==='document'&&parent.status==='completed'&&
+    row.depends_on_task_id===parent.task_id);
+  }
  }else require(tasks.length===1&&tasks[0].task_id===t.taskId&&row.depends_on_task_id===null);
- return {input,row};
+ return {input,row,direct:p.schemaVersion===namedPortraitDirectSchema};
 }
 function claimSource(db,t){
  require(official(t.officialRequestId)&&t.taskId===taskIdFor(t.officialRequestId,t.profile));
@@ -378,7 +384,8 @@ export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,re
    }else if(named){
     const {basis,character,artDirection,reference,poseDirection,...fields}=bound??{};
     require(namedPortraitInput(fields)&&canonical(fields)===canonical(input)&&/^[a-f0-9]{64}$/u.test(basis??'')&&
-     character?.npcId===input.npcId&&typeof artDirection==='string'&&typeof poseDirection==='string'&&poseDirection.trim()&&typeof reference?.base64==='string'&&
+     character?.npcId===input.npcId&&typeof artDirection==='string'&&typeof poseDirection==='string'&&poseDirection.trim()&&
+     (!found.direct||poseDirection===input.requirements)&&typeof reference?.base64==='string'&&
      /^[a-f0-9]{64}$/u.test(reference.sha256??'')&&sha(Buffer.from(reference.base64,'base64'))===reference.sha256,
      'NPC_NAMED_PORTRAIT_INPUT_MISMATCH');
     stage='render';

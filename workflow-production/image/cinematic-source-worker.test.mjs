@@ -345,3 +345,25 @@ test('eight-way worker renders one original with the exact pinned source and ack
  }},{check:safeCheck});
  assert.deepEqual(result,{state:'completed',taskId:id,resultRef});assert.equal(calls,1);
 });
+
+test('direct named portrait dispatches without a document and renders the exact approved pose text',async t=>{
+ const input={npcId:'npc.fixture',key:'direct-focus',name:'집중',requirements:'대표 의복을 유지하고 고개를 옆으로 돌립니다.'};
+ const f=fixture(t),operation='npc.portrait.add',key='npc_portrait_add',schema='ngs.npc-portrait-add.v3';
+ const rid='workflow.task.'+sha(canonical([officialRequestId,key])),
+  payload=canonical({schemaVersion:schema,projectId:'binari',...input});
+ f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(operation,schema,payload,sha(payload));
+ f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?,depends_on_task_id=NULL').run(rid,key,operation,canonical(input));
+ const reference={assetId:sha(png)+'.png',sha256:sha(png),base64:png.toString('base64')};
+ const resultRef='binari/npcs/npc.fixture/assets/portraits/direct-focus/image.png';
+ let rendered=0;
+ const pds={capability:async(_s,k)=>k===operation,readUiAsset:async()=>({...input,character:{npcId:input.npcId},
+  artDirection:'먹과 한지 질감',poseDirection:input.requirements,reference,basis:'d'.repeat(64)}),publishUiAsset:async()=>{
+   f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?,portrait_read_owner_pid=NULL").run(resultRef);
+   return {ok:true,resultRef};
+ }};
+ assert.deepEqual(await imageTick({...f,mode:'run',pds,render:async data=>{
+  rendered++;assert.equal(data.poseDirection,input.requirements);return png;
+ }},{check:safeCheck}),{state:'completed',taskId:rid,resultRef});
+ assert.equal(rendered,1);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM workflow_tasks WHERE worker_type='document'").get().n,0);
+});
