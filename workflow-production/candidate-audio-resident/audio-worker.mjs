@@ -168,8 +168,9 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     actualDurationSeconds=verified.duration;
     r=await pds.publish(claim,sourceBinding,artifact); // no interrupt after sending
    }
-   check(exact(r,['ok','resultRef'])&&r.ok===true&&r.resultRef===resultRef,'AUDIO_PUBLICATION_UNVERIFIED');
-   return {state:'handed_off',taskId,resultRef,...(targetDurationSeconds===undefined?{}:{
+   const scopedBgmRef=found.effect?null:resultRef.replace('/audio/','/audio/bgm/');
+   check(exact(r,['ok','resultRef'])&&r.ok===true&&(r.resultRef===resultRef||r.resultRef===scopedBgmRef),'AUDIO_PUBLICATION_UNVERIFIED');
+   return {state:'handed_off',taskId,resultRef:r.resultRef,...(targetDurationSeconds===undefined?{}:{
     targetDurationSeconds,actualDurationSeconds,targetReached:actualDurationSeconds>=targetDurationSeconds})};
   }catch(e){
    if(!publishing||e instanceof AudioDefinitelyRejected){
