@@ -8,7 +8,7 @@ are supported here; this does not authorize an arbitrary file delete.
 
 | Item | Exact single folder | Current legacy coupling |
 |---|---|---|
-| Master Concept category | `binari/concept/sections/<categoryId>` | Per-file unlink; project concept index (section order, groups, category/item archive, Markdown index/digests/revision); contiguous priorities rewritten in unrelated legacy category files. |
+| Master Concept category | `binari/concept/<categoryId>` | Per-file unlink; project concept index (section order, groups, category/item archive, Markdown index/digests/revision); contiguous priorities rewritten in unrelated legacy category files. |
 | NPC | `binari/npcs/<npcId>` | Per-file unlink/empty-dir cleanup; global NPC catalog order, generation epoch, revision/hash; per-NPC generation retirement and guarded late-writer rejection. |
 
 The opt-in flag `--single-target` prefixes existing CLI options. The fixed

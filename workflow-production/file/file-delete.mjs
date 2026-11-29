@@ -81,7 +81,7 @@ export function workflowDeleteFolder(command){
  if(target.kind==='map-directory')return Object.freeze({root:mapDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='prop-directory')return Object.freeze({root:propDeleteRoot,path:target.id,kind:'directory'});
  return Object.freeze({root:concept?conceptDeleteRoot:target.kind==='audio-directory'?audioDeleteRoot:npcDeleteRoot,
-  path:concept?'sections/'+target.id:target.id,kind:'directory'});
+  path:target.id,kind:'directory'});
 }
 export function verifiedSingleTargetDelete(ack,taskId){
  return exact(ack,['ok','operationId','targetAbsent','recoveryId'])&&ack.ok===true&&ack.operationId===taskId&&

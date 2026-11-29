@@ -28,7 +28,7 @@ function setup(t,kind){
  const task=()=>db.prepare('SELECT * FROM workflow_tasks WHERE official_request_id=? AND task_key=?').get(officialRequestId,key);
  const taskId=task().task_id;
  const target=kind==='npc'?{root:npcDeleteRoot,path:targetId,kind:'directory'}:
-  {root:conceptDeleteRoot,path:'sections/'+targetId,kind:'directory'};
+  {root:conceptDeleteRoot,path:targetId,kind:'directory'};
  const claim=()=>({officialRequestId,taskId,projectId,payloadSha256,claimStamp:task().updated_at,
   [kind==='npc'?'npcId':'categoryId']:targetId});
  return {dbPath,db,officialRequestId,taskId,task,target,claim};
