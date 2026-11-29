@@ -122,7 +122,7 @@ runtime is never required for normal BGM generation.
 ## Effect generation (Stable Audio 3 Small SFX)
 
 `audio.effect.generate` is a separate formal contract (`ngs.audio-effect-generate.v1`),
-with one `audio_effect_generate` claim on the existing audio worker. The exact
+with one `audio_effect_generate` claim on the existing audio worker. New two-stage plans hand the untouched PCM WAV to PDS private staging; the audio worker does not trim or publish it. The existing postprocess worker then owns `audio_effect_trim`. The exact
 approved prompt and 0.25–8 second duration go to the SFX-specific model, not
 ACE-Step, Master Concepts, Codex, or a hosted model. The adapter executes the
 pre-provisioned Apple Silicon MLX runtime only when its reviewed Small SFX

@@ -63,7 +63,9 @@ function selected(db,taskId,requestId,state,stamp){
  check(others.length===0&&target?.id===taskId&&target.type===type&&target.key===key&&
   target.workerType===WORKER&&target.dependsOn===null&&canonical(target.input)===task.task_input&&
   plan.payload===row.payload,'AUDIO_TASK_BINDING_INVALID');
- return {row,task,payload,separate,effect};
+ const stage=effect&&Boolean(db.prepare(`SELECT 1 FROM workflow_tasks WHERE official_request_id=? AND
+  task_key='audio_effect_trim' AND task_type='audio.effect.trim' AND worker_type='postprocess' AND depends_on_task_id=?`).get(requestId,taskId));
+ return {row,task,payload,separate,effect,stage};
 }
 function sameClaim(db,claim,found){
  const current=selected(db,claim.taskId,claim.officialRequestId,'running',claim.claimStamp);
@@ -84,7 +86,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
   Object.keys(adapters).every(k=>[audioKind,'separate','effect'].includes(k)&&typeof adapters[k]==='function')&&
   (!Object.hasOwn(adapters,audioKind)||(typeof pds.read==='function'&&typeof pds.publish==='function'&&typeof composeCaption==='function'))&&
   (!Object.hasOwn(adapters,'separate')||(typeof pds.readSeparate==='function'&&typeof pds.publishSeparate==='function'))&&
-  (!Object.hasOwn(adapters,'effect')||typeof pds.publishEffect==='function'),'AUDIO_PORTS_REQUIRED');
+  (!Object.hasOwn(adapters,'effect')||typeof pds.publishEffect==='function'||typeof pds.stageEffect==='function'),'AUDIO_PORTS_REQUIRED');
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath);
  try{
@@ -109,7 +111,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
   try{
    cancelled(signal);
    let r,targetDurationSeconds,actualDurationSeconds;
-   const resultRef=audioResultRef(claim.projectId,claim.officialRequestId,found.effect);
+   let resultRef=audioResultRef(claim.projectId,claim.officialRequestId,found.effect);
    if(found.effect){
     code='AUDIO_RENDER_FAILED';
     const {prompt,durationSeconds}=found.payload;
@@ -118,7 +120,11 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     check(exact(outcome,['wav']),code);
     const rendered=validateWavWithDuration(outcome.wav,'effect',durationSeconds);
     code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
-    publishing=true;r=await pds.publishEffect(claim,rendered.artifact);
+    if(found.stage){
+     check(typeof pds.stageEffect==='function','AUDIO_EFFECT_STAGE_PORT_REQUIRED');
+     resultRef='workflow-stage/audio-effect/'+officialRequestId+'/'+rendered.artifact.sha256+'.wav';
+     publishing=true;r=await pds.stageEffect(claim,rendered.artifact);
+    }else{publishing=true;r=await pds.publishEffect(claim,rendered.artifact);}
    }else if(found.separate){
     code='AUDIO_SEPARATION_SOURCE_INVALID';
     const source=await pds.readSeparate(claim,{signal});

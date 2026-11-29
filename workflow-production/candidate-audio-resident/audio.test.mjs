@@ -410,3 +410,25 @@ test('PDS effect capability and publish use the standalone fixed path',async()=>
   {port:8030,path:'/v1/audio/ownership/workflow-effect',method:'POST',body:{claim,artifact}},
  ]);
 });
+
+test('new SFX graph makes audio forward the untouched WAV to the private stage only',async t=>{
+ const {db,dbPath,store}=fixture(t);
+ const payload={schemaVersion:'ngs.audio-effect-generate.v1',projectId:'binari',title:'방울',prompt:'One bell',durationSeconds:.75};
+ const officialRequestId='request.official.'+sha('effect-trim');
+ const row={officialRequestId,projectId:'binari',requestType:'audio.effect.generate',schemaVersion:payload.schemaVersion,
+  payload,payloadSha256:sha(canonical(payload)),status:'registered',registeredAt:1000};
+ store.stage(row);store.acknowledge(officialRequestId);
+ const taskId=buildPlan(row).tasks[0].id,key='audio_effect_trim';
+ const child='workflow.task.'+sha(canonical([officialRequestId,key]));
+ db.prepare(`INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,task_input,depends_on_task_id,updated_at)
+  VALUES(?,?,?,'audio.effect.trim','postprocess',?,?,1000)`).run(child,officialRequestId,key,'{"profile":"edge-silence-v1"}',taskId);
+ const raw=wav(.75),ref='workflow-stage/audio-effect/'+officialRequestId+'/'+sha(raw)+'.wav';
+ const result=await runAudioFromPath({dbPath,taskId,officialRequestId,adapters:{effect:async()=>({wav:raw})},
+  pds:{publishEffect:()=>assert.fail('must not publish before trim'),stageEffect:async(claim,artifact)=>{
+   assert.equal(claim.taskId,taskId);assert.deepEqual(Buffer.from(artifact.base64,'base64'),raw);
+   db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(ref,taskId);
+   return {ok:true,resultRef:ref};
+  }}});
+ assert.deepEqual(result,{state:'handed_off',taskId,resultRef:ref});
+ assert.equal(db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(child).status,'pending');
+});

@@ -151,3 +151,12 @@ same-run animation task as its only dependency. PDS serves that request's
 privately staged raw sequence, never the older visible slot. The normal
 scoped result ref is written only after PDS confirms the coherent
 raw/alpha/pixel replacement.
+
+
+### Official sound-effect edge trim
+
+`audio_effect_trim` has no model or external executable. It runs only after an
+exact same-request private audio stage completes. Frame-aligned mono/stereo PCM16
+trimming keeps all internal pauses and retained samples unchanged, with a 10 ms
+minimum quiet edge and a 3 ms guard. PDS owns final publishing and completion.
+An entirely silent input is rejected without a Filex asset.

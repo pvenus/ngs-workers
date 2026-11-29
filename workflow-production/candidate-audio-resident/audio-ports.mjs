@@ -56,6 +56,12 @@ export function audioPorts({transport=requestLocalJson}={}){
    if(status!==200)throw Error('AUDIO_PUBLICATION_UNCERTAIN');
    return value;
   },
+  async stageEffect(claim,artifact){
+   const {status,value}=await call(effectPath+'/stage','POST',{deadline:120000,body:{claim,artifact}});
+   if(status===422&&exact(value,['error'])&&value.error===rejectBeforeWrite)throw new AudioDefinitelyRejected(rejectBeforeWrite);
+   if(status!==200)throw Error('AUDIO_PUBLICATION_UNCERTAIN');
+   return value;
+  },
   async capabilitySeparate(signal){
    try{
     const {status,value}=await call(separatePath,'GET',{signal});

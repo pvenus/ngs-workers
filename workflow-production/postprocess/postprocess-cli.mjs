@@ -1,3 +1,4 @@
+import {effectTrimPorts,nextEffectTrim,runEffectTrim} from './effect-silence-worker.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {assertDatabasePath,protectSchema} from './workflow-ready.mjs';
@@ -29,7 +30,7 @@ async function main(){
  const pds=postprocessPorts(),presetPds=presetPostprocessPorts();
  const propPds=propStagePorts();
  const bgPds=backgroundPixelPorts();
- const cropPds=cinematicCropPorts();
+ const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts();
  let render,renderProp,renderBG,renderCrop;
  void createCinematicCropRenderer(options).then(value=>{renderCrop=value;}).catch(()=>{});
  void createBackgroundPixelRenderer(options).then(value=>{renderBG=value;}).catch(()=>{});
@@ -53,7 +54,8 @@ async function main(){
     ]);
     const bgReady=Boolean(renderBG)&&await bgPds.ready(stop.signal);
     const cropReady=Boolean(renderCrop)&&await cropPds.ready(stop.signal);
-    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady;
+    const effectReady=await effectPds.ready(stop.signal);
+    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady||effectReady;
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;
     const available=!stop.signal.aborted;
@@ -66,7 +68,9 @@ async function main(){
     const pack=available&&!target&&!preset&&!prop&&props&&nextPropPackageFromPath(options.dbPath,propMode);
     const bg=available&&bgReady&&!target&&!preset&&nextBackgroundPixel(options.dbPath);
     const crop=available&&cropReady&&!target&&!preset&&!bg&&nextCinematicCrop(options.dbPath);
-    result=target?await runPostprocessFromPath({...options,...target,pds,render,signal:stop.signal}):
+    const effect=available&&effectReady&&nextEffectTrim(options.dbPath);
+    result=effect?await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal}):
+     target?await runPostprocessFromPath({...options,...target,pds,render,signal:stop.signal}):
      preset?await runPresetPostprocessFromPath({...options,...preset,pds:presetPds,signal:stop.signal}):
      bg?await runBackgroundPixel({...options,...bg,pds:bgPds,render:renderBG,signal:stop.signal}):
      crop?await runCinematicCrop({...options,...crop,pds:cropPds,render:renderCrop,signal:stop.signal}):

@@ -8,7 +8,7 @@ const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&
  Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const decoder=new TextDecoder('utf-8',{fatal:true});
 
-export function fixedMotionHttp(path,{body,signal,type,limit,timeout,publish=false}){
+export function fixedMotionHttp(path,{body,signal,type,limit,timeout,publish=false,rejectionCode='MOTION_2D_REJECTED'}){
  return new Promise((resolve,reject)=>{
   const data=body===undefined?null:Buffer.from(JSON.stringify(body));
   const limiter=AbortSignal.timeout(timeout), scoped=signal?AbortSignal.any([signal,limiter]):limiter;
@@ -32,7 +32,7 @@ export function fixedMotionHttp(path,{body,signal,type,limit,timeout,publish=fal
      if(!rejected){resolve(bytes);return;}
      try{
       const e=JSON.parse(decoder.decode(bytes));
-      if(exact(e,['error'])&&e.error==='MOTION_2D_REJECTED'){
+      if(exact(e,['error'])&&e.error===rejectionCode){
        reject(new DefinitePresetWriteRejection(e.error));return;
       }
      }catch{}
