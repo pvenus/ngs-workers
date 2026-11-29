@@ -1,6 +1,8 @@
 /** One physical deletion target, pinned to the exact published revision selected. */
 export const fileDeleteType='file.delete',fileDeleteSchema='ngs.file-delete.v1',fileDeleteTaskKey='file_delete';
 export const propDeleteRoot='canonical-files/binari/props';
+export const npcPortraitGroupDeleteRoot='canonical-files/binari/npcs/portrait-groups';
+export const validNpcPortraitGroupDeletePath=path=>typeof path==='string'&&path===path.trim()&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}\/(?:standard-(?:idle|combat)|named-(?!(?:representative|idle|combat|con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z0-9][a-z0-9_-]{0,47})$/u.test(path);
 export const npcDeleteRoot='canonical-files/binari/npcs';
 export const assemblyDeleteRoot='canonical-files/binari/cinematics/assemblies';
 export const uiDeleteRoot='canonical-files/binari/ui/assets';
@@ -41,6 +43,9 @@ export function validateFileDelete(value,projectId){
   projectId==='binari'&&value.projectId===projectId&&exact(t,['root','path','kind'])&&
   typeof t.path==='string'&&t.path.trim()===t.path;
  let expected;
+ if(common&&t.kind==='directory'&&t.root===npcPortraitGroupDeleteRoot&&validNpcPortraitGroupDeletePath(t.path)&&
+    exact(p,['sourceSha256'])&&typeof p.sourceSha256==='string'&&p.sourceSha256.length===64&&sha.test(p.sourceSha256))
+  expected={sourceSha256:p.sourceSha256};
  if(common&&t.kind==='directory'&&[uiDeleteRoot,titleDeleteRoot,effectDeleteRoot].includes(t.root)&&uiTitleDeleteId(t.path)&&
     exact(p,['sha256'])&&typeof p.sha256==='string'&&p.sha256.length===64&&sha.test(p.sha256))
   expected={sha256:p.sha256};

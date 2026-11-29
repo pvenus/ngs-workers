@@ -1,6 +1,6 @@
 // Selected NPC foreground projection of the canonical workflow planner.
 // Media tasks stay in their own role and are not reconstructed here.
-import {canonical,sha,validateOneStop,isReplaceSchema,isSelectionSchema,isBasicSchema,isPoseSelectionSchema,motionPoseRegistry,motionSelectionPoses} from './envelope.mjs';
+import {canonical,sha,validateOneStop,isReplaceSchema,isSelectionSchema,isBasicSchema,isRepresentativeOnlySchema,isPoseSelectionSchema,motionPoseRegistry,motionSelectionPoses} from './envelope.mjs';
 export {isSelectionSchema,isBasicSchema};
 const fields=['officialRequestId','projectId','requestType','schemaVersion','payload','payloadSha256','status','registeredAt'];
 export function buildPlan(row){
@@ -21,6 +21,7 @@ export function buildPlan(row){
  add('planning_portrait_art','npc.plan-portrait-art','document','planning_overview');
  add('planning_representative','npc.plan-representative','document','planning_portrait_art');
  add('portrait_representative','npc.portrait-representative','image','planning_representative');
+ if(isRepresentativeOnlySchema(row.schemaVersion))return {payload,tasks};
  const basic=isBasicSchema(row.schemaVersion);
  const required=new Set(['idle',...(basic&&row.payload.includeCombat?['combat']:isPoseSelectionSchema(row.schemaVersion)?row.payload.motionSelection.map(r=>r.posePreset):[])]);
  const poses=motionSelectionPoses.filter(pose=>required.has(pose));
