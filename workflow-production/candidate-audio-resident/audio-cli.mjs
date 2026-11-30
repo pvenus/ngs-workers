@@ -1,3 +1,5 @@
+import {createTtsPerformanceComposer} from './tts-performance.mjs';
+import {availableTtsVoiceRuntime,createTtsVoiceAdapter} from './adapters/provider/tts-voice.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {resolve,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -13,10 +15,10 @@ export function parseArgs(args){
   throw Error('AUDIO_EXPLICIT_CONFIG_REQUIRED');
  return {dbPath:args[2],modulePath:args[4],configPath:args[6]};
 }
-export async function residentAudio({dbPath,pds,adapters,composeCaption,composeLyrics,signal,log=console.log,pause=delay}){
+export async function residentAudio({dbPath,pds,adapters,composeCaption,composeLyrics,composeTts,signal,log=console.log,pause=delay}){
  assertDatabasePath(dbPath);
- const hasBgm=typeof adapters?.bgm==='function',hasSeparate=typeof adapters?.separate==='function',base={dbPath,pds,adapters,composeCaption,composeLyrics,signal};
- const lifecycle=adapters?.[audioLifecycle],hasEffect=typeof adapters?.effect==='function';
+ const hasBgm=typeof adapters?.bgm==='function',hasSeparate=typeof adapters?.separate==='function',base={dbPath,pds,adapters,composeCaption,composeLyrics,composeTts,signal};
+ const lifecycle=adapters?.[audioLifecycle],hasEffect=typeof adapters?.effect==='function',hasTtsVoice=typeof adapters?.ttsVoice==='function';
  let ready=false,pulsing=false,last;
  const pulse=async()=>{
   if(ready&&!signal.aborted&&!pulsing){
@@ -33,9 +35,10 @@ export async function residentAudio({dbPath,pds,adapters,composeCaption,composeL
     const generationReady=hasBgm&&await pds.capability(signal);
     const separationReady=hasSeparate&&await pds.capabilitySeparate(signal);
     const effectReady=hasEffect&&await pds.capabilityEffect(signal);
-    ready=generationReady||separationReady||effectReady;
+    const ttsVoiceReady=hasTtsVoice&&await pds.capabilityTtsVoice(signal);
+    ready=generationReady||separationReady||effectReady||ttsVoiceReady;
     if(ready&&!previouslyReady)void pulse();
-    const target=ready&&!signal.aborted&&nextAudioFromPath(dbPath,{generate:generationReady,separate:separationReady,effect:effectReady});
+    const target=ready&&!signal.aborted&&nextAudioFromPath(dbPath,{generate:generationReady,separate:separationReady,effect:effectReady,ttsVoice:ttsVoiceReady});
     if(target){
      lifecycle?.beginTask();
      try{r=await runAudioFromPath({...base,...target});}
@@ -53,10 +56,11 @@ async function main(){
  const {dbPath,modulePath,configPath}=parseArgs(process.argv.slice(2));
  assertDatabasePath(dbPath);
  const {loadAudioAdapters}=await import(pathToFileURL(modulePath).href);
- const adapters=await loadAudioAdapters(configPath); // trusted deployment-owned module/config, never request-configurable
+ const configured=await loadAudioAdapters(configPath);
+ const adapters=availableTtsVoiceRuntime()?{...configured,ttsVoice:createTtsVoiceAdapter(),[audioLifecycle]:configured[audioLifecycle]}:configured; // trusted deployment-owned module/config, never request-configurable
  const stop=new AbortController();
  process.once('SIGTERM',()=>stop.abort());process.once('SIGINT',()=>stop.abort());
- await residentAudio({dbPath,pds:audioPorts(),adapters,composeCaption:createCaptionComposer(),composeLyrics:createLyricsComposer(),signal:stop.signal});
+ await residentAudio({dbPath,pds:audioPorts(),adapters,composeCaption:createCaptionComposer(),composeLyrics:createLyricsComposer(),composeTts:createTtsPerformanceComposer(),signal:stop.signal});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
  main().catch(()=>{console.error('AUDIO_START_FAILED');process.exitCode=1;});

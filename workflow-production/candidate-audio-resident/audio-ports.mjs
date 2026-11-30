@@ -10,6 +10,8 @@ export const separatePath='/v1/audio/ownership/workflow-separate';
 export const separateCapabilitySchema='workflow.audio-separate-write.v2';
 export const effectPath='/v1/audio/ownership/workflow-effect';
 export const effectCapabilitySchema='workflow.audio-effect-write.v1';
+const ttsVoicePath='/v1/audio/ownership/workflow-tts/voice';
+const ttsVoiceCapability='workflow.audio-tts-voice-write.v1';
 const heartbeatPath='/api/service-heartbeat';
 
 export function requestLocalJson({port,path,method,body,deadline,signal,binary=false}){
@@ -43,6 +45,23 @@ export function audioPorts({transport=requestLocalJson}={}){
     const {status,value}=await call(audioPath,'GET',{signal});
     return status===200&&exact(value,['enabled','schemaVersion'])&&value.enabled===true&&value.schemaVersion===capabilitySchema;
    }catch{return false;}
+  },
+  async capabilityTtsVoice(signal){
+   try{
+    const {status,value}=await call(ttsVoicePath,'GET',{signal});
+    return status===200&&exact(value,['enabled','schemaVersion'])&&value.enabled===true&&value.schemaVersion===ttsVoiceCapability;
+   }catch{return false;}
+  },
+  async readTtsVoice(claim,{signal}={}){
+   const {status,value}=await call(ttsVoicePath+'/read','POST',{body:{claim},signal});
+   if(status!==200)throw Error('AUDIO_TTS_SOURCE_UNAVAILABLE');
+   return value;
+  },
+  async publishTts(claim,artifact,planningSha256,performance){
+   const {status,value}=await call(ttsVoicePath,'POST',{deadline:120000,body:{claim,artifact,planningSha256,performance}});
+   if(status===422&&exact(value,['error'])&&value.error===rejectBeforeWrite)throw new AudioDefinitelyRejected(rejectBeforeWrite);
+   if(status!==200)throw Error('AUDIO_PUBLICATION_UNCERTAIN');
+   return value;
   },
   async capabilityEffect(signal){
    try{

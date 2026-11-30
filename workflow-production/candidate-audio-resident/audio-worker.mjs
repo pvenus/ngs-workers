@@ -1,3 +1,5 @@
+import {ttsVoiceType,ttsDialogueType,ttsTypes,ttsRef,ttsTask,buildTtsPlan} from './vendor/planner/audio-tts-envelope.mjs';
+import {renderTtsPerformance} from './tts-performance.mjs';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {buildPlan,exact} from './vendor/planner/planner.mjs';
@@ -18,7 +20,7 @@ const sourceText=(value,max)=>typeof value==='string'&&value.isWellFormed()&&val
 const check=(pass,code)=>{if(!pass)throw Error(code);};
 const cancelled=signal=>check(!signal?.aborted,'AUDIO_CANCELLED');
 export class AudioDefinitelyRejected extends Error{}
-export function nextAudioFromPath(dbPath,{generate=true,separate=false,effect=false}={}){
+export function nextAudioFromPath(dbPath,{generate=true,separate=false,effect=false,ttsVoice=false,ttsDialogue=false}={}){
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath,{readOnly:true});
  try{
@@ -30,10 +32,13 @@ export function nextAudioFromPath(dbPath,{generate=true,separate=false,effect=fa
      (? AND r.request_type=? AND t.task_type=? AND t.task_key=? AND
       (CASE WHEN json_valid(t.task_input) THEN json_extract(t.task_input,'$.kind') END)=?) OR
      (? AND r.request_type=? AND t.task_type=? AND t.task_key=?) OR
+     (? AND r.request_type=? AND t.task_type=? AND t.task_key=?) OR
+     (? AND r.request_type=? AND t.task_type=? AND t.task_key=?) OR
      (? AND r.request_type=? AND t.task_type=? AND t.task_key=?))
    ORDER BY r.registered_at,t.official_request_id,t.task_id LIMIT 1`).get(WORKER,
     +generate,audioRequestType,audioRequestType,audioTaskKey,audioKind,+separate,audioSeparateType,audioSeparateType,audioSeparateTaskKey,
-    +effect,audioEffectType,audioEffectType,audioEffectTask)??null;
+    +effect,audioEffectType,audioEffectType,audioEffectTask,
+    +ttsVoice,ttsVoiceType,ttsVoiceType,ttsTask[ttsVoiceType],+ttsDialogue,ttsDialogueType,ttsDialogueType,ttsTask[ttsDialogueType])??null;
  }finally{db.close();}
 }
 export function audioResultRef(projectId,officialRequestId,effect=false){
@@ -53,11 +58,12 @@ function selected(db,taskId,requestId,state,stamp){
  if(!row||!task||(!eligible&&task.status!==state)||(stamp!==undefined&&task.updated_at!==stamp)||
   task.worker_type!==WORKER||task.result_ref!==null||task.depends_on_task_id!==null)return null;
  const separate=row.request_type===audioSeparateType,effect=row.request_type===audioEffectType;
- const [type,key]=separate?[audioSeparateType,audioSeparateTaskKey]:
+ const tts=ttsTypes.includes(row.request_type)?row.request_type:null;
+ const [type,key]=tts?[tts,ttsTask[tts]]:separate?[audioSeparateType,audioSeparateTaskKey]:
   effect?[audioEffectType,audioEffectTask]:[audioRequestType,audioTaskKey];
  if(row.request_type!==type||task.task_type!==type||task.task_key!==key)return null;
  const payload=JSON.parse(row.payload);
- const plan=buildPlan({officialRequestId:requestId,projectId:row.project_id,requestType:row.request_type,
+ const plan=(tts?buildTtsPlan:buildPlan)({officialRequestId:requestId,projectId:row.project_id,requestType:row.request_type,
   schemaVersion:row.schema_version,payload,payloadSha256:row.payload_sha256,status:'registered',registeredAt:row.registered_at});
  const [target,...others]=plan.tasks;
  check(others.length===0&&target?.id===taskId&&target.type===type&&target.key===key&&
@@ -65,7 +71,7 @@ function selected(db,taskId,requestId,state,stamp){
   plan.payload===row.payload,'AUDIO_TASK_BINDING_INVALID');
  const stage=effect&&Boolean(db.prepare(`SELECT 1 FROM workflow_tasks WHERE official_request_id=? AND
   task_key='audio_effect_trim' AND task_type='audio.effect.trim' AND worker_type='postprocess' AND depends_on_task_id=?`).get(requestId,taskId));
- return {row,task,payload,separate,effect,stage};
+ return {row,task,payload,separate,effect,stage,tts};
 }
 function sameClaim(db,claim,found){
  const current=selected(db,claim.taskId,claim.officialRequestId,'running',claim.claimStamp);
@@ -80,12 +86,14 @@ function captionInput(payload,source){
   request:{title:payload.title,brief:payload.brief,durationSeconds:payload.durationSeconds,
    vocalMode:payload.text||payload.lyricsRequest?'use supplied vocal text only':'instrumental'}});
 }
-export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adapters,composeCaption,composeLyrics,signal}){
+export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adapters,composeCaption,composeLyrics,composeTts,signal}){
  check(typeof taskId==='string'&&taskPattern.test(taskId)&&typeof officialRequestId==='string'&&requestPattern.test(officialRequestId),'AUDIO_IDS_REQUIRED');
  check(pds&&typeof pds==='object'&&adapters&&typeof adapters==='object'&&
-  Object.keys(adapters).every(k=>[audioKind,'separate','effect'].includes(k)&&typeof adapters[k]==='function')&&
+  Object.keys(adapters).every(k=>[audioKind,'separate','effect','ttsVoice','ttsDialogue'].includes(k)&&typeof adapters[k]==='function')&&
   (!Object.hasOwn(adapters,audioKind)||(typeof pds.read==='function'&&typeof pds.publish==='function'&&typeof composeCaption==='function'))&&
   (!Object.hasOwn(adapters,'separate')||(typeof pds.readSeparate==='function'&&typeof pds.publishSeparate==='function'))&&
+  (!Object.hasOwn(adapters,'ttsVoice')||(typeof pds.publishTts==='function'&&typeof pds.readTtsVoice==='function'&&typeof composeTts==='function'))&&
+  (!Object.hasOwn(adapters,'ttsDialogue')||(typeof pds.readTts==='function'&&typeof pds.publishTts==='function'))&&
   (!Object.hasOwn(adapters,'effect')||typeof pds.publishEffect==='function'||typeof pds.stageEffect==='function'),'AUDIO_PORTS_REQUIRED');
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath);
@@ -95,7 +103,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
   const admitted=tx(db,()=>{
    const found=selected(db,taskId,officialRequestId,'eligible');
    if(!found)return null;
-   const kind=found.separate?'separate':found.effect?'effect':found.payload.kind;
+   const kind=found.tts?(found.tts===ttsVoiceType?'ttsVoice':'ttsDialogue'):found.separate?'separate':found.effect?'effect':found.payload.kind;
    if(!Object.hasOwn(adapters,kind))return {unavailable:true,kind};
    const claimStamp=Math.max(Date.now(),found.task.updated_at+1);
    check(Number.isSafeInteger(claimStamp)&&claimStamp<Number.MAX_SAFE_INTEGER,'AUDIO_CLAIM_STAMP_INVALID');
@@ -112,7 +120,41 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
    cancelled(signal);
    let r,targetDurationSeconds,actualDurationSeconds;
    let resultRef=audioResultRef(claim.projectId,claim.officialRequestId,found.effect);
-   if(found.effect){
+   if(found.tts){
+    const voice=found.tts===ttsVoiceType;
+    resultRef=ttsRef(officialRequestId);
+    code='AUDIO_TTS_SOURCE_INVALID';
+    let args,planningSha256,performanceScript;
+    if(voice){
+     const source=await pds.readTtsVoice(claim,{signal});
+     check(exact(source,['npcId','planning','planningSha256'])&&source.npcId===found.payload.npcId&&
+      sourceText(source.planning,7600)&&shaPattern.test(source.planningSha256)&&
+      createHash('sha256').update(canonical({id:source.npcId,excerpt:source.planning})).digest('hex')===source.planningSha256,code);
+     planningSha256=source.planningSha256;
+     const performance={voiceDirection:found.payload.voiceDirection,planning:source.planning};
+     code='AUDIO_TTS_CODEX_FAILED';cancelled(signal);
+     const cues=await composeTts(Object.freeze(performance),{signal});
+     code='AUDIO_TTS_CUES_INVALID';cancelled(signal);
+     performanceScript=renderTtsPerformance(cues);
+     args={language:'ko',taggedText:performanceScript.taggedText};
+     code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
+    }
+    else{
+     const source=await pds.readTts(claim,{signal});
+     check(exact(source,['text','referenceText','referenceWav'])&&sourceText(source.text,3200)&&sourceText(source.referenceText,3200)&&
+      createHash('sha256').update(source.text).digest('hex')===found.payload.lineTextSha256,code);
+     const ref=validateWavWithDuration(source.referenceWav,'tts',null);
+     check(ref.artifact.sha256===found.payload.voice.sha256,code);
+     args={language:'ko',...source};
+    }
+    code='AUDIO_RENDER_FAILED';cancelled(signal);
+    const outcome=await adapters[voice?'ttsVoice':'ttsDialogue'](Object.freeze(args),{signal});
+    code='AUDIO_TTS_WAV_INVALID';cancelled(signal);
+    check(exact(outcome,['wav']),code);
+    const rendered=validateWavWithDuration(outcome.wav,'tts',null);
+    code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
+    publishing=true;r=await pds.publishTts(claim,rendered.artifact,planningSha256,performanceScript);
+   }else if(found.effect){
     code='AUDIO_RENDER_FAILED';
     const {prompt,durationSeconds}=found.payload;
     const outcome=await adapters.effect(Object.freeze({prompt,durationSeconds}),{signal});
@@ -174,7 +216,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     actualDurationSeconds=verified.duration;
     r=await pds.publish(claim,sourceBinding,artifact); // no interrupt after sending
    }
-   const scopedBgmRef=found.effect?null:resultRef.replace('/audio/','/audio/bgm/');
+   const scopedBgmRef=(found.effect||found.tts)?null:resultRef.replace('/audio/','/audio/bgm/');
    check(exact(r,['ok','resultRef'])&&r.ok===true&&(r.resultRef===resultRef||r.resultRef===scopedBgmRef),'AUDIO_PUBLICATION_UNVERIFIED');
    return {state:'handed_off',taskId,resultRef:r.resultRef,...(targetDurationSeconds===undefined?{}:{
     targetDurationSeconds,actualDurationSeconds,targetReached:actualDurationSeconds>=targetDurationSeconds})};
@@ -191,6 +233,10 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
      if(failure.code==='AUDIO_CAPTION_FAILED'){
       failure.providerPhase='caption';
       failure.providerCode=typeof e?.message==='string'&&/^AUDIO_CAPTION_[A-Z_]{2,40}$/u.test(e.message)?e.message:'AUDIO_CAPTION_UNCLASSIFIED';
+     }
+     if(failure.code==='AUDIO_TTS_CODEX_FAILED'){
+      failure.providerPhase='plan';
+      failure.providerCode=typeof e?.message==='string'&&/^AUDIO_TTS_CODEX_[A-Z_]{2,52}$/u.test(e.message)?e.message:'AUDIO_TTS_CODEX_UNCLASSIFIED';
      }
      if(failure.code==='AUDIO_RENDER_FAILED'&&['setup','plan','render','verify','unknown'].includes(e?.providerPhase)&&
         typeof e.providerCode==='string'&&/^(?:AUDIO_HQ_|HQ_)[A-Z0-9_]{1,52}$/.test(e.providerCode)){

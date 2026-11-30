@@ -99,7 +99,7 @@ function execute(binary,args,root,input,timeoutMs,signal){
  });
 }
 
-function createComposer(key,guidance,schema,validate,{codexPath=defaultCodex,timeoutMs=300_000}={}){
+export function createComposer(key,guidance,schema,validate,{codexPath=defaultCodex,timeoutMs=300_000}={}){
  if(!isAbsolute(codexPath)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>300_000)
   throw Error('AUDIO_CAPTION_CONFIGURATION');
  return async (input,{signal}={})=>{
