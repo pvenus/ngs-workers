@@ -44,7 +44,7 @@ async function main(){
    if(!ownershipUncertain&&readiness.ready()){
     try{
      const result=await upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,local,acquireResource:tryModelResourceSlot,
-      onPaired:job=>console.log(JSON.stringify({state:'gpu_overlap_joined',lane:'npc-upscale',taskId:job.taskId})),
+      onIndependent:job=>console.log(JSON.stringify({state:'gpu_independent',lane:'npc-upscale',taskId:job.taskId})),
       onUncertain:async()=>{ownershipUncertain=true;await readiness.invalidate();}});
      idle=result.state==='idle'||result.state==='stale';
      if(!idle)console.log(JSON.stringify(result));

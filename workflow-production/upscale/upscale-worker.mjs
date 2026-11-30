@@ -9,9 +9,9 @@ export const acquireUpscaleSlot=(port=18077)=>acquireHostSlot(port);
 
 // This worker has no entry point for text-to-image, text-to-video, pixel polish,
 // final resize, or general task execution.
-export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,local,acquireResource,onUncertain,onPaired},
+export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,local,acquireResource,onUncertain,onIndependent},
  {nextStaged=nextNpcStage,nextSequence=chooseCinematicSequence,nextNpc=nextNpcAnimationScale,pick=oldestRunnable,
-  executeSequence=executeCinematicSequence,executeNpc=runNpcAnimationScale}={}){
+  executeSequence=executeCinematicSequence,executeNpc=runNpcAnimationScale,executeStaged=runNpcStage}={}){
  signal.throwIfAborted();
  const candidates=[];
  if(await sequence.readyUpscale(signal)){
@@ -27,19 +27,22 @@ export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpoin
  if(!job)return {state:'idle'};
  const {lane,...claim}=job;
  let resource;
- if(acquireResource&&!(resource=await acquireResource({role:'upscale',eligible:lane==='staged-npc'})))return {state:'idle'};
+ // The dedicated worker is already a singleton (18077). A staged NPC
+ // upscale with a completed predecessor never checks the animation lease,
+ // the animation version or host memory. Other work retains its old fence.
+ if(lane!=='staged-npc'&&acquireResource&&!(resource=await acquireResource()))return {state:'idle'};
  let uncertain=false;
  try{
-  if(resource?.paired)onPaired?.(claim);
+  if(lane==='staged-npc')onIndependent?.(claim);
   const result=await executePicked(lane,claim);
-  if(result.rendererStop==='unknown'){uncertain=true;await resource?.quarantine?.();await onUncertain?.();}
+  if(result.rendererStop==='unknown'){uncertain=true;await onUncertain?.();}
   return result;
  }finally{if(!uncertain)await resource?.release();}
  async function executePicked(lane,claim){
 
  if(lane==='sequence')return executeSequence(db,claim,signal,{checkpointRoot,lane:'upscale',ports:sequence,
   runUpscale:job=>model.render(job),probeUpscale:()=>model.probe()});
- if(lane==='staged-npc')return runNpcStage({db,job:claim,stage:'upscale',render:renderNpc,local,signal});
+ if(lane==='staged-npc')return executeStaged({db,job:claim,stage:'upscale',render:renderNpc,local,signal});
  if(lane==='npc')return executeNpc({dbPath,...claim,mode:'up',ports:npc,render:renderNpc,signal});
  throw Error('UPSCALE_WORKER_TASK_LANE');
 }

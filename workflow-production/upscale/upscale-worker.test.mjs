@@ -24,3 +24,29 @@ test('the upscale tick only requests upscale phases and executes just one eligib
  assert.deepEqual(seen,['sequence']);
  assert.equal(result.state,'completed');
 });
+
+test('staged NPC upscale starts with old animation holding the shared GPU lease',async t=>{
+ const oldAnimation=await acquireUpscaleSlot(0);t.after(()=>oldAnimation.release());
+ const signal=new AbortController().signal,seen=[];
+ const result=await upscaleTick({dbPath:'/fixture',db:{},signal,local:()=>{},model:{},
+  sequence:{readyUpscale:async()=>false},npc:{ready:async()=>false},
+  acquireResource:()=>assert.fail('NPC lane must never query the animation lease'),
+  onIndependent:({taskId})=>seen.push(taskId)},{
+  nextStaged:(_db,stage)=>{assert.equal(stage,'upscale');return {taskId:'exact-stage'};},
+  pick:(_db,candidates)=>candidates,
+  executeStaged:async({job,stage})=>{
+   assert.equal(stage,'upscale');assert.equal(job.taskId,'exact-stage');
+   await assert.rejects(acquireUpscaleSlot(oldAnimation.port),{code:'EADDRINUSE'});
+   return {state:'completed'};
+  }});
+ assert.deepEqual(seen,['exact-stage']);
+ assert.deepEqual(result,{state:'completed'});
+});
+
+test('non-NPC stages preserve their existing lease and do not execute if busy',async()=>{
+ const result=await upscaleTick({dbPath:'/fixture',signal:new AbortController().signal,model:{},
+  sequence:{readyUpscale:async()=>true},npc:{ready:async()=>false},acquireResource:async()=>null},{
+  nextSequence:()=>({taskId:'sequence'}),pick:(_db,candidates)=>candidates,
+  executeSequence:async()=>assert.fail('must not render')});
+ assert.deepEqual(result,{state:'idle'});
+});
