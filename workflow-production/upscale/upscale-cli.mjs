@@ -29,7 +29,7 @@ async function main(){
   const modelsRoot=process.env.WORKFLOW_SEEDVR2_MODELS_ROOT??join(homedir(),'Workspaces','Workers','runtime','seedvr2-fp16-staging','models');
   const model=createSeedVR2Upscaler({binding:{modelsRoot,comfyRoot:binding.comfyRoot,python:binding.python}});
   const renderNpc=createNpcAnimationUpscaler(binding.python,job=>model.render(job));
-  let ownershipUncertain=false,resource;
+  let ownershipUncertain=false;
   const sequence=cinematicSequencePorts(local),npc=npcAnimationScalePorts(local);
   db=new DatabaseSync(dbPath);protectSchema(db);db.exec('PRAGMA busy_timeout=5000');
   readiness=cinematicUpscaleReadiness({assertKnown:()=>{if(ownershipUncertain)throw Error('UPSCALE_OWNERSHIP_UNCONFIRMED');},path:process.env.WORKFLOW_CINEMATIC_SEQUENCE_UPSCALE_READY_FILE,
@@ -42,14 +42,14 @@ async function main(){
   while(!signal.aborted){
    let idle=true;
    if(!ownershipUncertain&&readiness.ready()){
-    resource=await tryModelResourceSlot();
-    if(resource)try{
-     const result=await upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,local});
+    try{
+     const result=await upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,local,acquireResource:tryModelResourceSlot,
+      onPaired:job=>console.log(JSON.stringify({state:'gpu_overlap_joined',lane:'npc-upscale',taskId:job.taskId})),
+      onUncertain:async()=>{ownershipUncertain=true;await readiness.invalidate();}});
      idle=result.state==='idle'||result.state==='stale';
      if(!idle)console.log(JSON.stringify(result));
-     if(result.rendererStop==='unknown'){ownershipUncertain=true;idle=true;await readiness.invalidate();}
+     if(result.rendererStop==='unknown')idle=true;
     }catch(e){if(!signal.aborted)console.error(JSON.stringify({state:'not_ready',code:'UPSCALE_TASK_CHECK_FAILED'}));}
-    finally{if(!ownershipUncertain){await resource.release();resource=undefined;}}
    }
    if(idle)await delay(5000,undefined,{signal}).catch(e=>{if(!signal.aborted)throw e;});
   }

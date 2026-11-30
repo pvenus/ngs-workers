@@ -321,7 +321,9 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
    const choice=oldestRunnable(dbPath,byLane.flatMap(([lane,tasks])=>tasks.filter(Boolean).map(task=>({...task,lane}))))[0];
    const {lane,...job}=choice??{};
    const t=choice?job:undefined;
-   if(resourceUncertain||t&&!(modelResource=await tryModelResourceSlot())){
+   if(resourceUncertain||t&&!(modelResource=await tryModelResourceSlot({role:'animation',
+    eligible:lane==='npc'&&t.key.startsWith('animation_motion_')&&
+      !!db.prepare("SELECT 1 FROM workflow_tasks WHERE task_id=? AND task_type='npc.animation-native-png'").get(t.taskId)}))){
     idle=true;
    }else if(!t){
     idle=true; // At the timeout boundary a runnable job takes precedence.
@@ -365,6 +367,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     if(result.rendererStop==='unknown')await invalidateReady();
     idle=result.state==='stale'||result.rendererStop==='unknown';
    }else if(lane==='npc'){
+    if(modelResource.paired)console.log(JSON.stringify({state:'gpu_overlap_joined',lane:'npc-animation',taskId:t.taskId}));
     modelSlot.enterWan();
     const r=await local(path,{signal});insist(r.enabled===true&&r.schemaVersion==='workflow.animation-write.v1','ANIMATION_PDS_UNAVAILABLE');
     if(warm.cold()){
@@ -396,7 +399,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
      modelSlot.assertKnown();
      if(!await warm.shutdown())throw Error('ANIMATION_PROCESS_STOP_UNCONFIRMED');
      await modelResource.release();modelResource=null;
-    }catch{resourceUncertain=true;idle=true;await invalidateReady();}
+    }catch{resourceUncertain=true;idle=true;await modelResource.quarantine?.();await invalidateReady();}
    }
   }
   if(!signal.aborted)await delay(idle?warm.idleDelay(5000):250,undefined,{signal}).catch(e=>{if(e.name!=='AbortError')throw e;});
