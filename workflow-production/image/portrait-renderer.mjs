@@ -119,7 +119,7 @@ export function createPortraitRenderer(config){
   const direction=input?.direction;
   const styled=input!=null&&(Object.hasOwn(input,'imageStyle')||Object.hasOwn(input,'posePreset'));
   const prodPixel=modern&&input.imageStyle==='production-pixel.v1';
-  const eight=modern&&(input.imageStyle==='original-eight-way.v1'||prodPixel)&&Boolean(direction)&&
+  const eight=modern&&(['original-eight-way.v1','direction-repair.v1'].includes(input.imageStyle)||prodPixel)&&Boolean(direction)&&
    /^(?:standard-(?:representative|idle|combat)|named-[a-z0-9][a-z0-9_-]{0,47})$/u.test(input.posePreset)&&
    /^request\.official\.[a-f0-9]{64}$/u.test(input.generationId);
   if(!exact(input,[...base,...(eight?['generationId']:[]),...(ref?['reference']:[]),...(direction?['direction']:[]),...(styled?['imageStyle','posePreset']:[])])||

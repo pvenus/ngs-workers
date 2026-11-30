@@ -1,3 +1,4 @@
+import {directionRepairSchema,validateDirectionRepair} from './portrait-eight-contract.mjs';
 export const productionSchema='ngs.npc-portrait-add.v2';
 export const productionType='npc.portrait.production-stage';
 export const productionDirections=['center','n','ne','e','se','s','sw','w','nw'];
@@ -8,6 +9,7 @@ export const productionInput=v=>exact(v,['npcId','key','stage','direction'])&&ty
  typeof v.key==='string'&&/^[a-z0-9][a-z0-9_-]{0,47}$/u.test(v.key)&&! /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/u.test(v.key)&&
  productionStages.includes(v.stage)&&productionDirections.includes(v.direction)&&!(v.stage==='original'&&v.direction==='center');
 export function productionGraph(payload){
+ if(payload.schemaVersion===directionRepairSchema)return directionRepairGraph(payload);
  if(payload.schemaVersion===eightExpansionSchema)return expansionGraph(payload);
  return productionDirections.flatMap(direction=>productionStages.flatMap((stage,i)=>{
   const input={npcId:payload.npcId,key:payload.key,stage,direction};
@@ -28,4 +30,13 @@ export function expansionGraph(payload){
   return [{key:k(stage),input:{npcId:payload.npcId,sourceId:source.id,sourceSha256:source.sha256,stage,direction},
    depends,workerType:(stage==='quarter'||stage==='pixel')?'postprocess':'image'}];
  })));
+}
+
+export function directionRepairGraph(payload){
+ validateDirectionRepair(payload);
+ const {npcId,portrait,target,reference,requirements}=payload;
+ const key=stage=>'portrait8p_0_'+productionKey(stage,target.direction).slice(14);
+ return productionStages.map((stage,j)=>({key:key(stage),input:{npcId,sourceId:portrait.sourceId,sourceSha256:portrait.sourceSha256,
+   stage,direction:target.direction,repair:{portraitRequestId:portrait.officialRequestId,targetSha256:target.sha256,reference,requirements}},
+   depends:j===0?null:key(productionStages[j-1]),workerType:stage==='quarter'||stage==='pixel'?'postprocess':'image'}));
 }

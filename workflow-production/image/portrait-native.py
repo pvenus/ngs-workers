@@ -188,6 +188,12 @@ def prompt(data, pairs, direction_views):
             guidance = ("Redraw one full-body SD pixel-art sprite using the supplied angle, without rotating the image or "
                         "changing proportions, pose, outfit, age, palette, and carried items. Use deliberately placed crisp "
                         "pixel clusters, restrained colors, clear silhouette, with transparent background. ")
+        elif data.get("imageStyle") == "direction-repair.v1":
+            guidance = ("Generate one new full-body, original-style portrait for the requested correction, looking " +
+                        direction_views[data["direction"]] + ". The attached other view is a reference for the pose and "
+                        "character, not the facing. Redraw the requested view in depth without flipping the flat image. "
+                        "Preserve the same identity, costume, equipment, proportions and illustration style. "
+                        "Follow the written correction for the pose. No pixel art, transparent background. ")
         elif data.get("imageStyle") == "original-eight-way.v1":
             guidance = ("Render one original full-body rotation view from " + direction_views[data["direction"]] +
                         ". Turn the camera around the same character in depth; do not mirror or rotate a flat image. "
@@ -601,7 +607,7 @@ def run(session, call, path, expected):
             named = (modern and data.get("imageStyle") == "named-portrait.v1" and "direction" not in data and
                      isinstance(data.get("posePreset"), str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", data["posePreset"]))
             prod_pixel = modern and data.get("imageStyle") == "production-pixel.v1"
-            eight = (modern and (data.get("imageStyle") == "original-eight-way.v1" or prod_pixel) and
+            eight = (modern and (data.get("imageStyle") in ("original-eight-way.v1", "direction-repair.v1") or prod_pixel) and
                      (data.get("direction") in direction_views or (prod_pixel and data.get("direction") == "center")) and
                      isinstance(data.get("posePreset"),str) and re.fullmatch(r"(?:standard-(?:representative|idle|combat)|named-[a-z0-9][a-z0-9_-]{0,47})",data["posePreset"]) and
                      isinstance(data.get("generationId"),str) and re.fullmatch(r"request\.official\.[a-f0-9]{64}",data["generationId"]))
