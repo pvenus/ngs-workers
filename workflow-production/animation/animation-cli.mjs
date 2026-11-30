@@ -1,4 +1,3 @@
-import {tryModelResourceSlot} from './model-resource-slot.mjs';
 import {handoffNpcRender,npcStageGraph,recoverNpcRender} from './npc-staged-animation.mjs';
 import {local} from './pds-http.mjs';
 import {npcAnimationFinalSchema} from './vendor/npc-motion-selection-v1/npc-animation-regenerate-envelope.mjs';
@@ -306,9 +305,9 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const pulseReadiness=()=>{for(const lifecycle of allReadiness)void lifecycle.refresh();};
  const readinessHeart=setInterval(pulseReadiness,30000);readinessHeart.unref();pulseReadiness();
  const invalidateReady=()=>Promise.all(allReadiness.map(lifecycle=>lifecycle.invalidate()));
- let modelResource=null,resourceUncertain=false;
+ let rendererUncertain=false;
  try{while(!signal.aborted){
-  let idle=false;
+  let idle=false,attempted=false;
   try{
    const byLane=[
     ['npc',animationCandidates(dbPath)],
@@ -321,7 +320,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
    const choice=oldestRunnable(dbPath,byLane.flatMap(([lane,tasks])=>tasks.filter(Boolean).map(task=>({...task,lane}))))[0];
    const {lane,...job}=choice??{};
    const t=choice?job:undefined;
-   if(resourceUncertain||t&&!(modelResource=await tryModelResourceSlot())){
+   attempted=!rendererUncertain&&!!t;
+   if(rendererUncertain){
     idle=true;
    }else if(!t){
     idle=true; // At the timeout boundary a runnable job takes precedence.
@@ -391,12 +391,11 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
    try{modelSlot.assertKnown();}catch{await invalidateReady();}
    try{await warm.idle();}catch{/* preserve the prior readiness error */}
   }finally{
-   if(modelResource&&!resourceUncertain){
+   if(attempted&&!rendererUncertain){
     try{
      modelSlot.assertKnown();
      if(!await warm.shutdown())throw Error('ANIMATION_PROCESS_STOP_UNCONFIRMED');
-     await modelResource.release();modelResource=null;
-    }catch{resourceUncertain=true;idle=true;await invalidateReady();}
+    }catch{rendererUncertain=true;idle=true;await invalidateReady();}
    }
   }
   if(!signal.aborted)await delay(idle?warm.idleDelay(5000):250,undefined,{signal}).catch(e=>{if(e.name!=='AbortError')throw e;});
