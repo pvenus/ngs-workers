@@ -160,9 +160,10 @@ export function createCinematicSourceRenderer(config){
    throw fail('BACKGROUND_CINEMATIC_DESIGN_INVALID');
   if(!background&&!validCinematicSourceRenderInput(input))throw fail('CINEMATIC_SOURCE_INPUT_INVALID');
   const raw=await call(pinned,background?'render-background-source':'render-cinematic-source',Buffer.from(JSON.stringify(input)),signal);
-  const pixelDraft=background&&backgroundStage==='pixel';
-  const output=background&&!pixelDraft?await resizeBackgroundQhd(raw,{providerRounding:true,signal}):raw;
-  sourceGeometry(output,{background,pixelDraft});
+  // The replica contract requires all background draft objects to share the
+  // neutral QHD storage canvas. No pixel-specific filter is applied here.
+  const output=background?await resizeBackgroundQhd(raw,{providerRounding:true,signal}):raw;
+  sourceGeometry(output,{background});
   return output;
  };
 }
