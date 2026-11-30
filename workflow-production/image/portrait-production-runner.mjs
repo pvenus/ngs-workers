@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {request} from 'node:http';
 import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
-import {productionType,productionSchema,eightExpansionSchema,productionGraph,productionRef} from './portrait-production-contract.mjs';
+import {productionType,productionSchema,eightExpansionSchema,sixExpansionSchema,productionGraph,productionRef} from './portrait-production-contract.mjs';
 
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const canonical=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(canonical).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
@@ -67,9 +67,9 @@ export function nextProduction(dbPath,lane){
   protectSchema(db);
   return db.prepare(`SELECT t.task_id AS taskId,t.official_request_id AS officialRequestId
    FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
-   WHERE r.state='planned' AND r.reason IS NULL AND ((r.request_type='npc.portrait.add' AND r.schema_version=?) OR (r.request_type='npc.portrait.eight-way' AND r.schema_version=?) OR (r.request_type=? AND r.schema_version=?))
+   WHERE r.state='planned' AND r.reason IS NULL AND ((r.request_type='npc.portrait.add' AND r.schema_version=?) OR (r.request_type='npc.portrait.eight-way' AND r.schema_version IN (?,?)) OR (r.request_type=? AND r.schema_version=?))
      AND t.task_type=? AND t.worker_type=? AND t.result_ref IS NULL AND ${workflowTaskEligibleSql(db,'t')}
-   ORDER BY r.registered_at,t.official_request_id,t.task_key LIMIT 1`).get(productionSchema,eightExpansionSchema,directionRepairType,directionRepairSchema,productionType,lane)??null;
+   ORDER BY r.registered_at,t.official_request_id,t.task_key LIMIT 1`).get(productionSchema,eightExpansionSchema,sixExpansionSchema,directionRepairType,directionRepairSchema,productionType,lane)??null;
  }finally{db.close();}
 }
 const finishFail=(db,claim,lane)=>db.prepare(`UPDATE workflow_tasks SET status='failed',updated_at=?${tracks(db)?',portrait_read_owner_pid=NULL':''}
@@ -86,11 +86,11 @@ export async function runProduction({dbPath,taskId,officialRequestId,lane,pds,re
   db.exec('BEGIN IMMEDIATE');let target;
   try{
    const r=db.prepare(`SELECT t.*,r.payload,r.payload_sha256,r.project_id FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
-    WHERE t.task_id=? AND t.official_request_id=? AND r.state='planned' AND r.reason IS NULL AND ((r.request_type='npc.portrait.add' AND r.schema_version=?) OR (r.request_type='npc.portrait.eight-way' AND r.schema_version=?) OR (r.request_type=? AND r.schema_version=?)) AND t.task_type=? AND t.worker_type=? AND t.result_ref IS NULL AND ${workflowTaskEligibleSql(db,'t')}`)
-    .get(taskId,officialRequestId,productionSchema,eightExpansionSchema,directionRepairType,directionRepairSchema,productionType,lane);
+    WHERE t.task_id=? AND t.official_request_id=? AND r.state='planned' AND r.reason IS NULL AND ((r.request_type='npc.portrait.add' AND r.schema_version=?) OR (r.request_type='npc.portrait.eight-way' AND r.schema_version IN (?,?)) OR (r.request_type=? AND r.schema_version=?)) AND t.task_type=? AND t.worker_type=? AND t.result_ref IS NULL AND ${workflowTaskEligibleSql(db,'t')}`)
+    .get(taskId,officialRequestId,productionSchema,eightExpansionSchema,sixExpansionSchema,directionRepairType,directionRepairSchema,productionType,lane);
    if(!r){db.exec('COMMIT');return {state:'not_claimable',taskId};}
    const p=JSON.parse(r.payload);
-   need([productionSchema,eightExpansionSchema,directionRepairSchema].includes(p.schemaVersion)&&p.projectId==='binari'&&r.project_id==='binari'&&canonical(p)===r.payload&&hash(r.payload)===r.payload_sha256);
+   need([productionSchema,eightExpansionSchema,sixExpansionSchema,directionRepairSchema].includes(p.schemaVersion)&&p.projectId==='binari'&&r.project_id==='binari'&&canonical(p)===r.payload&&hash(r.payload)===r.payload_sha256);
    target=productionGraph(p).find(x=>x.key===r.task_key);
    need(target&&target.workerType===lane&&taskId===id(officialRequestId,target.key)&&r.task_input===canonical(target.input)&&r.depends_on_task_id===(target.depends===null?null:id(officialRequestId,target.depends)));
    const stamp=Math.max(Date.now(),r.updated_at+1),tracking=tracks(db);

@@ -10,7 +10,7 @@ export const productionInput=v=>exact(v,['npcId','key','stage','direction'])&&ty
  productionStages.includes(v.stage)&&productionDirections.includes(v.direction)&&!(v.stage==='original'&&v.direction==='center');
 export function productionGraph(payload){
  if(payload.schemaVersion===directionRepairSchema)return directionRepairGraph(payload);
- if(payload.schemaVersion===eightExpansionSchema)return expansionGraph(payload);
+ if([eightExpansionSchema,sixExpansionSchema].includes(payload.schemaVersion))return expansionGraph(payload);
  return productionDirections.flatMap(direction=>productionStages.flatMap((stage,i)=>{
   const input={npcId:payload.npcId,key:payload.key,stage,direction};
   if(!productionInput(input))return [];
@@ -21,9 +21,10 @@ export function productionGraph(payload){
 export const productionRef=({npcId,key,sourceId,direction,stage})=>'binari/npcs/'+npcId+'/assets/portraits/'+(sourceId?'expansions/'+sourceId:'production/'+key)+'/'+direction+'/'+stage+'.png';
 
 export const eightExpansionSchema='ngs.npc-portrait-eight-way.v2';
+export const sixExpansionSchema='ngs.npc-portrait-six-way.v1';
 export function expansionGraph(payload){
- if(payload.schemaVersion!==eightExpansionSchema||!Array.isArray(payload.portraits))return [];
- return payload.portraits.flatMap((source,i)=>productionDirections.flatMap(direction=>productionStages.flatMap((stage,j)=>{
+ if(![eightExpansionSchema,sixExpansionSchema].includes(payload.schemaVersion)||!Array.isArray(payload.portraits))return [];
+ return payload.portraits.flatMap((source,i)=>productionDirections.filter(d=>payload.schemaVersion!==sixExpansionSchema||!['e','w'].includes(d)).flatMap(direction=>productionStages.flatMap((stage,j)=>{
   if(j===0&&direction==='center')return [];
   const k=stage=>'portrait8p_'+i+'_'+productionKey(stage,direction).slice(14);
   const depends=j===0||(j===1&&direction==='center')?null:k(productionStages[j-1]);
