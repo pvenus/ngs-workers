@@ -79,7 +79,7 @@ test('CAS rejects exact stamp/status changes between SELECT and UPDATE even whil
 });
 test('native probe still precedes any claim and is neither a retry nor a claim',async()=>{
  const source=await readFile(new URL('./animation-cli.mjs',import.meta.url),'utf8');
- assert.match(source,/if\(warm\.cold\(\)\)\{\s*const preflight=await runNative\('--probe',signal\);insist\(preflight.ready===true,'ANIMATION_MODEL_UNAVAILABLE'\);\s*\}\s*signal.throwIfAborted\(\);\s*await execute\(db,t,signal,warm\);/);
+ assert.match(source,/if\(warm\.cold\(\)\)\{\s*const preflight=await runNative\('--probe',signal\);insist\(preflight.ready===true,'ANIMATION_MODEL_UNAVAILABLE'\);\s*\}\s*signal.throwIfAborted\(\);\s*await execute\(db,t,signal,warm,\{finalize:[^}]+\}\);/);
 });
 
 test('read-only poll neither claims nor increments and respects persisted cooldown/cap',t=>{

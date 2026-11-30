@@ -25,8 +25,8 @@ async function fixture(opts={}){
   if(!failure&&opts.commitThrow)throw Error('/private/path');
   return {changes:failure?(opts.updateChanges??1):(opts.commitChanges??1)};
  }}}};
- const f=Function('claim','tmpdir','mkdtemp','join','local','path','insist','sha','writeFile','readFile','runNative','markFailed','readStopDiagnostic','rm','console','retrySqliteBusy','saveReservationClearSql',executeSrc+';return execute;')(
- ()=>opts.noclaim?null:{dto,intent:{}},()=>'/tmp',async()=>'/fixture',join,async(path)=>{
+ const f=Function('claim','tmpdir','mkdtemp','join','local','path','insist','sha','writeFile','readFile','runNative','markFailed','readStopDiagnostic','rm','console','retrySqliteBusy','saveReservationClearSql','npcAnimationFinalSchema','validateSelectedBasis',executeSrc+';return execute;')(
+ ()=>opts.noclaim?null:{dto,intent:opts.final?{schemaVersion:'ngs.npc-animation.generate.v4'}:{},...(opts.final?{selection:{sourcePresentation:'pixel'}}:{})},()=>'/tmp',async()=>'/fixture',join,async(path,options)=>{
   ops.push([path]);
   if(path==='/animation/read'){
    if(opts.readCancel){abort.abort();abort.signal.throwIfAborted();}
@@ -36,6 +36,7 @@ async function fixture(opts={}){
   if(path==='/animation/asset')return portrait;
   if(path==='/v1/motion-presets/walk/s')return{policy:{},base64:motion.toString('base64'),bytes:motion.length,sha256:sha(motion),assetId:sha(motion)+'.mp4',direction:'s',presetId:'walk',frameCount:1,fps:24};
   if(path==='/animation'){
+   if(opts.final)assert.deepEqual(options.body.artifact,{fps:24,width:384,height:216,frames:[Buffer.from('final').toString('base64')]});
    if(opts.publishError)throw Error('ANIMATION_PDS_HTTP_504');
    return opts.badAck?{}:{ok:true};
   }
@@ -55,8 +56,13 @@ async function fixture(opts={}){
  },markFailed,async()=>{ops.push(['sidecar']);return opts.diag??null;},
  async()=>{ops.push(['rm']);if(opts.rmError)throw Error('/private/path');},
  {log:line=>logs.push(JSON.parse(line)),error:line=>logs.push(JSON.parse(line))},
- (write,id)=>retrySqliteBusy(write,id,{sleep:ms=>ops.push(['busy-wait',ms]),log:line=>logs.push(JSON.parse(line))}),saveReservationClearSql);
- await f(db,t,abort.signal);
+ (write,id)=>retrySqliteBusy(write,id,{sleep:ms=>ops.push(['busy-wait',ms]),log:line=>logs.push(JSON.parse(line))}),saveReservationClearSql,'ngs.npc-animation.generate.v4',()=>{});
+ const finalize=opts.final?async({frames,presentation})=>{
+  assert.deepEqual(frames,[frame]);assert.equal(presentation,'pixel');ops.push(['finalize']);
+  if(opts.finalError)throw Error('FINAL_FAILED');
+  return {width:384,height:216,frames:[Buffer.from('final')]};
+ }:undefined;
+ await f(db,t,abort.signal,null,{finalize});
  return {ops,logs,dec:logs.find(x=>x.state==='failed'||x.state==='requires_reconciliation')};
 }
 function counts(ops,name){return ops.filter(x=>x[0]===name).length;}
@@ -124,4 +130,14 @@ test('busy completion retries only the DB and leaves running after exhaustion',a
   assert.equal(f.logs.filter(x=>x.state).at(-1).state,state);
   assert.equal(f.logs.filter(x=>x.event==='workflow_sqlite_busy_exhausted').length,busy>10?1:0);
  }
+});
+
+test('v4 finalizes before handing off; worker never completes the save itself',async()=>{
+ const ok=await fixture({final:true});
+ assert.equal(counts(ok.ops,'commit-update'),0);
+ assert.equal(counts(ok.ops,'/animation'),1);
+ assert.ok(ok.ops.findIndex(x=>x[0]==='render')<ok.ops.findIndex(x=>x[0]==='finalize'));
+ assert.ok(ok.ops.findIndex(x=>x[0]==='finalize')<ok.ops.findIndex(x=>x[0]==='/animation'));
+ assert.equal(ok.logs.filter(x=>x.state==='handed_off').length,1);
+ assertFailed(await fixture({final:true,finalError:true}),'finalize');
 });

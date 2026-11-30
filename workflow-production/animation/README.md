@@ -231,3 +231,18 @@ basis. The worker echoes those exact pins in the existing animation publish
 artifact. An animation ACK confirms prepared raw PNG only; it does not report
 a current Filex update. The existing postprocess lane commits and confirms the
 final replacement.
+
+### Named NPC production (generation v4)
+
+A single named request takes one pinned preset and one confirmed portrait expansion,
+then makes eight directional clips from quarter and eight from pixel portrait inputs.
+The v3 east→southeast and west→southwest portrait substitutions are unchanged. Wan
+renders into its private scratch workspace, then releases the GPU slot before
+SeedVR2 consumes the decoded frames (2×, ordered batches of at most 32),
+followed by 1/4 Lanczos resize of the upscaled dimensions. Only the pixel
+presentation applies a shared direction-wide 32-color palette; alpha and source
+timing are retained. The current 768×432 canvas therefore publishes 384×216 PNGs.
+No MP4, source frames or 2× frames are published. The final step hands off only
+the final PNGs; PDS verifies the claim and timing and owns workflow completion.
+Temporary output is removed after the phase ends. The admitted v1–v3 requests
+remain readable and are not retroactively migrated or cleaned up.
