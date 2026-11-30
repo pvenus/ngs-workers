@@ -270,8 +270,13 @@ for(const [qhd,spiritual] of [[false,false],[true,false],[true,true]])test('stag
  const finalized=qhd?still(99,{w:2560,h:1440}):null;
  let finalizedCount=0;
  for(const {stage,...job} of jobs){
-  assert.deepEqual({...chooseCinematicSequence(path)},job);
-  const result=await executeCinematicSequence(db,job,new AbortController().signal,{
+  const lane=stage==='wan'?'render':stage==='upscale'?'upscale':'finish';
+  const other=lane==='render'?'upscale':'render';
+  assert.deepEqual({...chooseCinematicSequence(path,{lane,allowUpscale:lane==='upscale'})},job);
+  assert.equal(chooseCinematicSequence(path,{lane:other,allowUpscale:true}),null);
+  const wrong=await executeCinematicSequence(db,job,new AbortController().signal,{lane:other});
+  assert.equal(wrong.state,'stale');
+  const result=await executeCinematicSequence(db,job,new AbortController().signal,{lane,
    ports:{read:async()=>wireInput,asset:async()=>source,
     stage:async(_,f)=>{assert.equal(stage,'publish');uploads.push(f.sha256);return {ok:true,index:f.index,sha256:f.sha256};},
     publish:async(_,manifest)=>{final=manifest;return {ok:true,resultRef:'binari/cinematics/sequences/'+id+'/manifest.json'};}},

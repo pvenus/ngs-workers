@@ -20,6 +20,10 @@
       "entrypoint": "image-cli.mjs",
       "priorRelease": "workflow-image-npc-planning-md-6e30f6c"
     },
+    "upscale": {
+      "entrypoint": "upscale-cli.mjs",
+      "replicas": 1
+    },
     "postprocess": {
       "entrypoint": "postprocess-cli.mjs",
       "priorRelease": "workflow-postprocess-b469c2c"

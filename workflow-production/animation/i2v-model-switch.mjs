@@ -1,5 +1,5 @@
 /** Separate providers share one resident animation worker and one sequential model slot. */
-export function createAnimationModelSwitch(wan,i2v,upscale){
+export function createAnimationModelSwitch(wan,i2v){
  let unknown=false,busy=false;
  const error=(message,joined=false)=>Object.assign(Error(message),{rendererJoined:joined});
  function assertKnown(){
@@ -32,7 +32,6 @@ export function createAnimationModelSwitch(wan,i2v,upscale){
  return {
   assertKnown,
   runI2V:job=>runOwned(i2v,job),
-  runUpscale:job=>runOwned(upscale,job),
   enterWan(){
    assertKnown();
    if(busy)throw error('ANIMATION_MODEL_SLOT_BUSY');

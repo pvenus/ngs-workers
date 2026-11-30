@@ -131,13 +131,3 @@ test('busy completion retries only the DB and leaves running after exhaustion',a
   assert.equal(f.logs.filter(x=>x.event==='workflow_sqlite_busy_exhausted').length,busy>10?1:0);
  }
 });
-
-test('v4 finalizes before handing off; worker never completes the save itself',async()=>{
- const ok=await fixture({final:true});
- assert.equal(counts(ok.ops,'commit-update'),0);
- assert.equal(counts(ok.ops,'/animation'),1);
- assert.ok(ok.ops.findIndex(x=>x[0]==='render')<ok.ops.findIndex(x=>x[0]==='finalize'));
- assert.ok(ok.ops.findIndex(x=>x[0]==='finalize')<ok.ops.findIndex(x=>x[0]==='/animation'));
- assert.equal(ok.logs.filter(x=>x.state==='handed_off').length,1);
- assertFailed(await fixture({final:true,finalError:true}),'finalize');
-});

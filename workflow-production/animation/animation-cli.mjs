@@ -1,7 +1,7 @@
-import {createFinalNpcAnimation} from './npc-animation-final.mjs';
+import {tryModelResourceSlot} from './model-resource-slot.mjs';
+import {handoffNpcRender,npcStageGraph,recoverNpcRender} from './npc-staged-animation.mjs';
+import {local} from './pds-http.mjs';
 import {npcAnimationFinalSchema} from './vendor/npc-motion-selection-v1/npc-animation-regenerate-envelope.mjs';
-import {nextNpcAnimationScale,npcAnimationScalePorts,runNpcAnimationScale} from './npc-animation-scale.mjs';
-import {createNpcAnimationUpscaler} from './npc-animation-scale-render.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtemp,readFile,writeFile,rm,open} from 'node:fs/promises';
@@ -14,11 +14,9 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {createWarmAnimation,spawnAnimationChannel} from './animation-warm.mjs';
 import {chooseI2V,executeI2V,i2vPorts} from './i2v-worker.mjs';
-import {createReferencePaletteCorrection} from './reference-palette-correction.mjs';
-import {createSeedVR2Upscaler,backgroundUpscaleModel} from './seedvr2-upscale.mjs';
 import {createAnimationModelSwitch} from './i2v-model-switch.mjs';
 import {choosePropAnimation,executePropAnimation,propAnimationPorts} from './prop-animation-worker.mjs';
-import {confirmBindingPath,defaultPropBinding,propAnimationReadiness,cinematicAnimationReadiness,cinematicSequenceReadiness,cinematicUpscaleReadiness} from './prop-animation-readiness.mjs';
+import {confirmBindingPath,defaultPropBinding,propAnimationReadiness,cinematicAnimationReadiness,cinematicSequenceReadiness} from './prop-animation-readiness.mjs';
 import {chooseCinematic,executeCinematic,cinematicPorts} from './cinematic-worker.mjs';
 import {chooseCinematicSequence,executeCinematicSequence,cinematicSequencePorts} from './cinematic-sequence-worker.mjs';
 import {createPropI2VInputFraming} from './prop-i2v-input-framing.mjs';
@@ -35,45 +33,10 @@ const provider=process.env.WORKFLOW_WAN_RELEASE, py=process.env.WORKFLOW_WAN_PYT
  binding=process.env.WORKFLOW_WAN_BINDING;
 const helper=fileURLToPath(new URL('./animation-native.py',import.meta.url));
 function insist(test,error){if(!test)throw Error(error);}
-async function local(route,{body,rawBody,port=8030,signal,timeout=30000,binary=false,maxBinaryBytes,maxJsonBytes,onRejected}={}){
- insist(rawBody===undefined||Buffer.isBuffer(rawBody)&&body===undefined,'ANIMATION_PDS_REQUEST_TYPE');
- const response=await fetch('http://127.0.0.1:'+port+route,{method:body||rawBody?'POST':'GET',redirect:'error',
-  headers:rawBody?{'Content-Type':'application/octet-stream'}:body?{'Content-Type':'application/json'}:{},
-  body:rawBody??(body?JSON.stringify(body):undefined),
-  signal:AbortSignal.any([AbortSignal.timeout(timeout),...(signal?[signal]:[])])});
- const recognizedReject=typeof onRejected==='function'&&response.status===422&&maxJsonBytes;
- insist(response.ok||recognizedReject,'ANIMATION_PDS_HTTP_'+response.status);
- if(binary){
-  if(!maxBinaryBytes)return Buffer.from(await response.arrayBuffer());
-  insist(/^image\/png(?:\s*;|$)/i.test(response.headers.get('Content-Type')??'')&&response.body,'ANIMATION_PDS_RESPONSE_TYPE');
-  const size=response.headers.get('Content-Length');
-  insist(size===null||/^\d+$/.test(size)&&Number(size)<=maxBinaryBytes,'ANIMATION_PDS_RESPONSE_SIZE');
-  let total=0;const pieces=[];
-  for await(const chunk of response.body){total+=chunk.length;insist(total<=maxBinaryBytes,'ANIMATION_PDS_RESPONSE_SIZE');pieces.push(chunk);}
-  return Buffer.concat(pieces);
- }
- if(maxJsonBytes){
-  insist(/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type')??'')&&response.body,
-   'ANIMATION_PDS_RESPONSE_TYPE');
-  const size=response.headers.get('Content-Length');
-  insist(size===null||/^\d+$/.test(size)&&Number(size)<=maxJsonBytes,'ANIMATION_PDS_RESPONSE_SIZE');
-  const parts=[];let total=0;
-  for await(const chunk of response.body){
-   total+=chunk.length;
-   insist(total<=maxJsonBytes,'ANIMATION_PDS_RESPONSE_SIZE');parts.push(chunk);
-  }
-  const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)));
-  if(recognizedReject){
-   onRejected(value); // only a positively authenticated scoped pre-write rejection is definite
-   throw Error('ANIMATION_PDS_HTTP_'+response.status);
-  }
-  return value;
- }
- return response.json();
-}
+
 function transaction(db,fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}
-function chooseSelected(dbPath,{allowFinal=true}={}){
- const supported=allowFinal?generateSchemas:generateSchemas.filter(s=>s!==npcAnimationFinalSchema);
+function chooseSelected(dbPath){
+ const supported=generateSchemas;
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath,{readOnly:true});
  try{
@@ -89,7 +52,9 @@ function chooseSelected(dbPath,{allowFinal=true}={}){
     (r.request_type='npc.workflow' AND r.schema_version IN (${selectionSchemas.map(()=>'?')})
       AND p.status='completed' AND p.worker_type=CASE WHEN r.schema_version IN (${poseSelectionSchemas.map(()=>'?')}) THEN 'postprocess' ELSE 'image' END)
     OR (((r.request_type=? AND r.schema_version IN (${regenerateSchemas.map(()=>'?')})) OR (r.request_type=? AND r.schema_version IN (${supported.map(()=>'?')}))) AND t.depends_on_task_id IS NULL))
-   ORDER BY r.registered_at,r.official_request_id,t.task_key LIMIT 1`).get(type,...selectionSchemas,...poseSelectionSchemas,regenerateType,...regenerateSchemas,generateType,...supported);
+   AND (r.schema_version<>? OR EXISTS(SELECT 1 FROM workflow_tasks child WHERE child.official_request_id=t.official_request_id
+    AND child.depends_on_task_id=t.task_id AND child.task_type='npc.animation-render-upscale'))
+   ORDER BY r.registered_at,r.official_request_id,t.task_key LIMIT 1`).get(type,...selectionSchemas,...poseSelectionSchemas,regenerateType,...regenerateSchemas,generateType,...supported,npcAnimationFinalSchema);
   if(!row)return;
   const {target,parent}=selectedMotionBranch(row,row.task_key);
   insist(target.id===row.task_id,'ANIMATION_DB_TARGET');
@@ -123,6 +88,8 @@ function claim(db,t){
   const r=s.get(type,t.taskId,t.officialRequestId,t.key,...args);
   if(!r)return null;
   const params=JSON.parse(r.task_input), intent=JSON.parse(r.payload);
+  const staged=r.schema_version===npcAnimationFinalSchema;
+  if(staged)npcStageGraph(db,r,t.key.slice('animation_'.length));
   const regenerate=selected&&isRegenerateRun(r.request_type,r.schema_version);
   insist(params.motion===t.motion&&params.direction===t.direction&&params.output==='native-png'&&
     params.npcId===(regenerate?intent.npcId:intent.character?.npcId),'ANIMATION_DB_TARGET');
@@ -145,7 +112,7 @@ function claim(db,t){
    .run(claimStamp,t.taskId,t.officialRequestId,type,t.key,r.status,r.updated_at);
   if(claimed.changes!==1)return null;
   return {dto:{taskId:t.taskId,officialRequestId:t.officialRequestId,projectId:r.project_id,npcId:params.npcId,
-   payloadSha256:r.payload_sha256,claimStamp},intent,...(selected?{selection:params,regenerate}:{})};
+   payloadSha256:r.payload_sha256,claimStamp},intent,staged,...(selected?{selection:params,regenerate}:{})};
  });
 }
 function markFailed(db,{taskId,officialRequestId,claimStamp}){
@@ -212,16 +179,17 @@ function validateSelectedBasis(selection,settings,reference,{regenerate=false}={
  if(reference!==undefined)insist(reference.posePreset===selection.posePreset&&reference.sha256===settings.referenceSha256&&
   reference.presetHash===settings.referencePresetHash,'ANIMATION_PDS_SELECTED_REFERENCE');
 }
-async function execute(db,t,signal,warm=null,{transport=local,native=runNative,finalize}={}){
+async function execute(db,t,signal,warm=null,{transport=local,native=runNative}={}){
  const current=claim(db,t);if(!current)return;
- const {dto,intent,selection,regenerate}=current;
- const finalOnly=intent.schemaVersion===npcAnimationFinalSchema;
+ const {dto,intent,selection,regenerate,staged}=current;
  const logPhase=phase=>console.log(JSON.stringify({phase,taskId:t.taskId}));
  logPhase('claimed');
  let dir,stage='read';
  try{
   logPhase(stage);
-  if(finalOnly)insist(typeof finalize==='function','ANIMATION_FINAL_UPSCALE_UNAVAILABLE');
+  if(staged&&await recoverNpcRender({db,dto,stem:t.key.slice('animation_'.length)})){
+   console.log(JSON.stringify({state:'handed_off',taskId:t.taskId,recovered:true}));return;
+  }
   dir=warm?await warm.jobDir():await mkdtemp(join(tmpdir(),'workflow-wan-'));
   const settings=await transport(path+'/read',{body:{claim:dto},signal});
   insist(settings.direction===t.direction&&settings.motion===t.motion&&/^[a-f0-9]{64}\.png$/.test(settings.portraitAssetId),'ANIMATION_PDS_TARGET');
@@ -248,22 +216,19 @@ async function execute(db,t,signal,warm=null,{transport=local,native=runNative,f
    const b=await readFile(join(dir,'wan','frames',name));
    insist(sha(b)===out.frameHashes[i],'ANIMATION_FRAME_HASH');return b;
   }));
-  let output=out;
-  if(finalOnly){
-   stage='finalize';logPhase(stage);
-   output=await finalize({frames:sourceFrames,width:out.width,height:out.height,presentation:selection.sourcePresentation,signal});
-   insist(output.frames.length===job.frameCount,'ANIMATION_FINAL_FRAME_COUNT');
+  if(staged){
+   stage='handoff';logPhase(stage);
+   await handoffNpcRender({db,dto,stem:t.key.slice('animation_'.length),output:{fps:out.fps,frames:sourceFrames},signal,
+    source:{generationId:settings.generationId,portraitAssetId:settings.portraitAssetId,resultBasisSha256:settings.resultBasisSha256}});
+   console.log(JSON.stringify({state:'handed_off',taskId:t.taskId,frames:sourceFrames.length}));
+   return;
   }
-  const frames=(finalOnly?output.frames:sourceFrames).map(bytes=>bytes.toString('base64'));
+  const frames=sourceFrames.map(bytes=>bytes.toString('base64'));
   signal.throwIfAborted(); // An already-cancelled claim has not sent a publish request.
   stage='publish';logPhase(stage);
-  const ack=await transport(path,{body:{claim:dto,artifact:{fps:out.fps,width:output.width,height:output.height,frames,
+  const ack=await transport(path,{body:{claim:dto,artifact:{fps:out.fps,width:out.width,height:out.height,frames,
    ...(regenerate?{source:{generationId:settings.generationId,portraitAssetId:settings.portraitAssetId,resultBasisSha256:settings.resultBasisSha256}}:{})}},signal,timeout:180000});
   insist(Object.keys(ack).length===1&&ack.ok===true,'ANIMATION_PUBLICATION_UNCONFIRMED');
-  if(finalOnly){
-   console.log(JSON.stringify({state:'handed_off',taskId:t.taskId,frames:frames.length}));
-   return; // PDS already finalized the exact save; do not race its completion.
-  }
   stage='commit';
   await retrySqliteBusy(()=>{
    const done=db.prepare(`UPDATE workflow_tasks SET status='completed',updated_at=?${saveReservationClearSql(db)} WHERE task_id=? AND official_request_id=? AND status='running' AND updated_at=?`)
@@ -276,8 +241,7 @@ async function execute(db,t,signal,warm=null,{transport=local,native=runNative,f
   const code=signal.aborted&&['AbortError','TimeoutError'].includes(e?.name)?'ANIMATION_CANCELLED':
    typeof message==='string'&&/^[A-Z0-9_]{1,130}$/.test(message)?message:'ANIMATION_UNCONFIRMED';
   // Task disposition and proof of renderer shutdown are independent.
-  const rendererStop=stage==='render'?(e?.rendererJoined===true?'confirmed':'unknown'):
-   stage==='finalize'&&e?.rendererJoined===false?'unknown':null;
+  const rendererStop=stage==='render'?(e?.rendererJoined===true?'confirmed':'unknown'):null;
   let failed=false, failureUpdate;
   if(!['publish','commit'].includes(stage)){
    try{
@@ -308,30 +272,25 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const i2v=i2vPorts(local);
  const prop=propAnimationPorts(local);
  const cinematic=cinematicPorts(local);
- const sequence=cinematicSequencePorts(local),npcScale=npcAnimationScalePorts(local);
+ const sequence=cinematicSequencePorts(local);
  // Existing resident owns both model families. Fixed, private host binding
  // enables I2V only with the exact A14B high/low Q4_K_M pair and Wan 2.1 VAE.
  const override=process.env.WORKFLOW_I2V_A14B_BINDING;
  const a14bBinding=override??defaultPropBinding;
- let i2vModel,preparePropInput,backgroundUpscaler,backgroundPixelCorrection,i2vPython;
+ let i2vModel,preparePropInput;
  try{
   insist(a14bBinding.startsWith('/'),'I2V_BINDING_INVALID');
   if(!override)await confirmBindingPath(a14bBinding);
   const {readWanI2VBinding,createWanI2V}=await import('./i2v-wan.mjs');
   const binding=await readWanI2VBinding(a14bBinding);
-  i2vModel=createWanI2V({binding});i2vPython=binding.python;
+  i2vModel=createWanI2V({binding});
   preparePropInput=createPropI2VInputFraming(binding.python);
-  const modelsRoot=process.env.WORKFLOW_SEEDVR2_MODELS_ROOT??join(homedir(),'Workspaces','Workers','runtime','seedvr2-fp16-staging','models');
-  backgroundPixelCorrection=createReferencePaletteCorrection(binding.python);
-  backgroundUpscaler=createSeedVR2Upscaler({binding:{modelsRoot,comfyRoot:binding.comfyRoot,python:binding.python}});
  }catch(e){
   if(override||e?.code!=='ENOENT')console.error(JSON.stringify({state:'not_ready',code:'I2V_BINDING_INVALID'}));
  }
  const warm=createWarmAnimation({launch:root=>spawnAnimationChannel({py,helper,provider,binding,root}),
   onIdleUnload:()=>console.log(JSON.stringify({state:'idle_model_unloaded'}))});
- const modelSlot=createAnimationModelSwitch(warm,i2vModel,backgroundUpscaler);
- const renderNpcScale=backgroundUpscaler&&i2vPython?createNpcAnimationUpscaler(i2vPython,job=>modelSlot.runUpscale(job)):null;
- const finalizeNpc=renderNpcScale?createFinalNpcAnimation(i2vPython,renderNpcScale):null;
+ const modelSlot=createAnimationModelSwitch(warm,i2vModel);
  let inFlightModelProbe;
  const probeModel=()=>{
   if(i2vModel&&!inFlightModelProbe)inFlightModelProbe=i2vModel.probe().finally(()=>{inFlightModelProbe=undefined;});
@@ -343,33 +302,28 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const cinematicReady=cinematicAnimationReadiness({path:process.env.WORKFLOW_CINEMATIC_ANIMATION_READY_FILE,assertKnown,
   probe:async()=>{const [proof]=await Promise.all([probeModel(),probeCutsceneEncoder()]);return proof;}});
  const sequenceReady=cinematicSequenceReadiness({path:process.env.WORKFLOW_CINEMATIC_SEQUENCE_ANIMATION_READY_FILE,probe:probeModel,assertKnown});
- const upscaleReady=cinematicUpscaleReadiness({path:process.env.WORKFLOW_CINEMATIC_SEQUENCE_UPSCALE_READY_FILE,assertKnown,
-  probe:async()=>{
-   if(!backgroundUpscaler)return undefined;
-   await backgroundUpscaler.probe();
-   return {ready:true,model:backgroundUpscaleModel};
-  }});
- const allReadiness=[propReady,cinematicReady,sequenceReady,upscaleReady];
+ const allReadiness=[propReady,cinematicReady,sequenceReady];
  const pulseReadiness=()=>{for(const lifecycle of allReadiness)void lifecycle.refresh();};
  const readinessHeart=setInterval(pulseReadiness,30000);readinessHeart.unref();pulseReadiness();
  const invalidateReady=()=>Promise.all(allReadiness.map(lifecycle=>lifecycle.invalidate()));
+ let modelResource=null,resourceUncertain=false;
  try{while(!signal.aborted){
   let idle=false;
   try{
-   const scaleJob=renderNpcScale&&upscaleReady.ready()?nextNpcAnimationScale(dbPath,'up'):null;
    const byLane=[
-    ['npc',animationCandidates(dbPath,{allowFinal:Boolean(finalizeNpc&&upscaleReady.ready())})],
-    ['npc-scale',[scaleJob&&await npcScale.ready(signal)?scaleJob:null]],
+    ['npc',animationCandidates(dbPath)],
     ['preset',[choosePresetFrames(dbPath)]],
     ['prop',[propReady.ready()?choosePropAnimation(dbPath):null]],
     ['i2v',[i2vModel&&override?chooseI2V(dbPath):null]],
     ['cinematic',[cinematicReady.ready()?chooseCinematic(dbPath):null]],
-    ['sequence',[sequenceReady.ready()?chooseCinematicSequence(dbPath,{allowUpscale:upscaleReady.ready()&&await sequence.readyUpscale(signal)}):null]],
+    ['sequence',[sequenceReady.ready()?chooseCinematicSequence(dbPath,{lane:'render'}):null]],
    ];
    const choice=oldestRunnable(dbPath,byLane.flatMap(([lane,tasks])=>tasks.filter(Boolean).map(task=>({...task,lane}))))[0];
    const {lane,...job}=choice??{};
    const t=choice?job:undefined;
-   if(!t){
+   if(resourceUncertain||t&&!(modelResource=await tryModelResourceSlot())){
+    idle=true;
+   }else if(!t){
     idle=true; // At the timeout boundary a runnable job takes precedence.
     if(!await warm.idle())throw Error('ANIMATION_PROCESS_STOP_UNCONFIRMED');
    }else if(lane==='prop'){
@@ -405,16 +359,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     insist(await sequence.ready(signal),'CINEMATIC_SEQUENCE_PDS_UNAVAILABLE');
     signal.throwIfAborted();
     const result=await executeCinematicSequence(db,t,signal,{ports:sequence,runI2V:job=>modelSlot.runI2V(job),
-     checkpointRoot:join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints'),
-     ...(backgroundUpscaler?{runUpscale:job=>modelSlot.runUpscale(job),probeUpscale:()=>backgroundUpscaler.probe(),runPixelCorrection:backgroundPixelCorrection}:{})});
+     checkpointRoot:join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints'),lane:'render'});
     if(result.state==='completed'||result.state==='handed_off')console.log(JSON.stringify(result));
-    else if(result.state!=='stale')console.error(JSON.stringify(result));
-    if(result.rendererStop==='unknown')await invalidateReady();
-    idle=result.state==='stale'||result.rendererStop==='unknown';
-   }else if(lane==='npc-scale'){
-    assertKnown();
-    const result=await runNpcAnimationScale({dbPath,...t,mode:'up',ports:npcScale,render:renderNpcScale,signal});
-    if(result.state==='handed_off')console.log(JSON.stringify(result));
     else if(result.state!=='stale')console.error(JSON.stringify(result));
     if(result.rendererStop==='unknown')await invalidateReady();
     idle=result.state==='stale'||result.rendererStop==='unknown';
@@ -425,7 +371,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
      const preflight=await runNative('--probe',signal);insist(preflight.ready===true,'ANIMATION_MODEL_UNAVAILABLE');
     }
     signal.throwIfAborted();
-    await execute(db,t,signal,warm,{finalize:finalizeNpc});
+    await execute(db,t,signal,warm);
    }else{
     modelSlot.enterWan();
     insist(await preset.ready(signal),'PRESET_2D_PDS_UNAVAILABLE');
@@ -444,8 +390,16 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
    idle=true;
    try{modelSlot.assertKnown();}catch{await invalidateReady();}
    try{await warm.idle();}catch{/* preserve the prior readiness error */}
+  }finally{
+   if(modelResource&&!resourceUncertain){
+    try{
+     modelSlot.assertKnown();
+     if(!await warm.shutdown())throw Error('ANIMATION_PROCESS_STOP_UNCONFIRMED');
+     await modelResource.release();modelResource=null;
+    }catch{resourceUncertain=true;idle=true;await invalidateReady();}
+   }
   }
-  if(!signal.aborted)await delay(idle?warm.idleDelay(5000):0,undefined,{signal}).catch(e=>{if(e.name!=='AbortError')throw e;});
+  if(!signal.aborted)await delay(idle?warm.idleDelay(5000):250,undefined,{signal}).catch(e=>{if(e.name!=='AbortError')throw e;});
  }}finally{
   clearInterval(readinessHeart);await Promise.all(allReadiness.map(lifecycle=>lifecycle.stop()));
   try{

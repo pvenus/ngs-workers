@@ -4,11 +4,10 @@ import {lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {maxFrameBytes,png} from './i2v-worker.mjs';
-import {backgroundUpscaleMaxBytes} from './seedvr2-upscale.mjs';
+import {maxFrameBytes,png} from '../animation/i2v-worker.mjs';
+import {backgroundUpscaleMaxBytes} from '../animation/upscale-contract.mjs';
 
-const run=promisify(execFile),entry=fileURLToPath(new URL('../postprocess/reference-palette-sequence.py',import.meta.url));
-export const backgroundAnimationPixelMethod='reference-palette-v1';
+const run=promisify(execFile),entry=fileURLToPath(new URL('./reference-palette-sequence.py',import.meta.url));
 export function createReferencePaletteCorrection(python,{execute=run}={}){
  return async ({dir,reference,output,signal,downscale=1})=>{
   if(![1,2].includes(downscale)||![8,45].includes(output.frames.length))throw Error('BACKGROUND_ANIMATION_PIXEL_PROFILE');

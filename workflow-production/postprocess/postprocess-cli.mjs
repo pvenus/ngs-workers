@@ -1,3 +1,10 @@
+import {nextNpcStage,runNpcStage,sweepNpcCheckpoints} from '../animation/npc-staged-animation.mjs';
+import {readFile} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {isAbsolute,join} from 'node:path';
+import {local} from '../animation/pds-http.mjs';
+import {chooseCinematicSequence,executeCinematicSequence,cinematicSequencePorts} from '../animation/cinematic-sequence-worker.mjs';
+import {createReferencePaletteCorrection} from './reference-palette-correction.mjs';
 import {nextNpcAnimationScale,npcAnimationScalePorts,runNpcAnimationScale} from './npc-animation-scale.mjs';
 import {createNpcAnimationDownscaler} from './npc-animation-scale-render.mjs';
 import {productionPorts,nextProduction,runProduction,recoverProductionReads} from './portrait-production-runner.mjs';
@@ -29,8 +36,9 @@ export function parseArgs(args){
 async function main(){
  const options=parseArgs(process.argv.slice(2));
  assertDatabasePath(options.dbPath);
- const db=new DatabaseSync(options.dbPath,{readOnly:true});
- try{protectSchema(db);}finally{db.close();}
+ const db=new DatabaseSync(options.dbPath);
+ protectSchema(db);db.exec('PRAGMA busy_timeout=5000');
+ const sequence=cinematicSequencePorts(local),checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints');
  const pds=postprocessPorts(),presetPds=presetPostprocessPorts();
  const propPds=propStagePorts();
  const bgPds=backgroundPixelPorts();
@@ -38,7 +46,11 @@ async function main(){
  const scalePds=npcAnimationScalePorts((path,{body,signal,maxJsonBytes,timeout})=>fixedMotionHttp(path,{
   body,signal,limit:maxJsonBytes,timeout,type:'application/json',
  }).then(bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))));
- let render,renderProp,renderBG,renderCrop,renderProduction,renderScale;
+ let render,renderProp,renderBG,renderCrop,renderProduction,renderScale,renderSequencePixel;
+ void readFile(options.configPath,'utf8').then(raw=>{
+  const python=JSON.parse(raw).FRAME_ALPHA_PYTHON;
+  if(isAbsolute(python??''))renderSequencePixel=createReferencePaletteCorrection(python);
+ }).catch(()=>{});
  void createNpcAnimationDownscaler(options.configPath).then(value=>{renderScale=value;}).catch(()=>{});
  void createProductionPostRenderer(options.configPath).then(value=>{renderProduction=value;}).catch(()=>{});
  void createCinematicCropRenderer(options).then(value=>{renderCrop=value;}).catch(()=>{});
@@ -49,13 +61,17 @@ async function main(){
  void createPropDerivationRenderer(options).then(value=>{renderProp=value;}).catch(()=>{});
  const stop=new AbortController();
  process.once('SIGINT',()=>stop.abort());process.once('SIGTERM',()=>stop.abort());
- let ready=false,heartbeatStarted=false,last;
+ let ready=false,heartbeatStarted=false,last,lastSweep=0;
  const pulse=async()=>{if(ready&&!stop.signal.aborted)await pds.heartbeat(stop.signal);};
  const timer=setInterval(()=>void pulse(),60000);timer.unref();
  try{
   while(!stop.signal.aborted){
    let result;
    try{
+    if(Date.now()-lastSweep>=60_000){
+     lastSweep=Date.now();
+     await sweepNpcCheckpoints(db).catch(()=>console.error('NPC_CHECKPOINT_SWEEP_SKIPPED'));
+    }
     const motionCheck=Promise.all([probePresetEncoder(),presetPds.ready(stop.signal)])
      .then(parts=>parts.every(Boolean));
     const [[frames,portraits],motion,props]=await Promise.all([
@@ -67,7 +83,10 @@ async function main(){
     const scaleJob=renderScale&&!stop.signal.aborted?nextNpcAnimationScale(options.dbPath,'down'):null;
     const scaleReady=Boolean(scaleJob)&&await scalePds.ready(stop.signal);
     const productionReady=Boolean(renderProduction)&&await productionPds.ready(stop.signal);
-    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady||effectReady||productionReady||scaleReady;
+    const finish=renderSequencePixel&&chooseCinematicSequence(options.dbPath,{lane:'finish'});
+    const finishReady=Boolean(finish)&&await sequence.ready(stop.signal);
+    const npcFinish=renderScale&&nextNpcStage(options.dbPath,'finish');
+    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady||effectReady||productionReady||scaleReady||finishReady||Boolean(npcFinish);
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;
     const available=!stop.signal.aborted;
@@ -75,6 +94,9 @@ async function main(){
     if(available&&productionReady)recoverProductionReads(options.dbPath,'postprocess');
     const production=available&&productionReady&&nextProduction(options.dbPath,'postprocess');
     if(effect)result=await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal});
+    else if(available&&npcFinish)result=await runNpcStage({db,job:npcFinish,stage:'finish',local,signal:stop.signal,
+     render:(out,presentation,signal)=>renderScale({...out,outputWidth:384,outputHeight:216,pixelPostprocess:presentation==='pixel',signal})});
+    else if(available&&finishReady)result=await executeCinematicSequence(db,finish,stop.signal,{ports:sequence,checkpointRoot,lane:'finish',runPixelCorrection:renderSequencePixel});
     else if(production)result=await runProduction({...options,...production,lane:'postprocess',pds:productionPds,render:renderProduction,signal:stop.signal});
     else{
      const target=available&&(frames||portraits)&&nextPostprocessFromPath(options.dbPath,{frames,portraits});
@@ -102,6 +124,6 @@ async function main(){
    if(last!==line){console.log(line);last=line;}
    if(!stop.signal.aborted)await delay(1000,undefined,{signal:stop.signal}).catch(e=>{if(e.name!=='AbortError')throw e;});
   }
- }finally{clearInterval(timer);}
+ }finally{clearInterval(timer);db.close();}
 }
 if(import.meta.url===new URL(process.argv[1],'file:').href)main().catch(()=>{console.error('POSTPROCESS_START_FAILED');process.exitCode=1;});

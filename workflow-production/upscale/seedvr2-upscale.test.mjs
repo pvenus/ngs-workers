@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {crc32,deflateSync} from 'node:zlib';
 import {buildBackgroundSeedVR2Graph,createSeedVR2Upscaler} from './seedvr2-upscale.mjs';
-import {createAnimationModelSwitch} from './i2v-model-switch.mjs';
+import {createAnimationModelSwitch} from '../animation/i2v-model-switch.mjs';
 
 function validPng(w,h){
  const chunk=(type,bytes)=>{
@@ -86,12 +86,13 @@ test('owned upscale on isolated fixture: '+mode,async t=>{
  }
 });
 
-test('Wan, I2V, and the postprocessor share one exclusive ownership slot',async()=>{
+test('Wan and I2V share the animation slot, never the upscale provider',async()=>{
  let finish,called=false;
- const slot=createAnimationModelSwitch({shutdown:async()=>true},{render:async()=>({})},{
+ const slot=createAnimationModelSwitch({shutdown:async()=>true},{
   render:()=>{called=true;return new Promise(r=>{finish=r;});},
  });
- const waiter=slot.runUpscale({});
+ assert.equal(slot.runUpscale,undefined);
+ const waiter=slot.runI2V({});
  await new Promise(setImmediate);
  assert.equal(called,true);assert.throws(()=>slot.enterWan(),/SLOT_BUSY/);
  await assert.rejects(slot.runI2V({}),/SLOT_BUSY/);

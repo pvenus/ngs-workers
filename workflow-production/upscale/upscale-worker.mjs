@@ -1,0 +1,34 @@
+import {nextNpcStage,runNpcStage} from '../animation/npc-staged-animation.mjs';
+import {acquireHostSlot} from '../animation/model-resource-slot.mjs';
+import {nextNpcAnimationScale,runNpcAnimationScale} from '../animation/npc-animation-scale.mjs';
+import {chooseCinematicSequence,executeCinematicSequence} from '../animation/cinematic-sequence-worker.mjs';
+import {oldestRunnable} from '../animation/workflow-ready.mjs';
+
+// One OS-held lease for the host, not a PID file that can become stale.
+export const acquireUpscaleSlot=(port=18077)=>acquireHostSlot(port);
+
+// This worker has no entry point for text-to-image, text-to-video, pixel polish,
+// final resize, or general task execution.
+export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,local},
+ {nextStaged=nextNpcStage,nextSequence=chooseCinematicSequence,nextNpc=nextNpcAnimationScale,pick=oldestRunnable,
+  executeSequence=executeCinematicSequence,executeNpc=runNpcAnimationScale}={}){
+ signal.throwIfAborted();
+ const candidates=[];
+ if(await sequence.readyUpscale(signal)){
+  const selected=nextSequence(dbPath,{lane:'upscale',allowUpscale:true});
+  if(selected)candidates.push({...selected,lane:'sequence'});
+ }
+ if(local){const staged=nextStaged(dbPath,'upscale');if(staged)candidates.push({...staged,lane:'staged-npc'});}
+ if(await npc.ready(signal)){
+  const selected=nextNpc(dbPath,'up');
+  if(selected)candidates.push({...selected,lane:'npc'});
+ }
+ const job=pick(dbPath,candidates)[0];
+ if(!job)return {state:'idle'};
+ const {lane,...claim}=job;
+ if(lane==='sequence')return executeSequence(db,claim,signal,{checkpointRoot,lane:'upscale',ports:sequence,
+  runUpscale:job=>model.render(job),probeUpscale:()=>model.probe()});
+ if(lane==='staged-npc')return runNpcStage({db,job:claim,stage:'upscale',render:renderNpc,local,signal});
+ if(lane==='npc')return executeNpc({dbPath,...claim,mode:'up',ports:npc,render:renderNpc,signal});
+ throw Error('UPSCALE_WORKER_TASK_LANE');
+}

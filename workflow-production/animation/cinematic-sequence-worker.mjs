@@ -8,9 +8,8 @@ import {join} from 'node:path';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql,markWorkflowTaskFailed} from './workflow-ready.mjs';
 import {png,maxImageBytes,maxFrameBytes,maxBundleBytes} from './i2v-worker.mjs';
-import {backgroundUpscaleModel,backgroundUpscaleScale,backgroundUpscaleMaxBytes} from './seedvr2-upscale.mjs';
+import {backgroundUpscaleModel,backgroundUpscaleScale,backgroundUpscaleMaxBytes,backgroundAnimationPixelMethod} from './upscale-contract.mjs';
 import {sequenceCheckpoints} from './sequence-checkpoint.mjs';
-import {backgroundAnimationPixelMethod} from './reference-palette-correction.mjs';
 import {validCutscenePrompt} from './cutscene-i2v.mjs';
 import {WAN_I2V_FPS,WAN_I2V_LENGTH,WAN_I2V_SHORT_LENGTH,WAN_I2V_CINEMATIC_FRAMING,WAN_I2V_CINEMATIC_SIZE} from './i2v-wan-graph.mjs';
 
@@ -74,14 +73,23 @@ function tx(db,fn){
  catch(e){db.exec('ROLLBACK');throw e;}
 }
 
-export function chooseCinematicSequence(dbPath,{allowUpscale=false}={}){
+const upscaleScope="(r.request_type IN (?,?) OR t.task_type='media.frames.upscale')";
+const finishScope="(t.task_type IN ('media.frames.pixel-correct','media.sequence.publish'))";
+const renderScope="(r.request_type<>? OR t.task_type='media.animation.render')";
+const roleAllowed=(row,lane)=>lane==='all'||{
+ upscale:row.task_type==='media.frames.upscale'||[upscaleType,backgroundUpscaleType].includes(row.request_type),
+ finish:['media.frames.pixel-correct','media.sequence.publish'].includes(row.task_type),
+ render:row.request_type!==backgroundType?![upscaleType,backgroundUpscaleType].includes(row.request_type):row.task_type==='media.animation.render',
+}[lane]===true;
+export function chooseCinematicSequence(dbPath,{allowUpscale=false,lane='all'}={}){
+ require(['all','upscale','render','finish'].includes(lane),'CINEMATIC_SEQUENCE_LANE');
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath,{readOnly:true});
  try{
   protectSchema(db);
   return db.prepare(`SELECT t.task_id AS taskId,r.official_request_id AS officialRequestId
-   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${scope} AND (?=1 OR r.request_type NOT IN (?,?)) AND ${workflowTaskEligibleSql(db, 't')}
-   ORDER BY r.registered_at,r.official_request_id,t.task_id LIMIT 1`).get(...args,Number(allowUpscale),upscaleType,backgroundUpscaleType)??null;
+   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${scope} AND (?=1 OR r.request_type NOT IN (?,?)) AND (?='all' OR ?='upscale' AND ${upscaleScope} OR ?='finish' AND ${finishScope} OR ?='render' AND ${renderScope} AND NOT ${upscaleScope}) AND ${workflowTaskEligibleSql(db, 't')}
+   ORDER BY r.registered_at,r.official_request_id,t.task_id LIMIT 1`).get(...args,Number(allowUpscale),upscaleType,backgroundUpscaleType,lane,lane,upscaleType,backgroundUpscaleType,lane,lane,backgroundType,upscaleType,backgroundUpscaleType)??null;
  }finally{db.close();}
 }
 function candidate(db,t,stamp){
@@ -141,11 +149,11 @@ function candidate(db,t,stamp){
  return {input,row,resultId:t.officialRequestId};
 }
 
-function claimSequence(db,t){
+function claimSequence(db,t,lane){
  require(typeof t?.officialRequestId==='string'&&t.officialRequestId.length===81&&oid.test(t.officialRequestId)&&[upscaleKey,backgroundUpscaleKey,sequenceKey,...Object.values(backgroundKeys),...stagedKeys].some(key=>t.taskId===taskIdFor(t.officialRequestId,key)));
  return tx(db,()=>{
   const found=candidate(db,t);
-  if(!found)return null;
+  if(!found||!roleAllowed(found.row,lane))return null;
   const {row}=found;
   const claimStamp=Math.max(Date.now(),row.updated_at+1);
   require(Number.isSafeInteger(claimStamp)&&claimStamp<Number.MAX_SAFE_INTEGER&&Number.isSafeInteger(row.registered_at)&&
@@ -208,10 +216,10 @@ function nativeManifest(output,id,input,upscale,frameCount=WAN_I2V_LENGTH,backgr
 }
 
 /** The resident owns both models. Only a verified final passes to publication. */
-export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpscale,probeUpscale,runPixelCorrection,checkpointRoot,runQhdResize=resizeBackgroundQhd,
+export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpscale,probeUpscale,runPixelCorrection,checkpointRoot,lane='all',runQhdResize=resizeBackgroundQhd,
  makeDir=()=>mkdtemp(join(tmpdir(),'workflow-cinematic-sequence-')),cleanup=dir=>rm(dir,{recursive:true,force:true})}){
  if(signal.aborted)return {state:'stale',taskId:t.taskId};
- const found=claimSequence(db,t);
+ const found=claimSequence(db,t,lane);
  if(!found)return {state:'stale',taskId:t.taskId};
  const {claim,input,row,resultId,group,phase,prior,derive,backgroundDerivative}=found;
  const current=()=>{

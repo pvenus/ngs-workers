@@ -6,11 +6,12 @@ import {access,lstat,readFile,mkdir,symlink,realpath,writeFile} from 'node:fs/pr
 import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {launch,request,stopI2VGroup,verifyI2VFile,waitReady} from './i2v-wan.mjs';
-import {png,maxFrameBytes} from './i2v-worker.mjs';
-import {WAN_I2V_FPS,WAN_I2V_LENGTH} from './i2v-wan-graph.mjs';
+import {launch,request,stopI2VGroup,verifyI2VFile,waitReady} from '../animation/i2v-wan.mjs';
+import {png,maxFrameBytes} from '../animation/i2v-worker.mjs';
+import {WAN_I2V_FPS,WAN_I2V_LENGTH} from '../animation/i2v-wan-graph.mjs';
 
-export const backgroundUpscaleModel='seedvr2-7b-fp16',backgroundUpscaleScale=2,backgroundUpscaleMaxBytes=128*1024*1024;
+import {backgroundUpscaleModel,backgroundUpscaleScale,backgroundUpscaleMaxBytes} from '../animation/upscale-contract.mjs';
+export {backgroundUpscaleModel,backgroundUpscaleScale,backgroundUpscaleMaxBytes};
 const dit='seedvr2_7b_fp16.safetensors',vae='ema_vae_fp16.safetensors';
 const modelPins=[
  ['diffusion_models',dit,'2742ca6fee63bc5cc1773f426dd4b07b78cad27f51c9ea5cd42b035e6b592252'],
@@ -20,7 +21,7 @@ const nativeNodeSha='70c27b735456a9b3140cb9ca315c13716abe7f2158a68ced4fb338c91fa
 const prefix='background-seedvr2';
 const inputFile=i=>'frame_'+String(i).padStart(3,'0')+'.png';
 const outputFile=i=>prefix+'_'+String(i+1).padStart(5,'0')+'_.png';
-const boot=fileURLToPath(new URL('./i2v-comfy-bootstrap.py',import.meta.url));
+const boot=fileURLToPath(new URL('../animation/i2v-comfy-bootstrap.py',import.meta.url));
 const failure=(code,rendererJoined=true)=>Object.assign(Error(code),{rendererJoined});
 const need=(ok,code)=>{if(!ok)throw failure(code);};
 const largeFrameBytes=16*1024*1024;

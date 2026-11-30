@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {crc32,deflateSync} from 'node:zlib';
 import {nextNpcAnimationScale,npcAnimationScalePorts,runNpcAnimationScale} from './npc-animation-scale.mjs';
-import {createNpcAnimationUpscaler} from './npc-animation-scale-render.mjs';
+import {createNpcAnimationUpscaler} from '../upscale/npc-animation-scale-render.mjs';
 import {createNpcAnimationDownscaler} from '../postprocess/npc-animation-scale-render.mjs';
 
 const hash=v=>createHash('sha256').update(v).digest('hex'),json=v=>JSON.stringify(v);
