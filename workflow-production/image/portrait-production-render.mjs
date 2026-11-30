@@ -6,14 +6,14 @@ import {tmpdir} from 'node:os';
 import {dimensions} from './portrait-production-runner.mjs';
 const exec=promisify(execFile);
 const ffmpeg='/opt/homebrew/bin/ffmpeg';
-async function fit(bytes,width,height,signal,flags='neighbor'){
+async function fit(bytes,width,height,signal){
  const [w,h]=dimensions(bytes);if(w===width&&h===height)return bytes;
  const dir=await mkdtemp(join(tmpdir(),'ngs-pixel-canvas-'));
  try{
   const input=join(dir,'candidate.png'),output=join(dir,'fit.png');
   await writeFile(input,bytes,{mode:0o600});
   await exec(ffmpeg,['-v','error','-threads','1','-i',input,'-vf',
-   `format=rgba,scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=${flags},pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1`,
+   `format=rgba,scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1`,
    '-frames:v','1','-threads','1','-pix_fmt','rgba',output],{signal,timeout:20000,maxBuffer:16384});
   return await readFile(output);
  }finally{await rm(dir,{recursive:true,force:true});}
@@ -27,6 +27,6 @@ export function productionImageRenderer(render){
    imageStyle:raw?(b.repair?'direction-repair.v1':'original-eight-way.v1'):'production-pixel.v1',posePreset:b.sourceId??('named-'+b.key),
    direction:b.direction,generationId:oid,reference:b.reference};
   const png=await render(input,{signal});
-  return raw&&!b.sourceId?png:fit(png,b.width,b.height,signal,raw?'lanczos':'neighbor');
+  return !raw||!b.sourceId?png:fit(png,b.width,b.height,signal);
  };
 }

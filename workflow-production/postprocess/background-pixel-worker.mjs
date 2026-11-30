@@ -1,4 +1,4 @@
-import {backgroundQhdBytes,isBackgroundStill} from './background-qhd.mjs';
+import {backgroundQhdBytes,isBackgroundStill,resizeBackgroundQhd} from './background-qhd.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 /** Existing CPU postprocess lane for the last stage of a pinned background graph. */
 import {DatabaseSync} from 'node:sqlite';
@@ -25,9 +25,11 @@ const maxPNG=backgroundQhdBytes;
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const need=(ok,c='BACKGROUND_PIXEL_CLAIM_INVALID')=>{if(!ok)throw Error(c);};
 const taskID=(oid,k)=>'workflow.task.'+hash(JSON.stringify([oid,k]));
-function geom(bytes){
+function geom(bytes,rawDraft=false){
  need(Buffer.isBuffer(bytes)&&bytes.length>57&&bytes.length<=maxPNG&&bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))&&
-   bytes.toString('ascii',12,16)==='IHDR'&&isBackgroundStill(bytes.readUInt32BE(16),bytes.readUInt32BE(20)),'BACKGROUND_PIXEL_GEOMETRY_INVALID');
+   bytes.toString('ascii',12,16)==='IHDR','BACKGROUND_PIXEL_GEOMETRY_INVALID');
+ const w=bytes.readUInt32BE(16),h=bytes.readUInt32BE(20);
+ need(isBackgroundStill(w,h)||rawDraft&&w>0&&h>0&&w<=4096&&h<=4096&&w*h<=8388608&&Math.abs(w*9-h*16)<=8,'BACKGROUND_PIXEL_GEOMETRY_INVALID');
 }
 export const nextBackgroundPixel=db=>nextWorkflowTaskFromPath(db,{workerType,taskType:family,taskKey:key,predecessorKey:keys[1]});
 export function backgroundPixelPorts({transport=fixedMotionHttp}={}){
@@ -45,7 +47,8 @@ export async function createBackgroundPixelRenderer({configPath}){
  const cfg=JSON.parse(await readFile(configPath,'utf8')),py=cfg.FRAME_ALPHA_PYTHON;
  need(typeof py==='string'&&isAbsolute(py),'BACKGROUND_PIXEL_RUNTIME_UNAVAILABLE');
  await Promise.all([access(py),access(entry)]);
- return async (bytes,sha,signal)=>{
+ return async (bytes,sha,signal,{normalize=false}={})=>{
+  if(normalize)bytes=await resizeBackgroundQhd(bytes,{pixel:true,providerRounding:true,signal});
   const root=await mkdtemp(join(tmpdir(),'binari-background-pixel-'));
   try{
    await writeFile(join(root,'source.png'),bytes,{mode:0o600});
@@ -94,10 +97,11 @@ export async function runBackgroundPixel({dbPath,officialRequestId,taskId,pds,re
   const alive=()=>need(db.prepare("SELECT 1 ok FROM workflow_tasks WHERE task_id=? AND updated_at=? AND status='running' AND result_ref IS NULL").get(taskId,claim.claimStamp));
   stage='read';const bound=await pds.read(claim,signal);
   need(exact(bound,[...fields,'sourceSha256',...(input.v2&&Object.hasOwn(bound??{},'sourceSceneSha256')?['sourceSceneSha256']:[])])&&fields.every(k=>bound[k]===input.inp[k])&&(!Object.hasOwn(bound,'sourceSceneSha256')||bound.sourceSceneSha256===input.taskInput.sourceSceneSha256)&&digest.test(bound.sourceSha256)&&(!input.v2||bound.sourceSha256===input.sourceSha256),'BACKGROUND_PIXEL_BOUND_INPUT');
-  const source=await pds.asset(claim,signal);geom(source);need(hash(source)===bound.sourceSha256,'BACKGROUND_PIXEL_SOURCE_CHANGED');
-  stage='pixel-correct';const png=await render(source,bound.sourceSha256,signal);geom(png);
+  const source=await pds.asset(claim,signal);geom(source,input.v2);need(hash(source)===bound.sourceSha256,'BACKGROUND_PIXEL_SOURCE_CHANGED');
+  stage='pixel-correct';const normalize=input.v2&&!isBackgroundStill(source.readUInt32BE(16),source.readUInt32BE(20));
+  const png=await render(source,bound.sourceSha256,signal,{normalize});geom(png);
   const width=png.readUInt32BE(16),height=png.readUInt32BE(20);
-  need(width===source.readUInt32BE(16)&&height===source.readUInt32BE(20),'BACKGROUND_PIXEL_GEOMETRY_CHANGED');
+  need(normalize?width===2560&&height===1440:width===source.readUInt32BE(16)&&height===source.readUInt32BE(20),'BACKGROUND_PIXEL_GEOMETRY_CHANGED');
   const sha256=hash(png),resultRef='binari/cinematics/backgrounds/'+sha256+'.json';
   need(sha256!==bound.sourceSha256,'BACKGROUND_PIXEL_RESULT_EQUALS_SOURCE');
   const artifact={sha256,bytes:png.length,width,height,base64:png.toString('base64')};

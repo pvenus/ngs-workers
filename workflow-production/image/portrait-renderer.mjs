@@ -160,8 +160,9 @@ export function createCinematicSourceRenderer(config){
    throw fail('BACKGROUND_CINEMATIC_DESIGN_INVALID');
   if(!background&&!validCinematicSourceRenderInput(input))throw fail('CINEMATIC_SOURCE_INPUT_INVALID');
   const raw=await call(pinned,background?'render-background-source':'render-cinematic-source',Buffer.from(JSON.stringify(input)),signal);
-  const output=background?await resizeBackgroundQhd(raw,{pixel:staged?backgroundStage==='pixel':Boolean(reference),providerRounding:true,signal}):raw;
-  sourceGeometry(output,{background});
+  const pixelDraft=background&&backgroundStage==='pixel';
+  const output=background&&!pixelDraft?await resizeBackgroundQhd(raw,{providerRounding:true,signal}):raw;
+  sourceGeometry(output,{background,pixelDraft});
   return output;
  };
 }

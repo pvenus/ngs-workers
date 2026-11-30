@@ -23,8 +23,8 @@ const u32=n=>{const b=Buffer.alloc(4);b.writeUInt32BE(n);return b;};
 const chunk=(tag,raw)=>{
  const b=Buffer.concat([Buffer.from(tag),raw]);return Buffer.concat([u32(raw.length),b,u32(crc32(b))]);
 };
-const image=(h, rows=Buffer.alloc(h*(1536*3+1)))=>Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
- chunk('IHDR',Buffer.concat([u32(1536),u32(h),Buffer.from([8,2,0,0,0])])),
+const image=(h, rows=Buffer.alloc(h*(1536*3+1)),w=1536)=>Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
+ chunk('IHDR',Buffer.concat([u32(w),u32(h),Buffer.from([8,2,0,0,0])])),
  chunk('IDAT',deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]);
 const png=image(768),backgroundPng=image(1024);
 const resultRef='binari/cinematics/sources/'+sha(png)+'.json';
@@ -391,7 +391,8 @@ test('v2 pins the selected scene and gives spiritual and pixel independent copie
   {id:'expression',fields:[{id:'visualStyle',value:{schemaVersion:'ngs.character-style-contract.v1'}},
     {id:'visualProhibitions',value:{schemaVersion:'ngs.character-style-constraints.v1'}}]});
  const [original,spiritual,draft,final]=[1,2,3,4].map(n=>{
-  const rows=Buffer.alloc(1024*(1536*3+1));rows[1]=n;return image(1024,rows);
+  const [w,h]=n===3?[512,288]:n===4?[2560,1440]:[1536,1024];
+  const rows=Buffer.alloc(h*(w*3+1));rows[1]=n;return image(h,rows,w);
  });
  const operations=['original','spiritual','draft'],assets=[original,spiritual,draft];
  const rendered=[];
@@ -411,9 +412,17 @@ test('v2 pins the selected scene and gives spiritual and pixel independent copie
    pds,renderCinematicSource},{check:safeCheck});
   assert.equal(result.state,'completed',JSON.stringify(result));assert.equal(result.resultRef,resultRef(assets[idx]));
  }
+ const failed=await runBackgroundPixel({...f,officialRequestId,taskId:taskFor(keys[3]),pds:{
+  read:async()=>({...taskInput,sourceSha256:sha(draft)}),asset:async()=>draft,
+  publish:async()=>{assert.fail('no publication on processing failure');}},render:async()=>{throw Error('fixture');}});
+ assert.equal(failed.state,'failed');
+ const parked=f.db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=?');
+ assert.equal(parked.get(taskFor(keys[2])).status,'completed');
+ assert.equal(parked.get(taskFor(keys[2])).result_ref,resultRef(draft));
+ f.db.prepare('UPDATE workflow_tasks SET updated_at=1 WHERE task_id=?').run(taskFor(keys[3]));
  const polished=await runBackgroundPixel({...f,officialRequestId,taskId:taskFor(keys[3]),pds:{
   read:async()=>({...taskInput,sourceSha256:sha(draft)}),asset:async()=>draft,
-  publish:async()=>({ok:true,resultRef:resultRef(final)})},render:async bytes=>{assert.deepEqual(bytes,draft);return final;}});
+  publish:async()=>({ok:true,resultRef:resultRef(final)})},render:async (bytes,_sha,_signal,options)=>{assert.deepEqual(bytes,draft);assert.equal(options.normalize,true);return final;}});
  assert.equal(polished.state,'completed',JSON.stringify(polished));
  const spirit=await imageTick({...f,mode:'execute',operation:type+'.spiritual',officialRequestId,taskId:taskFor(keys[1]),pds,renderCinematicSource},{check:safeCheck});
  assert.equal(spirit.state,'completed',JSON.stringify(spirit));

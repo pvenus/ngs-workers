@@ -107,7 +107,7 @@ export async function runProduction({dbPath,taskId,officialRequestId,lane,pds,re
   const reference=Buffer.from(b.reference.base64,'base64');dimensions(reference);need(hash(reference)===b.reference.sha256);
   phase='render';const png=await render(b,reference,officialRequestId,signal);
   const [w,h]=dimensions(png);
-  need(w===b.width&&h===b.height,'PORTRAIT_PRODUCTION_RESULT_SIZE');
+  need(input.stage==='pixel-source'||w===b.width&&h===b.height,'PORTRAIT_PRODUCTION_RESULT_SIZE');
   signal?.throwIfAborted();phase='publish';
   const terminal=await pds.publish(claim,{basis:b.basis,sha256:hash(png),base64:png.toString('base64')});
   const resultRef=productionRef(input);need(exact(terminal,['ok','resultRef'])&&terminal.ok===true&&terminal.resultRef===resultRef);

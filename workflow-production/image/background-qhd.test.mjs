@@ -5,6 +5,8 @@ import {promisify} from 'node:util';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
+import {createBackgroundPixelRenderer} from '../postprocess/background-pixel-worker.mjs';
+import {createHash} from 'node:crypto';
 import {backgroundPngShape,resizeBackgroundQhd} from './background-qhd.mjs';
 const run=promisify(execFile);
 test('deployed worker copies share exact QHD rules',async()=>{
@@ -36,4 +38,17 @@ test('QHD resizer keeps 16:9, does not crop/stretch nonmatching input, and is de
  const wrong=await source('768x512');
  await assert.rejects(resizeBackgroundQhd(wrong,{providerRounding:true}),/BACKGROUND_QHD_SOURCE_NOT_16_BY_9/);
  await assert.rejects(resizeBackgroundQhd(wrong),/BACKGROUND_QHD_SOURCE_NOT_16_BY_9/);
+});
+
+test('background postprocessor alone fits the raw draft and pins its original digest',async t=>{
+ const python=process.env.PIXEL_FIXTURE_PYTHON;
+ if(!python)return t.skip('Pillow binding unavailable');
+ const dir=await mkdtemp(join(tmpdir(),'ngs-raw-bg-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const configPath=join(dir,'profile.json');await writeFile(configPath,JSON.stringify({FRAME_ALPHA_PYTHON:python}));
+ const output=(await run(python,['-c','from PIL import Image;import sys;im=Image.new("RGB",(512,288),(18,40,65));im.paste((80,34,45),(31,20,400,200));im.save(sys.stdout.buffer,format="PNG")'],{encoding:'buffer'})).stdout;
+ const digest=createHash('sha256').update(output).digest('hex');
+ const renderer=await createBackgroundPixelRenderer({configPath});
+ const result=await renderer(output,digest,undefined,{normalize:true});
+ assert.deepEqual(backgroundPngShape(result),{width:2560,height:1440});
+ assert.ok(result.includes(Buffer.from('BackgroundPixelSourceSHA256\0'+digest)));
 });

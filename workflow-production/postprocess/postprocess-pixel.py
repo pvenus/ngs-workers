@@ -132,7 +132,12 @@ def process_production(raw,stage,w,h):
         if (w,h)!=tuple((x+2)//4 for x in source.size):raise ValueError('PORTRAIT_PRODUCTION_QUARTER')
         output=source.resize((w,h),Image.Resampling.LANCZOS)
     elif stage=='portrait-pixel':
-        if source.size!=(w,h):raise ValueError('PORTRAIT_PRODUCTION_PIXEL_GEOMETRY')
+        if source.size!=(w,h):
+            ratio=min(w/source.width,h/source.height)
+            dims=(max(1,round(source.width*ratio)),max(1,round(source.height*ratio)))
+            fitted=Image.new('RGBA',(w,h))
+            fitted.paste(source.resize(dims,Image.Resampling.NEAREST),((w-dims[0])//2,(h-dims[1])//2))
+            source=fitted
         pixels=source.get_flattened_data() if hasattr(source,'get_flattened_data') else source.getdata()
         output=Image.new('RGBA',(w,h))
         output.putdata(correct_pixels([(*p[:3],255) if p[3]>=ALPHA else (0,0,0,0) for p in pixels]))

@@ -137,12 +137,12 @@ export const validBackgroundRenderInput=v=>exact(v,['title','prompt','design','c
    f.sha256===sha(f.text)&&JSON.parse(f.text).schemaVersion===commonSchemas[i];}catch{return false;}
  });
 const signature=Buffer.from('89504e470d0a1a0a','hex');
-export function sourceGeometry(png,{background=false}={}){
+export function sourceGeometry(png,{background=false,pixelDraft=false}={}){
  const format=Buffer.isBuffer(png)&&png.length>=57&&png.length<=(background?backgroundQhdBytes:8*1024*1024)&&
   png.subarray(0,8).equals(signature)&&png.readUInt32BE(8)===13&&png.toString('ascii',12,16)==='IHDR';
  require(format,'CINEMATIC_SOURCE_PNG_INVALID');
  const width=png.readUInt32BE(16),height=png.readUInt32BE(20);
- if(background?!isBackgroundStill(width,height):(width<1||height<1||width>4096||height>4096||width*height>8388608))throw Object.assign(Error('CINEMATIC_SOURCE_PNG_GEOMETRY_INVALID'),{width,height});
+ if(background&&!pixelDraft?!isBackgroundStill(width,height):(width<1||height<1||width>4096||height>4096||width*height>8388608||pixelDraft&&Math.abs(width*9-height*16)>8))throw Object.assign(Error('CINEMATIC_SOURCE_PNG_GEOMETRY_INVALID'),{width,height});
  require(png[24]===8&&[2,6].includes(png[25]),'CINEMATIC_SOURCE_PNG_INVALID');
  return {width,height};
 }
@@ -356,7 +356,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    const spiritual=backgroundStage==='spiritual'?selectSpiritualDesign(snapshot):null;
    const png=await renderCinematicSource({...background?{title:input.title,prompt:Object.entries(backgroundLabels).flatMap(([key,label])=>input[key]?[label+': '+input[key]]:[]).join('\n')}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{})},{signal});
    stage='validate-png';
-   const geometry=sourceGeometry(png,{background}),sha256=sha(png),resultRef=refFor(sha256,profile);
+   const geometry=sourceGeometry(png,{background,pixelDraft:backgroundStage==='pixel'}),sha256=sha(png),resultRef=refFor(sha256,profile);
    require(!v2||!reference||sha256!==reference.sha256,'BACKGROUND_RENDER_UNCHANGED');
    const artifact={sha256,bytes:png.length,...geometry,base64:png.toString('base64')};
    signal?.throwIfAborted();verifyCurrent();

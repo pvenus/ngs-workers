@@ -39,6 +39,11 @@ class Tests(unittest.TestCase):
                          (Image.new('RGBA',(256,256),(31,29,7,255)),'ALPHA_REQUIRED'),
                          (Image.new('RGBA',(256,256),(31,29,7,0)),'FOREGROUND_INVALID')):
             with self.subTest(code=code),self.assertRaisesRegex(ValueError,code):m.process(png(img))
+    def test_portrait_pixel_lane_fits_raw_generator_canvas(self):
+        image=Image.new('RGBA',(80,40),(20,50,80,255))
+        result=Image.open(io.BytesIO(m.process_production(png(image),'portrait-pixel',30,30)))
+        self.assertEqual(result.size,(30,30))
+        self.assertEqual(result.getchannel('A').getbbox(),(0,7,30,22))
     def test_animated_png_and_non_png_rejected(self):
         im=Image.new('RGBA',(256,256));buf=io.BytesIO()
         im.save(buf,format='PNG',save_all=True,append_images=[Image.new('RGBA',im.size,(223,0,23,255))],duration=100,loop=0)
