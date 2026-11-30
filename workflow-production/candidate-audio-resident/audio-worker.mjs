@@ -147,7 +147,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
      check(ref.artifact.sha256===found.payload.voice.sha256,code);
      args={language:'ko',...source};
     }
-    code='AUDIO_RENDER_FAILED';cancelled(signal);
+    code='AUDIO_TTS_RENDER_FAILED';cancelled(signal);
     const outcome=await adapters[voice?'ttsVoice':'ttsDialogue'](Object.freeze(args),{signal});
     code='AUDIO_TTS_WAV_INVALID';cancelled(signal);
     check(exact(outcome,['wav']),code);
@@ -237,6 +237,11 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
      if(failure.code==='AUDIO_TTS_CODEX_FAILED'){
       failure.providerPhase='plan';
       failure.providerCode=typeof e?.message==='string'&&/^AUDIO_TTS_CODEX_[A-Z_]{2,52}$/u.test(e.message)?e.message:'AUDIO_TTS_CODEX_UNCLASSIFIED';
+     }
+     if(failure.code==='AUDIO_TTS_RENDER_FAILED'){
+      failure.providerPhase='render';
+      failure.providerCode=['AUDIO_TTS_MEMORY_EXHAUSTED','AUDIO_TTS_PROCESS_KILLED','AUDIO_TTS_OUTPUT_LIMIT','AUDIO_TTS_PROVIDER_UNAVAILABLE'].includes(e?.message)
+       ?e.message:'AUDIO_TTS_PROVIDER_FAILED';
      }
      if(failure.code==='AUDIO_RENDER_FAILED'&&['setup','plan','render','verify','unknown'].includes(e?.providerPhase)&&
         typeof e.providerCode==='string'&&/^(?:AUDIO_HQ_|HQ_)[A-Z0-9_]{1,52}$/.test(e.providerCode)){

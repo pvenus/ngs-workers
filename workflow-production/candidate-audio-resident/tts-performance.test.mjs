@@ -34,3 +34,11 @@ printf '%s\\n' '${message}'
 `,{mode:0o700});
  await assert.rejects(compose({planning:'독립 기획',voiceDirection:'속삭여'}),/AUDIO_TTS_CODEX_/);
 });
+
+test('TTS classifies actual model failures without inferring that a killed process was OOM',async()=>{
+ const {ttsVoiceFailure}=await import('./adapters/provider/tts-voice.mjs');
+ assert.equal(ttsVoiceFailure({},Buffer.from('RuntimeError: Metal: Out of memory')).message,'AUDIO_TTS_MEMORY_EXHAUSTED');
+ assert.equal(ttsVoiceFailure({signal:'SIGKILL'},'').message,'AUDIO_TTS_PROCESS_KILLED');
+ assert.equal(ttsVoiceFailure({code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'},'').message,'AUDIO_TTS_OUTPUT_LIMIT');
+ assert.equal(ttsVoiceFailure({},'private input or provider trace').message,'AUDIO_TTS_PROVIDER_FAILED');
+});

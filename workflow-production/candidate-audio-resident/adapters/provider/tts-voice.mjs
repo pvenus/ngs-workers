@@ -1,8 +1,5 @@
 import {execFile} from 'node:child_process';
 import {accessSync,constants,lstatSync,readFileSync,realpathSync} from 'node:fs';
-import {createServer} from 'node:net';
-import {once} from 'node:events';
-import {setTimeout as pause} from 'node:timers/promises';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -31,29 +28,23 @@ export function availableTtsVoiceRuntime(){
  }catch{return null;}
 }
 
-async function modelSlot(signal){
- while(!signal?.aborted){
-  const resource=createServer(socket=>socket.destroy());
-  resource.listen({host:'127.0.0.1',port:18078,exclusive:true});
-  try{await once(resource,'listening');return resource;}
-  catch(e){if(e?.code!=='EADDRINUSE')throw e;}
-  await pause(300,undefined,{signal});
- }
- throw Error('AUDIO_TTS_CANCELLED');
+export function ttsVoiceFailure(error,stderr){
+ const detail=Buffer.isBuffer(stderr)?stderr.toString('utf8'):String(stderr??'');
+ const code=/out of memory|insufficient (?:available |device |gpu )?memory|MTLCommandBufferErrorOutOfMemory|kIOGPUCommandBufferCallbackErrorOutOfMemory/iu.test(detail)
+  ?'AUDIO_TTS_MEMORY_EXHAUSTED':error?.signal==='SIGKILL'?'AUDIO_TTS_PROCESS_KILLED':
+   error?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'AUDIO_TTS_OUTPUT_LIMIT':'AUDIO_TTS_PROVIDER_FAILED';
+ return Error(code);
 }
 export function createTtsVoiceAdapter(){
- return async (input,{signal}={})=>{
-  const resource=await modelSlot(signal);
-  try{return await new Promise((resolve,reject)=>{
+ return (input,{signal}={})=>new Promise((resolve,reject)=>{
   if(!availableTtsVoiceRuntime()){reject(Error('AUDIO_TTS_PROVIDER_UNAVAILABLE'));return;}
   const body=Buffer.from(JSON.stringify(input));
   if(body.length>16384){reject(Error('AUDIO_TTS_INPUT_INVALID'));return;}
   const child=execFile(join(runtime,'.venv/bin/python'),['-I','-B',runner,runtime],{
    signal,cwd:runtime,timeout:180000,maxBuffer:4*1024*1024,encoding:'buffer',
    env:{HOME:homedir(),PATH:'/opt/homebrew/bin:/usr/bin:/bin',LANG:'en_US.UTF-8',HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'},
-  },(error,wav)=>error?reject(Error('AUDIO_TTS_PROVIDER_FAILED')):resolve({wav}));
-  child.stdin.on('error',()=>{});
-  child.stdin.end(body);
-  });}finally{await new Promise(resolve=>resource.close(resolve));}
- };
+  },(error,wav,stderr)=>error?reject(ttsVoiceFailure(error,stderr)):resolve({wav}));
+  child.stdin?.on('error',()=>{});
+  child.stdin?.end(body);
+ });
 }
