@@ -24,7 +24,7 @@ for(const presentation of ['quarter','pixel'])test('three distinct claims and pr
  const selection={presetId:motion,posePreset:'idle',assetSetSha256:'b'.repeat(64)};
  const payload={schemaVersion:'ngs.npc-animation.generate.v4',projectId:'binari',npcId,motionSelection:[selection],
   portrait:{sourceId:'named-idle-fixture',sourceSha256:'a'.repeat(64),officialRequestId:'request.official.'+'2'.repeat(64)},
-  animationNames:[{presetId:motion,name:'걷기'}]};
+  animationNames:[{presetId:motion,name:'걷기'}],presentations:[presentation]};
  const animation=animationForPreset(payload,motion,presentation),wire=canonical(payload),payloadSha256=sha(wire);
  db.prepare('INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,1,?,NULL)').run(officialRequestId,'binari',wire,payloadSha256,'npc.animation.generate-named',payload.schemaVersion,'planned');
  const stem='motion_'+motionSelectionSlot(animationSourceSlot(motion,presentation))+'_'+direction;
