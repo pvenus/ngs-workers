@@ -99,7 +99,8 @@ export async function runProduction({dbPath,taskId,officialRequestId,lane,pds,re
    db.exec('COMMIT');claim={taskId,officialRequestId,claimStamp:stamp,projectId:'binari',payloadSha256:r.payload_sha256};
   }catch(e){db.exec('ROLLBACK');throw e;}
   phase='read';const input=target.input,b=await pds.read(claim,signal);
-  need(exact(b,[...Object.keys(input),'basis','character','reference','width','height'])&&Object.keys(input).every(k=>b[k]===input[k])&&
+  need(exact(b,[...Object.keys(input),'basis','character','reference','width','height'])&&
+   canonical(Object.fromEntries(Object.keys(input).map(k=>[k,b[k]])))===canonical(input)&&
    /^[a-f0-9]{64}$/u.test(b.basis)&&exact(b.reference,['assetId','sha256','base64'])&&
    b.reference.assetId===b.reference.sha256+'.png'&&typeof b.reference.base64==='string'&&b.reference.base64.length<=Math.ceil(8*1024*1024/3)*4&&
    [b.width,b.height].every(x=>Number.isSafeInteger(x)&&x>0&&x<=4096));

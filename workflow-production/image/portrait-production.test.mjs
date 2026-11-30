@@ -48,3 +48,45 @@ test('image and postprocess claim distinct v2 tasks through existing production 
   assert.equal(b.stage,'quarter');assert.equal(b.sourceId,'standard-idle');return png;
  })).stage,'quarter');
 });
+
+for(const mismatch of [false,true])test(`direction repair validates JSON-roundtripped nested pins in both workers (mismatch=${mismatch})`,async t=>{
+ const folder=mkdtempSync(join(realpathSync(tmpdir()),'ngs-portrait-repair-'));
+ const dbPath=join(folder,'db.sqlite'),db=new DatabaseSync(dbPath);
+ t.after(()=>{db.close();rmSync(folder,{recursive:true,force:true});});chmodSync(dbPath,0o600);
+ db.exec(`CREATE TABLE workflow_runs(official_request_id,request_type,schema_version,state,reason,payload,payload_sha256,project_id,registered_at);
+ CREATE TABLE workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,depends_on_task_id,task_input,status,result_ref,updated_at,retry_count,save_started_at,portrait_read_owner_pid);`);
+ const officialRequestId='request.official.'+'a'.repeat(64);
+ const payload={npcId:'npc.fixture',projectId:'binari',schemaVersion:'ngs.npc-portrait-regenerate-direction.v1',
+  portrait:{sourceId:'standard-idle',sourceSha256:'b'.repeat(64),officialRequestId:'request.official.'+'c'.repeat(64)},
+  target:{direction:'e',sha256:'d'.repeat(64)},reference:{direction:'w',sha256:hash(png)},requirements:'다리 간격을 벌려 주세요.'};
+ const body=canonical(payload),requestType='npc.portrait.regenerate-direction';
+ db.prepare('INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,?,?,?)').run(officialRequestId,requestType,payload.schemaVersion,'planned',null,body,hash(body),'binari',1);
+ const graph=productionGraph(payload);assert.equal(graph.length,4);
+ for(const q of graph){
+  const id=k=>'workflow.task.'+hash(canonical([officialRequestId,k]));
+  db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,?,?,'pending',NULL,1,0,NULL,NULL)").run(id(q.key),officialRequestId,q.key,productionType,q.workerType,q.depends&&id(q.depends),canonical(q.input));
+ }
+ let renders=0;
+ for(const q of graph){
+  const lane=q.workerType,runner=lane==='image'?{nextProduction,runProduction}:post;
+  const resultRef=productionRef(q.input),target=runner.nextProduction(dbPath,lane);
+  const pds={async read(claim){
+   assert.equal(claim.payloadSha256,hash(body));
+   const decoded=JSON.parse(JSON.stringify(q.input));
+   if(mismatch)decoded.repair.reference.sha256='f'.repeat(64);
+   return {...decoded,basis:'e'.repeat(64),character:{},width:4,height:4,
+    reference:{sha256:hash(png),assetId:hash(png)+'.png',base64:png.toString('base64')}};
+  },async publish(claim,a){
+   assert.equal(a.sha256,hash(png));
+   db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(resultRef,claim.taskId);
+   return {ok:true,resultRef};
+  }};
+  const result=await runner.runProduction({...target,dbPath,lane,render:async b=>{
+   assert.equal(b.direction,'e');assert.equal(b.repair.requirements,payload.requirements);
+   renders++;return png;
+  },pds});
+  if(mismatch){assert.equal(result.state,'failed');assert.equal(result.phase,'read');assert.equal(renders,0);return;}
+  assert.equal(result.state,'completed');assert.equal(result.resultRef,resultRef);
+ }
+ assert.equal(renders,4);
+});
