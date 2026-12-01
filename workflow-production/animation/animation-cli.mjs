@@ -1,3 +1,4 @@
+import {chooseNpcI2v,executeNpcI2v,npcI2vPorts} from './npc-i2v-worker.mjs';
 import {handoffNpcRender,npcStageGraph,recoverNpcRender} from './npc-staged-animation.mjs';
 import {local} from './pds-http.mjs';
 import {npcAnimationFinalSchema} from './vendor/npc-motion-selection-v1/npc-animation-regenerate-envelope.mjs';
@@ -315,6 +316,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     ['prop',[propReady.ready()?choosePropAnimation(dbPath):null]],
     ['i2v',[i2vModel&&override?chooseI2V(dbPath):null]],
     ['cinematic',[cinematicReady.ready()?chooseCinematic(dbPath):null]],
+    ['npcI2v',[sequenceReady.ready()?chooseNpcI2v(dbPath):null]],
     ['sequence',[sequenceReady.ready()?chooseCinematicSequence(dbPath,{lane:'render'}):null]],
    ];
    const choice=oldestRunnable(dbPath,byLane.flatMap(([lane,tasks])=>tasks.filter(Boolean).map(task=>({...task,lane}))))[0];
@@ -351,6 +353,15 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     signal.throwIfAborted();
     const result=await executeCinematic(db,t,signal,{ports:cinematic,runI2V:job=>modelSlot.runI2V(job)});
     if(result.state==='completed'||result.state==='handed_off')console.log(JSON.stringify(result));
+    else if(result.state!=='stale')console.error(JSON.stringify(result));
+    if(result.rendererStop==='unknown')await invalidateReady();
+    idle=result.state==='stale'||result.rendererStop==='unknown';
+   }else if(lane==='npcI2v'){
+    modelSlot.assertKnown();
+    const ports=npcI2vPorts(local);
+    insist(await ports.ready(signal),'NPC_I2V_PDS_UNAVAILABLE');
+    const result=await executeNpcI2v(db,t,signal,{ports,runI2V:job=>modelSlot.runI2V(job)});
+    if(result.state==='completed')console.log(JSON.stringify(result));
     else if(result.state!=='stale')console.error(JSON.stringify(result));
     if(result.rendererStop==='unknown')await invalidateReady();
     idle=result.state==='stale'||result.rendererStop==='unknown';
