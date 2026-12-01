@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
-import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
+import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
 
@@ -42,6 +42,7 @@ function placeholder(width,height){
 }
 const reference=placeholder(400,400), refSha=sha(reference);
 const packed=placeholder(npcSheetGeometry.width,npcSheetGeometry.height);
+const legacyPacked=placeholder(legacySheetGeometry.width,legacySheetGeometry.height);
 import {nextSpritePostprocess,runSpritePostprocess} from '../postprocess/npc-spritesheet-postprocess.mjs';
 function pdsFor(direction,variant){
  return {
@@ -57,9 +58,9 @@ test('any selected image can run first; finish is paired only with its own raw P
  const {dbPath,d,db}=fixture(t),checkpointRoot=join(d,'checkpoint');
  const sent=[],pixel=[];
  const go=(dir,v)=>runNpcSpritesheetFromPath({dbPath,taskId:id(dir,v),officialRequestId:oid,pds:pdsFor(dir,v),checkpointRoot,
-  renderSpriteSheet:async input=>{assert.equal(input.variant,v);return packed;}});
+  renderSpriteSheet:async input=>{assert.equal(input.variant,v);return legacyPacked;}});
  const finish=(dir,v)=>runSpritePostprocess({dbPath,taskId:id(dir,v,true),officialRequestId:oid,checkpointRoot,
-  pack:async raw=>{assert.deepEqual(raw,packed);return packed;},
+  pack:async raw=>{assert.deepEqual(raw,legacyPacked);return legacyPacked;},
   renderScale:async input=>{pixel.push(input);return input.frames;},
   pds:{publish:async (claim,hash,artifact)=>{
    assert.equal(claim.taskId,id(dir,v,true));assert.equal(hash,refSha);assert.equal(artifact.variant,v);
@@ -82,13 +83,13 @@ test('any selected image can run first; finish is paired only with its own raw P
 });
 
 test('atlas keeps original offsets, touching artwork, and blank cells without judging poses',()=>{
- const {width,height}=npcSheetGeometry;
+ const {width,height}=legacySheetGeometry;
  const exact=Buffer.alloc(width*height*4);
  for(const [x,y] of [[0,0],[447,23],[448,23],[900,1045],[1343,1055]])exact[(y*width+x)*4+3]=255;
- assert.deepEqual(packSpriteRgba(exact,width,height),exact);
+ assert.deepEqual(packSpriteRgba(exact,width,height,legacySheetGeometry),exact);
  const w=672,h=528,raw=Buffer.alloc(w*h*4);
  for(const [x,y] of [[0,0],[20,90],[230,101],[671,527]])raw[(y*w+x)*4+3]=255;
- const normalized=packSpriteRgba(raw,w,h);
+ const normalized=packSpriteRgba(raw,w,h,legacySheetGeometry);
  const alpha=(x,y)=>normalized[(y*width+x)*4+3];
  assert.equal(normalized.length,width*height*4);
  assert.equal(alpha(0,0),255);
@@ -125,7 +126,7 @@ test('readiness file matches PDS feature proof and uses a private atomic marker'
 
 
 test('manual atlas moves clip only at their own cell and preserve all other RGBA samples',()=>{
- const {width:w,height:h}=npcSheetGeometry,raw=Buffer.alloc(w*h*4);
+ const {width:w,height:h}=legacySheetGeometry,raw=Buffer.alloc(w*h*4);
  const put=(x,y,c)=>raw.writeUInt32LE(c,(x+y*w)*4);
  put(446,1,0x87654321);put(447,1,0x88776655);put(448,1,0x11223344);put(896,1,0x99aabbcc);
  const offsets=Array.from({length:9},()=>({x:0,y:0}));offsets[0]={x:1,y:0};offsets[1]={x:-1,y:2};
@@ -143,9 +144,9 @@ test('pixel and split are independently claimable stages with own-edition prereq
  const run=(dir,v,stage)=>runSpritePostprocess({dbPath,taskId:id(dir,v,stage),officialRequestId:oid,stage,checkpointRoot,
   pack:async b=>{seen.push('pack');return b;},
   renderScale:async input=>{seen.push('pixel');return input.frames;},
-  cut:async b=>{assert.equal(b.length,packed.length);seen.push('cut');return Array.from({length:9},()=>placeholder(448,352));},
+  cut:async b=>{assert.equal(b.length,packed.length);seen.push('cut');return Array.from({length:12},()=>placeholder(448,448));},
   pds:{publish:async (_claim,_hash,a)=>{
-   assert.equal(a.frames.length,9);assert.equal(a.base64,undefined);
+   assert.equal(a.frames.length,12);assert.equal(a.base64,undefined);
    return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/${dir}/${v}/metadata.json`};
   }}});
  assert.equal((await image('se','pixel')).state,'completed');
@@ -159,19 +160,19 @@ test('pixel and split are independently claimable stages with own-edition prereq
  assert.deepEqual(seen,['pack','pixel','cut','pack','cut']);
  assert.equal(db.prepare("SELECT count(*) AS n FROM workflow_tasks WHERE status='pending'").get().n,35);
 });
-test('3x3 crop preserves the exact top-left and bottom-right samples of each cell and edits a single image',()=>{
+test('4x3 crop preserves the exact top-left and bottom-right samples of each cell and edits a single image',()=>{
  const {width:w,height:h}=npcSheetGeometry,raw=Buffer.alloc(w*h*4);
- for(let i=0;i<9;i++){
-  const x=(i%3)*448,y=Math.floor(i/3)*352;
+ for(let i=0;i<12;i++){
+  const x=(i%4)*448,y=Math.floor(i/4)*448;
   raw.writeUInt32LE(0xff000001+i,(y*w+x)*4);
-  raw.writeUInt32LE(0xffee0001+i,((y+351)*w+x+447)*4);
+  raw.writeUInt32LE(0xffee0001+i,((y+447)*w+x+447)*4);
  }
  const cut=cutSpriteRgba(raw,w,h);
- for(let i=0;i<9;i++){
+ for(let i=0;i<12;i++){
   assert.equal(cut[i].readUInt32LE(0),0xff000001+i);
   assert.equal(cut[i].readUInt32LE(cut[i].length-4),0xffee0001+i);
  }
- const shifted=translateFrameRgba(cut[1],448,352,{x:1,y:1});
+ const shifted=translateFrameRgba(cut[1],448,448,{x:1,y:1});
  assert.equal(shifted.readUInt32LE(0),0);
  assert.equal(shifted.readUInt32LE((448+1)*4),0xff000002);
  assert.equal(cut[0].readUInt32LE(0),0xff000001);

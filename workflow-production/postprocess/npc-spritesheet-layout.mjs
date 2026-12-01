@@ -9,7 +9,9 @@ const run=promisify(execFile);
 const signature=Buffer.from('89504e470d0a1a0a','hex'), maxBytes=8*1024*1024;
 const cellWidth=448, cellHeight=352;
 const columns=3,rows=3;
-export const npcSheetGeometry=Object.freeze({width:cellWidth*columns,height:cellHeight*rows,columns,rows,frameCount:columns*rows});
+export const legacySheetGeometry=Object.freeze({width:cellWidth*columns,height:cellHeight*rows,columns,rows,frameCount:columns*rows});
+export const npcSheetGeometry=Object.freeze({width:1792,height:1344,columns:4,rows:3,frameCount:12});
+export const sheetGeometryForSize=(w,h)=>[npcSheetGeometry,legacySheetGeometry].find(g=>g.width===w&&g.height===h);
 const bad=code=>Error('NPC_SPRITESHEET_'+code);
 export function pngSheetShape(raw,{rgba=true}={}){
  if(!Buffer.isBuffer(raw)||raw.length<57||raw.length>maxBytes||!raw.subarray(0,8).equals(signature)||
@@ -20,10 +22,10 @@ export function pngSheetShape(raw,{rgba=true}={}){
  return {width,height};
 }
 
-export function packSpriteRgba(pixel,w,h){
+export function packSpriteRgba(pixel,w,h,geometry=npcSheetGeometry){
  if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w>4096||h>4096||
     w*h>8_388_608||!Buffer.isBuffer(pixel)||pixel.length!==w*h*4)throw bad('SOURCE_LAYOUT_INVALID');
- const {width,height}=npcSheetGeometry;
+ const {width,height}=geometry;
  if(w===width&&h===height)return pixel;
  const scale=Math.min(width/w,height/h);
  const tw=Math.max(1,Math.round(w*scale)),th=Math.max(1,Math.round(h*scale));
@@ -38,24 +40,24 @@ export function packSpriteRgba(pixel,w,h){
  return out;
 }
 
-export async function packSpritesheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',transform=packSpriteRgba}={}){
+export async function packSpritesheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',transform=packSpriteRgba,geometry=npcSheetGeometry}={}){
  const {width:w,height:h}=pngSheetShape(raw), d=await mkdtemp(join(tmpdir(),'npc-spritesheet-'));
  try{
   const src=join(d,'generated.png'), buf=join(d,'rgba'), dst=join(d,'sheet.png');
   await writeFile(src,raw,{flag:'wx',mode:0o600});
   const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-threads','1','-i',src,'-frames:v','1','-f','rawvideo',
     '-pix_fmt','rgba','-threads','1','pipe:1'],{signal,timeout:30000,maxBuffer:w*h*4+4096,encoding:'buffer'});
-  await writeFile(buf,transform(stdout,w,h),{flag:'wx',mode:0o600});
-  await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',npcSheetGeometry.width+'x'+npcSheetGeometry.height,'-i',buf,
+  await writeFile(buf,transform(stdout,w,h,geometry),{flag:'wx',mode:0o600});
+  await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',geometry.width+'x'+geometry.height,'-i',buf,
    '-frames:v','1','-pix_fmt','rgba','-threads','1','-compression_level','8',dst],{signal,timeout:30000,maxBuffer:65536});
   const packed=await readFile(dst),shape=pngSheetShape(packed);
-  if(shape.width!==npcSheetGeometry.width||shape.height!==npcSheetGeometry.height)throw bad('OUTPUT_LAYOUT_INVALID');
+  if(shape.width!==geometry.width||shape.height!==geometry.height)throw bad('OUTPUT_LAYOUT_INVALID');
   return packed;
  }finally{await rm(d,{recursive:true,force:true});}
 }
 
 export function translateSpriteRgba(pixel,w,h,offsets){
- if(w!==npcSheetGeometry.width||h!==npcSheetGeometry.height||!Buffer.isBuffer(pixel)||pixel.length!==w*h*4||
+ if(w!==legacySheetGeometry.width||h!==legacySheetGeometry.height||!Buffer.isBuffer(pixel)||pixel.length!==w*h*4||
     !Array.isArray(offsets)||offsets.length!==9||!offsets.every(o=>Number.isInteger(o?.x)&&Number.isInteger(o?.y)&&
     Math.abs(o.x)<=cellWidth&&Math.abs(o.y)<=cellHeight))throw bad('EDIT_INPUT_INVALID');
  const out=Buffer.alloc(pixel.length);
@@ -73,18 +75,20 @@ export function translateSpriteRgba(pixel,w,h,offsets){
 
 // Copy cells row-major without detecting subjects, adjusting poses, or touching colors.
 export function cutSpriteRgba(pixels,w,h){
- if(w!==npcSheetGeometry.width||h!==npcSheetGeometry.height||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4)throw bad('SPLIT_LAYOUT_INVALID');
- return Array.from({length:9},(_,i)=>{
-  const frame=Buffer.alloc(cellWidth*cellHeight*4);
-  for(let y=0;y<cellHeight;y++){
-   const p=((Math.floor(i/3)*cellHeight+y)*w+(i%3)*cellWidth)*4;
-   pixels.copy(frame,y*cellWidth*4,p,p+cellWidth*4);
+ const g=sheetGeometryForSize(w,h);
+ if(!g||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4)throw bad('SPLIT_LAYOUT_INVALID');
+ const cw=w/g.columns,ch=h/g.rows;
+ return Array.from({length:g.frameCount},(_,i)=>{
+  const frame=Buffer.alloc(cw*ch*4);
+  for(let y=0;y<ch;y++){
+   const p=((Math.floor(i/g.columns)*ch+y)*w+(i%g.columns)*cw)*4;
+   pixels.copy(frame,y*cw*4,p,p+cw*4);
   }
   return frame;
  });
 }
 export function translateFrameRgba(pixels,w,h,{x,y}){
- if(w!==cellWidth||h!==cellHeight||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4||
+ if(w!==448||![352,448].includes(h)||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4||
     !Number.isInteger(x)||!Number.isInteger(y)||Math.abs(x)>w||Math.abs(y)>h)throw bad('EDIT_INPUT_INVALID');
  const out=Buffer.alloc(pixels.length),lo=Math.max(0,-x),hi=Math.min(w,w-x);
  if(lo>=hi)return out;
@@ -92,19 +96,19 @@ export function translateFrameRgba(pixels,w,h,{x,y}){
   pixels.copy(out,((j+y)*w+lo+x)*4,(j*w+lo)*4,(j*w+hi)*4);
  return out;
 }
-async function framePngs(raw,transform,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+async function framePngs(raw,transform,outputSize,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
  const {width:w,height:h}=pngSheetShape(raw), d=await mkdtemp(join(tmpdir(),'npc-sprite-frames-'));
  try{
   const src=join(d,'source.png'),channels=join(d,'rgba');
   await writeFile(src,raw,{flag:'wx',mode:0o600});
   const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-threads','1','-i',src,'-frames:v','1','-f','rawvideo',
     '-pix_fmt','rgba','-threads','1','pipe:1'],{signal,timeout:30000,maxBuffer:w*h*4+4096,encoding:'buffer'});
-  const frames=transform(stdout,w,h);
+  const frames=transform(stdout,w,h),[fw,fh]=outputSize(w,h);
   await writeFile(channels,Buffer.concat(frames),{flag:'wx',mode:0o600});
-  await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',cellWidth+'x'+cellHeight,'-i',channels,
+  await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',fw+'x'+fh,'-i',channels,
     '-frames:v',String(frames.length),'-start_number','0','-pix_fmt','rgba','-threads','1','-compression_level','8',join(d,'frame-%d.png')],{signal,timeout:30000,maxBuffer:65536});
   return await Promise.all(frames.map((_,i)=>readFile(join(d,'frame-'+i+'.png'))));
  }finally{await rm(d,{recursive:true,force:true});}
 }
-export const cutSpritesheet=(raw,options)=>framePngs(raw,cutSpriteRgba,options);
-export const translateFrame=async(raw,offset,options)=>(await framePngs(raw,(bytes,w,h)=>[translateFrameRgba(bytes,w,h,offset)],options))[0];
+export const cutSpritesheet=(raw,options)=>framePngs(raw,cutSpriteRgba,(w,h)=>{const g=sheetGeometryForSize(w,h);return [w/g.columns,h/g.rows];},options);
+export const translateFrame=async(raw,offset,options)=>(await framePngs(raw,(bytes,w,h)=>[translateFrameRgba(bytes,w,h,offset)],(w,h)=>[w,h],options))[0];
