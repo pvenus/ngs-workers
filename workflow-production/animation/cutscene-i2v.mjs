@@ -1,4 +1,5 @@
 /** One full-scene I2V clip. Renderer ownership belongs to the resident animation worker. */
+import {NPC_I2V_CANVAS} from './i2v-wan-graph.mjs';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {mkdir, mkdtemp, open, realpath, rm, stat, writeFile} from 'node:fs/promises';
@@ -51,15 +52,16 @@ export async function fitNpcI2vInput(source,dir,stage,signal,invoke=callEncoder)
  png(source,maxImageBytes);
  const input=join(dir,'npc-i2v-source.png'),output=join(dir,'npc-i2v-canvas.png');
  await writeFile(input,source,{mode:0o600,flag:'wx'});
- const filter='scale=480:320:force_original_aspect_ratio=decrease:flags='+
-  (stage==='pixel'?'neighbor':'lanczos')+',pad=480:320:(ow-iw)/2:(oh-ih)/2:color=0x222222,setsar=1';
+ const {width,height,contain,topOffset}=NPC_I2V_CANVAS;
+ const filter=`scale=${contain}:${contain}:force_original_aspect_ratio=decrease:flags=${stage==='pixel'?'neighbor':'lanczos'},`+
+  `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2-${topOffset}:color=black,setsar=1`;
  await invoke('ffmpeg',['-hide_banner','-loglevel','error','-nostdin','-n','-i',input,
   '-vf',filter,'-frames:v','1','-threads','1','-update','1',output],signal);
  const fd=await open(output,'r');
  try{
   const a=await fd.stat();require(a.isFile()&&a.size>0&&a.size<=maxImageBytes,'INPUT_CANVAS_SIZE');
   const b=await fd.readFile(),m=png(b,maxImageBytes);
-  require(m.width===480&&m.height===320,'INPUT_CANVAS_GEOMETRY');return b;
+  require(m.width===width&&m.height===height,'INPUT_CANVAS_GEOMETRY');return b;
  }finally{await fd.close();}
 }
 

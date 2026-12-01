@@ -23,10 +23,11 @@ export const WAN_I2V_LENGTH=45; // 4k+1.
 const NEGATIVE='flicker, abrupt cuts, extra limbs, duplicate characters, text, watermark';
 const CFG=3.5;
 export const NPC_I2V_DRAFT='npc-i2v-draft-q4-v1';
+export const NPC_I2V_CANVAS=Object.freeze({width:384,height:384,contain:336,topOffset:4});
 
 export function buildWanI2VGraph({width,height,motionPrompt,seed=417,length=WAN_I2V_LENGTH,profile}={}){
  const draft=profile===NPC_I2V_DRAFT;
- if(profile!==undefined&&(!draft||width!==480||height!==320||length!==17))throw Error('I2V_WAN_PROFILE_INVALID');
+ if(profile!==undefined&&(!draft||width!==NPC_I2V_CANVAS.width||height!==NPC_I2V_CANVAS.height||length!==17))throw Error('I2V_WAN_PROFILE_INVALID');
  const [STEPS,SPLIT,SHIFT]=draft?[4,2,7]:[20,10,5];
  const dimension=v=>Number.isInteger(v)&&v>=128&&v<=512&&v%32===0;
  if(![WAN_I2V_LENGTH,WAN_I2V_SHORT_LENGTH].includes(length)||!dimension(width)||!dimension(height)||!Number.isSafeInteger(seed)||seed<0||

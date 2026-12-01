@@ -1,4 +1,4 @@
-import {NPC_I2V_DRAFT} from './i2v-wan-graph.mjs';
+import {NPC_I2V_DRAFT,NPC_I2V_CANVAS} from './i2v-wan-graph.mjs';
 import {backgroundQhdBytes,backgroundQhdWan,isBackgroundQhd} from './background-qhd.mjs';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
@@ -186,7 +186,7 @@ export function createWanI2V({binding,ports={}}){
     const sourceShape=png(source,framing===WAN_I2V_CINEMATIC_FRAMING?maxImageBytes:backgroundQhdBytes);
     need(source.length<=maxImageBytes||isBackgroundQhd(sourceShape.width,sourceShape.height),'I2V_BACKGROUND_QHD_SOURCE_BYTES');
     need(framing===undefined||framing===WAN_I2V_CINEMATIC_FRAMING,'I2V_FRAMING_INVALID');
-    const shape=profile===NPC_I2V_DRAFT?{width:480,height:320}:framing===WAN_I2V_CINEMATIC_FRAMING?WAN_I2V_CINEMATIC_SIZE:isBackgroundQhd(sourceShape.width,sourceShape.height)?backgroundQhdWan:resolution(sourceShape);
+    const shape=profile===NPC_I2V_DRAFT?{width:NPC_I2V_CANVAS.width,height:NPC_I2V_CANVAS.height}:framing===WAN_I2V_CINEMATIC_FRAMING?WAN_I2V_CINEMATIC_SIZE:isBackgroundQhd(sourceShape.width,sourceShape.height)?backgroundQhdWan:resolution(sourceShape);
     await verify(binding,cache);
     const scratch=await realpath(dir);
     const engine=join(scratch,'i2v-comfy'),models=join(engine,'models'),custom=join(engine,'custom_nodes'),input=join(engine,'input'),out=join(engine,'output');

@@ -7,7 +7,7 @@ import {png,maxImageBytes} from './i2v-worker.mjs';
 import {createCutsceneRenderer,MAX_CUTSCENE_MP4_BYTES,encodeCutscene,fitNpcI2vInput} from './cutscene-i2v.mjs';
 
 import {npcI2vType,npcI2vSchema,npcI2vKey,npcI2vTask,npcI2vResultRef,npcI2vReferenceInfo,validateNpcI2v} from './npc-i2v-contract.mjs';
-import {NPC_I2V_DRAFT} from './i2v-wan-graph.mjs';
+import {NPC_I2V_DRAFT,NPC_I2V_CANVAS} from './i2v-wan-graph.mjs';
 const cinematicRequestType=npcI2vType,cinematicRequestSchema=npcI2vSchema;
 const cinematicTaskType=npcI2vTask,cinematicTaskKey=npcI2vKey;
 const cinematicPath='/v1/npcs/ownership/workflow-i2v',cinematicCapability='workflow.npc-i2v-write.v1';
@@ -90,7 +90,7 @@ export function npcI2vSeed(officialRequestId){
 function mp4Artifact(v,sourceSha256,seed){
  const size=v?.bytes;
  require(Buffer.isBuffer(size)&&size.length>=24&&size.length<=MAX_CUTSCENE_MP4_BYTES&&size.toString('ascii',4,8)==='ftyp'&&
-  hash(v.sha256)&&sha(size)===v.sha256&&v.sourceSha256===sourceSha256&&v.mimeType==='video/mp4'&&v.fps===16&&v.frameCount===17&&v.width===480&&v.height===320&&
+  hash(v.sha256)&&sha(size)===v.sha256&&v.sourceSha256===sourceSha256&&v.mimeType==='video/mp4'&&v.fps===16&&v.frameCount===17&&v.width===NPC_I2V_CANVAS.width&&v.height===NPC_I2V_CANVAS.height&&
   [v.width,v.height].every(n=>Number.isSafeInteger(n)&&n>=128&&n<=512&&n%32===0),'NPC_I2V_MP4_BINDING');
  return {sha256:v.sha256,bytes:size.length,mimeType:v.mimeType,width:v.width,height:v.height,
   fps:v.fps,frameCount:v.frameCount,seed,base64:size.toString('base64')};
