@@ -15,7 +15,7 @@ export function startSpriteSheetReadiness(root,{clock=Date.now,intervalMs=45000,
   const temp=marker+'.'+randomUUID();
   try{
    accessSync(ffmpeg,constants.X_OK);
-   const data=JSON.stringify({schemaVersion:'workflow.npc-spritesheet-renderer-ready.v2',provider:'codex-native-imagegen',checkedAt:clock()});
+   const data=JSON.stringify({schemaVersion:'workflow.npc-spritesheet-renderer-ready.v3',provider:'codex-native-imagegen',checkedAt:clock()});
    writeFileSync(temp,data,{flag:'wx',mode:0o600});
    renameSync(temp,marker);last=data;
   }catch{remove();try{unlinkSync(temp);}catch{}}

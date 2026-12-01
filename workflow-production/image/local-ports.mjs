@@ -165,9 +165,6 @@ export function localPorts({transport=requestLocalJson}={}){
   async readNpcSpritesheetAsset(claim,signal){
    return await transport({port:8030,path:npcSpritesheetPath+'/asset',method:'POST',body:{claim},deadline:20000,signal,responseLimit:8*1024*1024,propAsset:true});
   },
-  async publishNpcSpritesheet(claim,referenceSha256,artifacts){
-   return await transport({port:8030,path:npcSpritesheetPath,method:'POST',body:{claim,referenceSha256,artifacts},deadline:120000});
-  },
   async readMotionImage(claim,signal){
    return transport({port:8030,path:motionImagePath+'/read',method:'POST',body:{claim},deadline:5000,signal});
   },

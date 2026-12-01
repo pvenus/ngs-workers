@@ -6,12 +6,13 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
-import {packSpriteRgba,npcSheetGeometry,pngSheetShape} from './npc-spritesheet-layout.mjs';
+import {packSpriteRgba,npcSheetGeometry,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
 
 const oid='request.official.'+'a'.repeat(64);
-const id=d=>'workflow.task.'+sha(canonical([oid,'npc_spritesheet_'+d]));
+const key=(d,v,finish=false)=>'npc_spritesheet_'+d+'_'+v+(finish?'_postprocess':'');
+const id=(...args)=>'workflow.task.'+sha(canonical([oid,key(...args)]));
 const request={schemaVersion:'ngs.npc-animation-spritesheet.v1',projectId:'binari',npcId:'npc.seojin',name:'강공격',portraitName:'standard-combat',
  variants:['quarter','pixel'],motionPrompt:'큰 검을 휘두르고 회수하는 제자리 동작'};
 function fixture(t,payload=request){
@@ -19,16 +20,18 @@ function fixture(t,payload=request){
  chmodSync(dbPath,0o600);
  t.after(()=>{db.close();rmSync(d,{recursive:true,force:true});});
  db.exec(`CREATE TABLE workflow_runs(official_request_id TEXT PRIMARY KEY,state TEXT,registered_at INTEGER,
-   request_type TEXT, project_id TEXT, schema_version TEXT, payload TEXT, payload_sha256 TEXT);
+   request_type TEXT, project_id TEXT, schema_version TEXT, payload TEXT, payload_sha256 TEXT,reason TEXT);
   CREATE TABLE workflow_tasks(task_id TEXT PRIMARY KEY,official_request_id TEXT,
    task_key TEXT,task_type TEXT,worker_type TEXT,status TEXT,retry_count INTEGER DEFAULT 0,updated_at INTEGER DEFAULT 1,
    result_ref TEXT,task_input TEXT,depends_on_task_id TEXT);`);
  const body=canonical(payload);
- db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',1,'npc.animation.spritesheet','binari',?,?,?)")
+ db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',1,'npc.animation.spritesheet','binari',?,?,?,NULL)")
   .run(oid,payload.schemaVersion,body,sha(body));
- const add=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id) VALUES(?,?,?,?,'image','pending',?,?)");
- for(const [i,direction] of spriteDirections.entries())add.run(id(direction),oid,'npc_spritesheet_'+direction,npcSpritesheetOperation,
-  canonical({...payload,direction}),i?id(spriteDirections[i-1]):null);
+ const add=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id) VALUES(?,?,?,?,?,'pending',?,?)");
+ for(const direction of spriteDirections)for(const variant of payload.variants)for(const finish of [false,true]){
+  add.run(id(direction,variant,finish),oid,key(direction,variant,finish),finish?'npc.animation.spritesheet.postprocess':npcSpritesheetOperation,
+   finish?'postprocess':'image',canonical({...payload,direction,variant}),finish?id(direction,variant):null);
+ }
  return {d,dbPath,db};
 }
 function placeholder(width,height){
@@ -39,65 +42,43 @@ function placeholder(width,height){
 }
 const reference=placeholder(400,400), refSha=sha(reference);
 const packed=placeholder(npcSheetGeometry.width,npcSheetGeometry.height);
-function pdsFor(payload,direction,{publish=true,stage=(payload.variants.includes('quarter')?'sprite-quarter':'sprite-pixel')}={}){
- const referenceDirection=direction==='e'?'se':direction==='w'?'sw':direction;
+import {nextSpritePostprocess,runSpritePostprocess} from '../postprocess/npc-spritesheet-postprocess.mjs';
+function pdsFor(direction,variant){
  return {
   readNpcSpritesheet:async claim=>{
-   assert.equal(claim.taskId,id(direction));assert.equal(claim.payloadSha256,sha(canonical(payload)));
-   return {...payload,direction,referenceSha256:refSha,reference:{referencePath:'npcs/npc.seojin/assets/portraits/test.png',sha256:refSha,direction:referenceDirection,stage}};
+   assert.deepEqual(Object.keys(claim).sort(),['claimStamp','officialRequestId','payloadSha256','projectId','taskId']);
+   return {...request,variants:[variant],direction,referenceSha256:refSha,reference:{
+    referencePath:'npcs/npc.seojin/assets/portraits/test.png',sha256:refSha,direction:direction==='w'?'sw':direction,stage:'original'}};
   },
-  readNpcSpritesheetAsset:async()=>reference,
-  publishNpcSpritesheet:async(claim,referenceSha256,artifacts)=>{
-   assert.equal(referenceSha256,refSha);
-   assert.deepEqual(artifacts.map(x=>x.variant),payload.variants);
-   for(const a of artifacts)assert.deepEqual(a,{variant:a.variant,base64:packed.toString('base64'),sha256:sha(packed),bytes:packed.length,...npcSheetGeometry});
-   return publish?{ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/${direction}/metadata.json`}:null;
-  }
+  readNpcSpritesheetAsset:async()=>reference
  };
 }
-
-test('eight direction chain is sequential; both variants use two serial native calls and one verified publication per direction',async t=>{
- const {dbPath,db}=fixture(t);
- const seen=[];
- let rendering=false,active=0;
- for(const [i,direction] of spriteDirections.entries()){
-  assert.equal(nextNpcSpritesheetFromPath(dbPath).taskId,id(direction));
-  const pds=pdsFor(request,direction);
-  if(i+1<spriteDirections.length)assert.equal((await runNpcSpritesheetFromPath({dbPath,taskId:id(spriteDirections[i+1]),officialRequestId:oid,pds})).state,'not_claimable');
-  const result=await runNpcSpritesheetFromPath({dbPath,taskId:id(direction),officialRequestId:oid,pds,
-   renderSpriteSheet:async args=>{
-    assert.equal(args.direction,direction);
-    assert.equal(args.referenceDirection,direction==='e'?'se':direction==='w'?'sw':direction);
-    assert.equal(rendering,false);rendering=true;active++;
-    assert.equal(active,1);await new Promise(r=>setImmediate(r));
-    seen.push([args.direction,args.variant]);rendering=false;active--;
-    return packed;
-   },packSheet:async bytes=>bytes});
-  assert.equal(result.state,'completed');
- }
- assert.deepEqual(seen,spriteDirections.flatMap(d=>request.variants.map(v=>[d,v])));
- assert.equal(nextNpcSpritesheetFromPath(dbPath),null);
- assert.equal(db.prepare("SELECT count(*) AS n FROM workflow_tasks WHERE status='completed'").get().n,8);
-});
-
-test('pixel-only creates one native call; lost publication proof pauses chain without repeating generation',async t=>{
- const payload={...request,variants:['pixel']};
- const {dbPath,db}=fixture(t,payload);let calls=0;
- const args={dbPath,taskId:id('n'),officialRequestId:oid,pds:pdsFor(payload,'n',{publish:false}),
-  renderSpriteSheet:async input=>{assert.equal(input.variant,'pixel');calls++;return packed;},packSheet:async b=>b};
- assert.equal((await runNpcSpritesheetFromPath(args)).state,'requires_reconciliation');
- assert.equal((await runNpcSpritesheetFromPath(args)).state,'not_claimable');
- assert.equal(calls,1);assert.equal(nextNpcSpritesheetFromPath(dbPath),null);
- assert.equal(db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(id('n')).status,'running');
-});
-
-test('existing directional original fallback remains a valid atlas source',async t=>{
- const payload={...request,variants:['quarter']};
- const {dbPath}=fixture(t,payload);
- let calls=0;
- const result=await runNpcSpritesheetFromPath({dbPath,taskId:id('n'),officialRequestId:oid,pds:pdsFor(payload,'n',{stage:'original'}),
-  renderSpriteSheet:async()=>{calls++;return packed;},packSheet:async b=>b});
- assert.equal(result.state,'completed');assert.equal(calls,1);
+test('any selected image can run first; finish is paired only with its own raw PNG, pixel uses V2V stage',async t=>{
+ const {dbPath,d,db}=fixture(t),checkpointRoot=join(d,'checkpoint');
+ const sent=[],pixel=[];
+ const go=(dir,v)=>runNpcSpritesheetFromPath({dbPath,taskId:id(dir,v),officialRequestId:oid,pds:pdsFor(dir,v),checkpointRoot,
+  renderSpriteSheet:async input=>{assert.equal(input.variant,v);return packed;}});
+ const finish=(dir,v)=>runSpritePostprocess({dbPath,taskId:id(dir,v,true),officialRequestId:oid,checkpointRoot,
+  pack:async raw=>{assert.deepEqual(raw,packed);return packed;},
+  renderScale:async input=>{pixel.push(input);return input.frames;},
+  pds:{publish:async (claim,hash,artifact)=>{
+   assert.equal(claim.taskId,id(dir,v,true));assert.equal(hash,refSha);assert.equal(artifact.variant,v);
+   sent.push([dir,v]);return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/${dir}/${v}/metadata.json`};
+  }}});
+ assert.ok(nextNpcSpritesheetFromPath(dbPath));
+ assert.equal(nextSpritePostprocess(dbPath),null);
+ assert.equal((await finish('w','pixel')).state,'not_claimable');
+ assert.equal((await go('w','pixel')).state,'completed');
+ assert.equal((await finish('n','pixel')).state,'not_claimable');
+ assert.equal((await finish('w','quarter')).state,'not_claimable');
+ assert.equal(nextSpritePostprocess(dbPath).taskId,id('w','pixel',true));
+ assert.equal((await finish('w','pixel')).state,'completed');
+ assert.equal((await go('n','quarter')).state,'completed');
+ assert.equal((await finish('n','quarter')).state,'completed');
+ assert.equal(pixel.length,1);assert.equal(pixel[0].pixelPostprocess,true);
+ assert.deepEqual(sent,[['w','pixel'],['n','quarter']]);
+ assert.equal(db.prepare("SELECT count(*) AS n FROM workflow_tasks WHERE status='pending'").get().n,28);
+ assert.throws(()=>statSync(join(checkpointRoot,oid)),{code:'ENOENT'});
 });
 
 test('layout copies all 9 transparent cells at one anchor and fails closed on missing or overlapping poses',()=>{
@@ -124,15 +105,15 @@ test('layout copies all 9 transparent cells at one anchor and fails closed on mi
  assert.deepEqual(pngSheetShape(placeholder(1344,1056)),{width:1344,height:1056});
 });
 
-test('existing image port uses claim-scoped exact read, binary asset, and publish routes',async()=>{
+test('existing image port uses claim-scoped exact read and binary asset routes',async()=>{
  const calls=[];
  const pds=localPorts({transport:async x=>{calls.push(x);return {enabled:true,schemaVersion:'workflow.npc-spritesheet-write.v1'};}});
- const claim={taskId:id('n')};
+ const claim={taskId:id('n','quarter')};
  assert.equal(await pds.capability(undefined,npcSpritesheetOperation),true);
- await pds.readNpcSpritesheet(claim);await pds.readNpcSpritesheetAsset(claim);await pds.publishNpcSpritesheet(claim,refSha,[]);
+ await pds.readNpcSpritesheet(claim);await pds.readNpcSpritesheetAsset(claim);
  assert.deepEqual(calls.map(({method,path,body})=>({method,path,body})),[
   {method:'GET',path:npcSpritesheetPath,body:undefined},{method:'POST',path:npcSpritesheetPath+'/read',body:{claim}},
-  {method:'POST',path:npcSpritesheetPath+'/asset',body:{claim}},{method:'POST',path:npcSpritesheetPath,body:{claim,referenceSha256:refSha,artifacts:[]}}]);
+  {method:'POST',path:npcSpritesheetPath+'/asset',body:{claim}}]);
  assert.equal(calls[2].propAsset,true);
 });
 
@@ -142,7 +123,7 @@ test('readiness file matches PDS feature proof and uses a private atomic marker'
  t.after(()=>{worker.close();rmSync(d,{recursive:true,force:true});});
  worker.setReady(true);
  assert.equal(statSync(p).mode&0o777,0o600);
- assert.deepEqual(JSON.parse(readFileSync(p)),{schemaVersion:'workflow.npc-spritesheet-renderer-ready.v2',provider:'codex-native-imagegen',checkedAt:1234});
+ assert.deepEqual(JSON.parse(readFileSync(p)),{schemaVersion:'workflow.npc-spritesheet-renderer-ready.v3',provider:'codex-native-imagegen',checkedAt:1234});
  worker.setReady(false);
  assert.throws(()=>statSync(p),{code:'ENOENT'});
 });
