@@ -55,7 +55,7 @@ test('Wan supports the compact 17-frame model-aligned graph without changing the
 
 test('NPC I2V Q4 draft profile changes only the scoped graph and retains two Q4 experts',async()=>{
  const {buildWanI2VGraph,NPC_I2V_DRAFT}=await import('./i2v-wan-graph.mjs');
- const input={width:416,height:416,length:17,motionPrompt:'One visible sword sweep.'};
+ const input={width:480,height:480,length:17,motionPrompt:'One visible sword sweep.'};
  const draft=buildWanI2VGraph({...input,profile:NPC_I2V_DRAFT});
  assert.deepEqual([draft['9'].inputs.steps,draft['9'].inputs.end_at_step,draft['7'].inputs.shift],[4,2,7]);
  assert.match(draft['1'].inputs.unet_name,/Q4_K_M/);assert.match(draft['12'].inputs.unet_name,/Q4_K_M/);
