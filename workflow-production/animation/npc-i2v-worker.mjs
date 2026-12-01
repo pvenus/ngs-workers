@@ -102,7 +102,7 @@ export async function executeNpcI2v(db,t,signal,{ports,runI2V,encode}){
  const found=claimNpcI2v(db,t);
  if(!found)return {state:'stale',taskId:t.taskId};
  const {claim,p,row}=found;
- const seed=npcI2vSeed(t.officialRequestId);
+ const seed=p.seed??npcI2vSeed(t.officialRequestId);
  const current=()=>{
   const next=candidate(db,t,claim.claimStamp);
   require(next&&['payload','task_input','payload_sha256','registered_at'].every(k=>row[k]===next.row[k]),'NPC_I2V_CLAIM_CHANGED');
