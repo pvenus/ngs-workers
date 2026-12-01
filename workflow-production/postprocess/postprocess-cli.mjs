@@ -1,4 +1,4 @@
-import {nextSpritePostprocess,runSpritePostprocess,spritePostprocessPorts} from './npc-spritesheet-postprocess.mjs';
+import {nextSpritePostprocess,runSpritePostprocess,spritePostprocessPorts,nextSpriteEdit,runSpriteEdit,spriteEditPorts} from './npc-spritesheet-postprocess.mjs';
 import {nextNpcStage,runNpcStage,sweepNpcCheckpoints} from '../animation/npc-staged-animation.mjs';
 import {readFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
@@ -40,7 +40,7 @@ async function main(){
  const db=new DatabaseSync(options.dbPath);
  protectSchema(db);db.exec('PRAGMA busy_timeout=5000');
  const sequence=cinematicSequencePorts(local),checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints');
- const pds=postprocessPorts(),presetPds=presetPostprocessPorts(),spritePds=spritePostprocessPorts();
+ const pds=postprocessPorts(),presetPds=presetPostprocessPorts(),spritePds=spritePostprocessPorts(),spriteEditPds=spriteEditPorts();
  const propPds=propStagePorts();
  const bgPds=backgroundPixelPorts();
  const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts(),productionPds=productionPorts();
@@ -87,8 +87,9 @@ async function main(){
     const finish=renderSequencePixel&&chooseCinematicSequence(options.dbPath,{lane:'finish'});
     const finishReady=Boolean(finish)&&await sequence.ready(stop.signal);
     const npcFinish=renderScale&&nextNpcStage(options.dbPath,'finish');
+    const spriteEdit=nextSpriteEdit(options.dbPath);
     const spriteFinish=renderScale&&nextSpritePostprocess(options.dbPath);
-    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady||effectReady||productionReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish);
+    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady||effectReady||productionReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;
     const available=!stop.signal.aborted;
@@ -96,6 +97,7 @@ async function main(){
     if(available&&productionReady)recoverProductionReads(options.dbPath,'postprocess');
     const production=available&&productionReady&&nextProduction(options.dbPath,'postprocess');
     if(effect)result=await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal});
+    else if(available&&spriteEdit)result=await runSpriteEdit({...options,...spriteEdit,pds:spriteEditPds,signal:stop.signal});
     else if(available&&spriteFinish)result=await runSpritePostprocess({...options,...spriteFinish,pds:spritePds,renderScale,signal:stop.signal});
     else if(available&&npcFinish)result=await runNpcStage({db,job:npcFinish,stage:'finish',local,signal:stop.signal,
      render:(out,presentation,signal)=>renderScale({...out,outputWidth:384,outputHeight:216,pixelPostprocess:presentation==='pixel',signal})});

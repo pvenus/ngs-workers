@@ -1,6 +1,6 @@
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {titleUpdateRoot} from './title-contract.mjs';
-import {fileUpdateType,fileUpdateSchema,fileUpdateTaskKey,fileUpdateRef,validFileUpdate} from './file-update-envelope.mjs';
+import {fileUpdateType,fileUpdateSchema,fileUpdateTaskKey,fileUpdateRef,spriteUpdateRoot,validFileUpdate} from './file-update-envelope.mjs';
 /** Metadata-only file worker. No frame reads/writes and no model or encoder imports. */
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
@@ -62,13 +62,15 @@ function tx(db,fn){
  catch(e){db.exec('ROLLBACK');throw e;}
 }
 function candidate(db,t,m,stamp){
+ const lane=t.spriteEdit?'postprocess':workerType;
  const running=stamp!==undefined;
  const row=db.prepare(`SELECT t.*,r.payload,r.payload_sha256,r.registered_at
   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${scope}
   AND t.task_id=? AND t.official_request_id=? AND ${running?"t.status='running' AND t.updated_at=?":workflowTaskEligibleSql(db, 't')}`)
-  .get(projectId,t.operation,m.schema,workerType,t.operation,m.key,t.taskId,t.officialRequestId,...(running?[stamp]:[]));
+  .get(projectId,t.operation,m.schema,lane,t.operation,m.key,t.taskId,t.officialRequestId,...(running?[stamp]:[]));
  if(!row)return null;
  const p=JSON.parse(row.payload);
+ if(Boolean(t.spriteEdit)!==(t.operation===fileUpdateType&&p.target?.root===spriteUpdateRoot))return null;
  require(exact(p,['schemaVersion','projectId',...m.keys])&&p.schemaVersion===m.schema&&p.projectId===projectId&&
   m.valid(p,t.officialRequestId)&&canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
  const input=Object.fromEntries(m.keys.map(k=>[k,p[k]]));
@@ -92,9 +94,9 @@ function claimMutation(db,t,m){
  });
 }
 
-export async function runManifestMutationFromPath({dbPath,officialRequestId,taskId,pds,signal,operation=playbackType}){
+export async function runManifestMutationFromPath({dbPath,officialRequestId,taskId,pds,signal,operation=playbackType,spriteEdit=false}){
  const m=Object.hasOwn(mutations,operation)?mutations[operation]:null;
- const write=(claim)=>operation===fileUpdateType?pds.updateExactMetadata(claim):
+ const write=(claim,input)=>operation===fileUpdateType?pds.updateExactMetadata(claim,input,signal):
   operation===playbackType?pds.updateCinematicPlayback(claim):pds.archiveExactSelection(operation,claim);
  require(m&&(operation===fileUpdateType?typeof pds?.updateExactMetadata==='function':operation===playbackType?typeof pds?.updateCinematicPlayback==='function':typeof pds?.archiveExactSelection==='function'),'CINEMATIC_PLAYBACK_PORT_REQUIRED');
  if(signal?.aborted)return {state:'not_claimable',taskId};
@@ -102,7 +104,7 @@ export async function runManifestMutationFromPath({dbPath,officialRequestId,task
  const db=new DatabaseSync(dbPath);
  try{
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');protectSchema(db);
-  const target={officialRequestId,taskId,operation},found=claimMutation(db,target,m);
+  const target={officialRequestId,taskId,operation,spriteEdit},found=claimMutation(db,target,m);
   if(!found)return {state:'not_claimable',taskId};
   const {row,input,claim}=found;
   const current=()=>{
@@ -117,13 +119,13 @@ export async function runManifestMutationFromPath({dbPath,officialRequestId,task
   try{
    verifyCurrent();
    let ack;
-   try{ack=await write(claim);}
+   try{ack=await write(claim,input);}
    catch(e){
     if(operation===fileUpdateType||e instanceof PlaybackRevisionConflict)throw e;
     // Repeat once for a lost ACK, under the same active claim and intent.
     // The endpoint independently confirms the original immutable receipt.
     signal?.throwIfAborted();verifyCurrent();
-    ack=await write(claim);
+    ack=await write(claim,input);
    }
    require(exact(ack,['ok','resultRef'])&&ack.ok===true&&m.ref(ack.resultRef,input),'FILE_WORKER_MANIFEST_ACK_UNCONFIRMED');
    const {resultRef}=ack;

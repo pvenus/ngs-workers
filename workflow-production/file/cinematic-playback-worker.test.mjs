@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {executeOnce,parseArgs,pollOnce} from './runner.mjs';
-import {playbackKey,playbackSchema,playbackType,manifestMutationScopes,cinematicRemoveType,propMotionRemoveType} from './cinematic-playback-worker.mjs';
+import {playbackKey,playbackSchema,playbackType,manifestMutationScopes,cinematicRemoveType,propMotionRemoveType,runPlaybackFromPath} from './cinematic-playback-worker.mjs';
 import {cinematicPlaybackCapability,cinematicPlaybackPath,localPorts,requestLocalJson} from './local-ports.mjs';
 
 const officialRequestId='request.official.'+'4'.repeat(64);
@@ -230,5 +230,23 @@ test('file.update claims title metadata with an optional click effect and hands 
  });
  assert.equal((await pollOnce({...f,pds})).state,'completed');
  assert.deepEqual(calls,['GET','POST']);
+ assert.equal(f.state().result_ref,fileUpdateRef(input));
+});
+
+test('the file lane cannot claim SpriteSheet edits; the postprocess lane can',async t=>{
+ const {fileUpdateType,fileUpdateSchema,spriteUpdateRoot,fileUpdateRef}=await import('./file-update-envelope.mjs');
+ const {runSpriteEdit}=await import('../postprocess/npc-spritesheet-postprocess.mjs');
+ const input={target:{root:spriteUpdateRoot,kind:'spritesheet',path:'npc.fixture/spritesheets/'+sequenceId+'/ne/pixel'},
+  expected:{revision:1,officialRequestId:sequenceId},content:{sha256:'7'.repeat(64),offsets:Array.from({length:9},(_,i)=>({x:i,y:i? -i:0}))}};
+ const f=setup(t,input,fileUpdateType,fileUpdateSchema),pds={updateExactMetadata:async(claim,payload)=>{
+  assert.deepEqual(payload,input);
+  assert.equal(claim.payloadSha256,sha(canonical({schemaVersion:fileUpdateSchema,projectId:'binari',...input})));
+  return {ok:true,resultRef:fileUpdateRef(input)};
+ }};
+ const row=f.db.prepare('SELECT task_id,official_request_id FROM workflow_tasks').get();
+ const opts={dbPath:f.dbPath,taskId:row.task_id,officialRequestId:row.official_request_id,pds};
+ assert.equal((await runPlaybackFromPath({...opts,operation:fileUpdateType})).state,'not_claimable');
+ f.db.exec("UPDATE workflow_tasks SET worker_type='postprocess'");
+ assert.equal((await runSpriteEdit(opts)).state,'completed');
  assert.equal(f.state().result_ref,fileUpdateRef(input));
 });

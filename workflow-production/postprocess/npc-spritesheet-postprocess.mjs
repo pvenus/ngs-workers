@@ -1,7 +1,11 @@
+import {runManifestMutationFromPath} from '../file/cinematic-playback-worker.mjs';
+import {fileUpdateType,fileUpdateTaskKey,fileUpdatePds} from '../file/file-update-envelope.mjs';
+import {nextWorkflowTaskFromPath} from './workflow-ready.mjs';
+import {requestLocalJson} from '../image/local-ports.mjs';
 import {sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {need} from '../image/npc-spritesheet-checkpoint.mjs';
 import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
-import {npcSheetGeometry,packSpritesheet,pngSheetShape} from './npc-spritesheet-layout.mjs';
+import {npcSheetGeometry,packSpritesheet,pngSheetShape,translateSpriteRgba} from './npc-spritesheet-layout.mjs';
 import {raw} from './postprocess-ports.mjs';
 const path='/v1/npcs/ownership/workflow-spritesheet';
 export const nextSpritePostprocess=dbPath=>nextSprite(dbPath,true);
@@ -37,4 +41,20 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   need(verified,'NPC_SPRITESHEET_PUBLICATION_UNCONFIRMED');
   return resultRef;
  }});
+}
+
+
+export const nextSpriteEdit=dbPath=>nextWorkflowTaskFromPath(dbPath,{workerType:'postprocess',taskType:fileUpdateType,taskKey:fileUpdateTaskKey,predecessorKey:null});
+export const runSpriteEdit=(options)=>runManifestMutationFromPath({...options,operation:fileUpdateType,spriteEdit:true});
+export function spriteEditPorts({fetchLocal=requestLocalJson,pack=packSpritesheet}={}){
+ return {async updateExactMetadata(claim,input,signal){
+  const inputBytes=await fetchLocal({port:8030,path:fileUpdatePds+'/asset',method:'POST',body:{claim},deadline:25000,signal,
+    propAsset:true,responseLimit:5*1024*1024});
+  need(sha(inputBytes)===input.content.sha256,'NPC_SPRITESHEET_EDIT_SOURCE_CHANGED');
+  const output=await pack(inputBytes,{signal,transform:(raw,w,h)=>translateSpriteRgba(raw,w,h,input.content.offsets)});
+  const variant=input.target.path.split('/').at(-1);
+  const artifact={variant,sha256:sha(output),bytes:output.length,base64:output.toString('base64'),...npcSheetGeometry};
+  const publish=()=>fetchLocal({port:8030,path:fileUpdatePds,method:'POST',body:{claim,artifact},deadline:120000,signal});
+  try{return await publish();}catch(error){signal?.throwIfAborted();return publish();}
+ }};
 }

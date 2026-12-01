@@ -38,18 +38,35 @@ export function packSpriteRgba(pixel,w,h){
  return out;
 }
 
-export async function packSpritesheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+export async function packSpritesheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',transform=packSpriteRgba}={}){
  const {width:w,height:h}=pngSheetShape(raw), d=await mkdtemp(join(tmpdir(),'npc-spritesheet-'));
  try{
   const src=join(d,'generated.png'), buf=join(d,'rgba'), dst=join(d,'sheet.png');
   await writeFile(src,raw,{flag:'wx',mode:0o600});
   const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-threads','1','-i',src,'-frames:v','1','-f','rawvideo',
     '-pix_fmt','rgba','-threads','1','pipe:1'],{signal,timeout:30000,maxBuffer:w*h*4+4096,encoding:'buffer'});
-  await writeFile(buf,packSpriteRgba(stdout,w,h),{flag:'wx',mode:0o600});
+  await writeFile(buf,transform(stdout,w,h),{flag:'wx',mode:0o600});
   await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',npcSheetGeometry.width+'x'+npcSheetGeometry.height,'-i',buf,
    '-frames:v','1','-pix_fmt','rgba','-threads','1','-compression_level','8',dst],{signal,timeout:30000,maxBuffer:65536});
   const packed=await readFile(dst),shape=pngSheetShape(packed);
   if(shape.width!==npcSheetGeometry.width||shape.height!==npcSheetGeometry.height)throw bad('OUTPUT_LAYOUT_INVALID');
   return packed;
  }finally{await rm(d,{recursive:true,force:true});}
+}
+
+export function translateSpriteRgba(pixel,w,h,offsets){
+ if(w!==npcSheetGeometry.width||h!==npcSheetGeometry.height||!Buffer.isBuffer(pixel)||pixel.length!==w*h*4||
+    !Array.isArray(offsets)||offsets.length!==9||!offsets.every(o=>Number.isInteger(o?.x)&&Number.isInteger(o?.y)&&
+    Math.abs(o.x)<=cellWidth&&Math.abs(o.y)<=cellHeight))throw bad('EDIT_INPUT_INVALID');
+ const out=Buffer.alloc(pixel.length);
+ for(const [i,{x,y}] of offsets.entries()){
+  const ox=i%columns*cellWidth,oy=Math.floor(i/columns)*cellHeight;
+  const lo=Math.max(0,-x),hi=Math.min(cellWidth,cellWidth-x);
+  if(lo>=hi)continue;
+  for(let j=Math.max(0,-y);j<Math.min(cellHeight,cellHeight-y);j++){
+   const from=((oy+j)*w+ox+lo)*4,to=((oy+j+y)*w+ox+lo+x)*4;
+   pixel.copy(out,to,from,from+(hi-lo)*4);
+  }
+ }
+ return out;
 }

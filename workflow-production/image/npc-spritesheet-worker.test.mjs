@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
-import {packSpriteRgba,npcSheetGeometry,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
+import {packSpriteRgba,translateSpriteRgba,npcSheetGeometry,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
 
@@ -121,4 +121,17 @@ test('readiness file matches PDS feature proof and uses a private atomic marker'
  assert.deepEqual(JSON.parse(readFileSync(p)),{schemaVersion:'workflow.npc-spritesheet-renderer-ready.v3',provider:'codex-native-imagegen',checkedAt:1234});
  worker.setReady(false);
  assert.throws(()=>statSync(p),{code:'ENOENT'});
+});
+
+
+test('manual atlas moves clip only at their own cell and preserve all other RGBA samples',()=>{
+ const {width:w,height:h}=npcSheetGeometry,raw=Buffer.alloc(w*h*4);
+ const put=(x,y,c)=>raw.writeUInt32LE(c,(x+y*w)*4);
+ put(446,1,0x87654321);put(447,1,0x88776655);put(448,1,0x11223344);put(896,1,0x99aabbcc);
+ const offsets=Array.from({length:9},()=>({x:0,y:0}));offsets[0]={x:1,y:0};offsets[1]={x:-1,y:2};
+ const out=translateSpriteRgba(raw,w,h,offsets),pixel=(x,y)=>out.readUInt32LE((x+y*w)*4);
+ assert.equal(pixel(447,1),0x87654321);
+ assert.equal(pixel(448,3),0);
+ assert.equal(pixel(896,1),0x99aabbcc);
+ assert.equal(pixel(446,1),0);
 });
