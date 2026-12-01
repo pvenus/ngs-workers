@@ -63,10 +63,10 @@ test('NPC I2V Q4 draft profile changes only the scoped graph and retains two Q4 
  assert.equal(buildWanI2VGraph(input)['9'].inputs.steps,20);
 });
 
-test('NPC I2V supports 17 or 25 frames and each 4-step increment',async()=>{
+test('NPC I2V supports 17–81 frames in increments of 4 and each sampling step option',async()=>{
  const {NPC_I2V_DRAFT}=await import('./i2v-wan-graph.mjs');
  const args={width:480,height:480,profile:NPC_I2V_DRAFT,motionPrompt:'One test'};
- for(const length of [17,25])for(const steps of [4,8,12,16,20]){
+ for(const length of Array.from({length:17},(_,i)=>17+i*4))for(const steps of [4,8,12,16,20]){
   const g=buildWanI2VGraph({...args,length,steps});
   assert.equal(g['8'].inputs.length,length);
   assert.equal(g['9'].inputs.steps,steps);
