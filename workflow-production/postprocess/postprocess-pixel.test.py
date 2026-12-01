@@ -44,6 +44,35 @@ class Tests(unittest.TestCase):
         result=Image.open(io.BytesIO(m.process_production(png(image),'portrait-pixel',30,30)))
         self.assertEqual(result.size,(30,30))
         self.assertEqual(result.getchannel('A').getbbox(),(0,7,30,22))
+    def test_sprite_lanes_fit_original_silhouette_to_fixed_transparent_canvas(self):
+        image=Image.new('RGBA',(1040,1440),(211,8,135,0))
+        image.paste((10,25,110,255),(200,100,760,1220))
+        for i in range(64):
+            image.paste((i*3,80,20,255),(220+i*8,140,228+i*8,900))
+        raw=png(image)
+        for stage in ('portrait-sprite-quarter','portrait-sprite-pixel'):
+            with self.subTest(stage=stage):
+                result=Image.open(io.BytesIO(m.process_production(raw,stage,448,352)))
+                self.assertEqual(result.mode,'RGBA')
+                self.assertEqual(result.size,(448,352))
+                self.assertEqual(result.getchannel('A').getbbox(),(152,38,296,326))
+                self.assertEqual(result.getpixel((0,0)),(0,0,0,0))
+                self.assertEqual(result.getpixel((224,326)),(0,0,0,0))
+                if stage=='portrait-sprite-pixel':
+                    colors={p for p in result.getdata() if p[3]}
+                    self.assertLessEqual(len(colors),32)
+                    self.assertTrue(all(p[3]==255 for p in colors))
+        self.assertEqual(png(image),raw)
+
+    def test_sprite_lanes_reject_excessive_width_instead_of_stretch_or_clip(self):
+        image=Image.new('RGBA',(900,750))
+        image.paste((5,10,20,255),(20,20,880,250))
+        raw=png(image)
+        with self.assertRaisesRegex(ValueError,'SUBJECT_TOO_WIDE'):
+            m.process_production(raw,'portrait-sprite-quarter',448,352)
+        with self.assertRaisesRegex(ValueError,'SPRITE_CANVAS'):
+            m.process_production(raw,'portrait-sprite-pixel',449,352)
+
     def test_animated_png_and_non_png_rejected(self):
         im=Image.new('RGBA',(256,256));buf=io.BytesIO()
         im.save(buf,format='PNG',save_all=True,append_images=[Image.new('RGBA',im.size,(223,0,23,255))],duration=100,loop=0)

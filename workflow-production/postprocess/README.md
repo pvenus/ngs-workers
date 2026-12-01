@@ -160,3 +160,15 @@ exact same-request private audio stage completes. Frame-aligned mono/stereo PCM1
 trimming keeps all internal pauses and retained samples unchanged, with a 10 ms
 minimum quiet edge and a 3 ms guard. PDS owns final publishing and completion.
 An entirely silent input is rejected without a Filex asset.
+
+## Six-way portrait SpriteSheet references
+
+Only the current six-way portrait expansion adds `sprite-quarter` and
+`sprite-pixel` for each of its six non-center directions. Both deterministic
+outputs depend directly on that direction's original transparent PNG;
+neither reads or changes the existing ordinary quarter, pixel-source, or
+pixel lanes. The reference canvas is 448×352 RGBA, with a centered,
+aspect-preserved 288-pixel silhouette, 38 transparent pixels above it and
+26 below it. The sprite-pixel lane uses the same deterministic palette
+correction as the ordinary portrait pixel postprocess. Oversize silhouettes
+are rejected if fitting the fixed height would exceed the canvas width.

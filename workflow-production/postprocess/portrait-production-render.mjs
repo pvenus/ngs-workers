@@ -14,7 +14,11 @@ export async function createProductionPostRenderer(configPath){
   const dir=await mkdtemp(join(tmpdir(),'ngs-portrait-quarter-'));
   try{
    await writeFile(join(dir,'source.png'),raw,{mode:0o600});
-   await exec(py,['-I','-B',entry,dir,'portrait-'+b.stage,String(b.width),String(b.height)],{signal,timeout:90000,maxBuffer:16384});
+   try{await exec(py,['-I','-B',entry,dir,'portrait-'+b.stage,String(b.width),String(b.height)],{signal,timeout:90000,maxBuffer:16384});}
+   catch(error){
+    const code=typeof error?.stderr==='string'&&/ValueError: (PORTRAIT_PRODUCTION_SPRITE_[A-Z_]+)\s*$/u.exec(error.stderr)?.[1];
+    if(code)throw Error(code);throw error;
+   }
    return await readFile(join(dir,'pixel.png'));
   }finally{await rm(dir,{recursive:true,force:true});}
  };

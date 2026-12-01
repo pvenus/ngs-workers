@@ -121,6 +121,39 @@ def process_background(raw,source_sha):
     return stream.getvalue()
 
 
+def sprite_portrait(source,stage,w,h):
+    # This small game render lane uses each actual directional original, not
+    # the general 1/4 presentation or an AI-generated pixel-source derivative.
+    size=(448,352)
+    top,height=38,288
+    if (w,h)!=size:
+        raise ValueError('PORTRAIT_PRODUCTION_SPRITE_CANVAS')
+    alpha=source.getchannel('A')
+    low,high=alpha.getextrema()
+    if low!=0 or high<ALPHA:
+        raise ValueError('PORTRAIT_PRODUCTION_SPRITE_ALPHA')
+    # Ignore low-opacity ghosts around the silhouette but keep the original
+    # antialiasing inside its bounds for the quarter presentation.
+    bounds=alpha.point(lambda a:255 if a>=ALPHA else 0).getbbox()
+    if bounds is None:
+        raise ValueError('PORTRAIT_PRODUCTION_SPRITE_EMPTY')
+    crop=source.crop(bounds)
+    width=max(1,(crop.width*height+crop.height//2)//crop.height)
+    if width>w:
+        raise ValueError('PORTRAIT_PRODUCTION_SPRITE_SUBJECT_TOO_WIDE')
+    style=Image.Resampling.LANCZOS if stage=='portrait-sprite-quarter' else Image.Resampling.NEAREST
+    figure=crop.resize((width,height),style)
+    output=Image.new('RGBA',size)
+    output.paste(figure,((w-width)//2,top))
+    if stage=='portrait-sprite-pixel':
+        pixels=output.get_flattened_data() if hasattr(output,'get_flattened_data') else output.getdata()
+        output.putdata(correct_pixels([(*p[:3],255) if p[3]>=ALPHA else (0,0,0,0) for p in pixels]))
+    extent=output.getchannel('A').getbbox()
+    if extent is None or (extent[1],extent[3])!=(top,top+height):
+        raise ValueError('PORTRAIT_PRODUCTION_SPRITE_SUBJECT_HEIGHT')
+    return output
+
+
 def process_production(raw,stage,w,h):
     if not 0<w<=1024 or not 0<h<=1024:
         raise ValueError('PORTRAIT_PRODUCTION_CANVAS')
@@ -128,7 +161,9 @@ def process_production(raw,stage,w,h):
         if png.format!='PNG' or getattr(png,'n_frames',1)!=1 or png.width*png.height>8_388_608:
             raise ValueError('PORTRAIT_PRODUCTION_SOURCE')
         source=png.convert('RGBA')
-    if stage=='portrait-quarter':
+    if stage in ('portrait-sprite-quarter','portrait-sprite-pixel'):
+        output=sprite_portrait(source,stage,w,h)
+    elif stage=='portrait-quarter':
         if (w,h)!=tuple((x+2)//4 for x in source.size):raise ValueError('PORTRAIT_PRODUCTION_QUARTER')
         output=source.resize((w,h),Image.Resampling.LANCZOS)
     elif stage=='portrait-pixel':
@@ -148,7 +183,7 @@ def process_production(raw,stage,w,h):
 if __name__=='__main__':
     root=Path(sys.argv[1])
     raw=(root/'source.png').read_bytes()
-    if len(sys.argv)==5 and sys.argv[2] in ('portrait-quarter','portrait-pixel'):
+    if len(sys.argv)==5 and sys.argv[2] in ('portrait-quarter','portrait-pixel','portrait-sprite-quarter','portrait-sprite-pixel'):
         result=process_production(raw,sys.argv[2],int(sys.argv[3]),int(sys.argv[4]))
     else:result=process_background(raw,sys.argv[3]) if len(sys.argv)==4 and sys.argv[2]=='background' else process(raw)
     (root/'pixel.png').write_bytes(result)

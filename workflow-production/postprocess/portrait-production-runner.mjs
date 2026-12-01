@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {request} from 'node:http';
 import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
-import {productionType,productionSchema,eightExpansionSchema,sixExpansionSchema,productionGraph,productionRef} from './portrait-production-contract.mjs';
+import {productionType,productionSchema,eightExpansionSchema,sixExpansionSchema,productionGraph,productionRef,spritePortraitStages} from './portrait-production-contract.mjs';
 
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const canonical=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(canonical).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
@@ -104,10 +104,13 @@ export async function runProduction({dbPath,taskId,officialRequestId,lane,pds,re
    /^[a-f0-9]{64}$/u.test(b.basis)&&exact(b.reference,['assetId','sha256','base64'])&&
    b.reference.assetId===b.reference.sha256+'.png'&&typeof b.reference.base64==='string'&&b.reference.base64.length<=Math.ceil(8*1024*1024/3)*4&&
    [b.width,b.height].every(x=>Number.isSafeInteger(x)&&x>0&&x<=4096));
+  const sprite=spritePortraitStages.includes(input.stage);
+  if(sprite)need(b.width===448&&b.height===352,'PORTRAIT_PRODUCTION_SPRITE_CANVAS');
   const reference=Buffer.from(b.reference.base64,'base64');dimensions(reference);need(hash(reference)===b.reference.sha256);
   phase='render';const png=await render(b,reference,officialRequestId,signal);
   const [w,h]=dimensions(png);
   need(input.stage==='pixel-source'||w===b.width&&h===b.height,'PORTRAIT_PRODUCTION_RESULT_SIZE');
+  if(sprite)need(png[24]===8&&png[25]===6,'PORTRAIT_PRODUCTION_SPRITE_RGBA');
   signal?.throwIfAborted();phase='publish';
   const terminal=await pds.publish(claim,{basis:b.basis,sha256:hash(png),base64:png.toString('base64')});
   const resultRef=productionRef(input);need(exact(terminal,['ok','resultRef'])&&terminal.ok===true&&terminal.resultRef===resultRef);

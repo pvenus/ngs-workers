@@ -90,3 +90,55 @@ for(const mismatch of [false,true])test(`direction repair validates JSON-roundtr
  }
  assert.equal(renders,4);
 });
+
+test('only current six-way creates both postprocess sprite derivatives directly from each directional original',async t=>{
+ const schemaVersion='ngs.npc-portrait-six-way.v1';
+ const payload={npcId:'npc.fixture',projectId:'binari',schemaVersion,portraits:[{id:'standard-idle',sha256:hash(png)}]};
+ const {productionGraph:postGraph}=await import('../postprocess/portrait-production-contract.mjs');
+ const sprite=task=>task.input.stage.startsWith('sprite-');
+ const graph=productionGraph(payload);
+ assert.deepEqual(graph,postGraph(payload));
+ assert.equal(graph.length,39);
+ const sprites=graph.filter(sprite);
+ assert.equal(sprites.length,12);
+ for(const direction of ['n','ne','se','s','sw','nw']){
+  const siblings=sprites.filter(q=>q.input.direction===direction);
+  assert.deepEqual(siblings.map(q=>[q.input.stage,q.workerType,q.depends]),[
+   ['sprite-quarter','postprocess','portrait8p_0_original_'+direction],
+   ['sprite-pixel','postprocess','portrait8p_0_original_'+direction]]);
+ }
+ assert.equal(sprites.some(q=>['e','w','center'].includes(q.input.direction)),false);
+ assert.equal(productionGraph({...payload,schemaVersion:eightExpansionSchema}).filter(sprite).length,0);
+ assert.equal(graph.find(q=>q.key==='portrait8p_0_pixel_ne').depends,'portrait8p_0_pixel_source_ne');
+ const folder=mkdtempSync(join(realpathSync(tmpdir()),'ngs-portrait-sprite-'));
+ const dbPath=join(folder,'db.sqlite'),db=new DatabaseSync(dbPath);
+ t.after(()=>{db.close();rmSync(folder,{recursive:true,force:true});});chmodSync(dbPath,0o600);
+ db.exec(`CREATE TABLE workflow_runs(official_request_id,request_type,schema_version,state,reason,payload,payload_sha256,project_id,registered_at);
+ CREATE TABLE workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,depends_on_task_id,task_input,status,result_ref,updated_at,retry_count,save_started_at,portrait_read_owner_pid);`);
+ const officialRequestId='request.official.'+'a'.repeat(64),body=canonical(payload);
+ db.prepare('INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,?,?,?)').run(officialRequestId,'npc.portrait.eight-way',schemaVersion,'planned',null,body,hash(body),'binari',1);
+ const id=k=>'workflow.task.'+hash(canonical([officialRequestId,k]));
+ const add=db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,?,?,?,?,1,0,NULL,NULL)");
+ for(const q of graph.filter(x=>x.input.direction==='n')){
+  const status=q.input.stage==='original'?'completed':'pending';
+  add.run(id(q.key),officialRequestId,q.key,productionType,q.workerType,q.depends&&id(q.depends),canonical(q.input),status,
+   status==='completed'?productionRef(q.input):null);
+ }
+ const dimensions=Buffer.from(png);
+ dimensions.writeUInt32BE(448,16);dimensions.writeUInt32BE(352,20);dimensions[24]=8;dimensions[25]=6;
+ for(const target of sprites.filter(x=>x.input.direction==='n')){
+  const resultRef=productionRef(target.input);
+  const args={dbPath,taskId:id(target.key),officialRequestId,lane:'postprocess'};
+  const result=await post.runProduction({...args,render:async(b,source)=>{
+   assert.equal(b.stage,target.input.stage);assert.deepEqual(source,png);return dimensions;
+  },pds:{read:async()=>({...target.input,basis:'b'.repeat(64),character:{},
+    reference:{assetId:hash(png)+'.png',sha256:hash(png),base64:png.toString('base64')},width:448,height:352}),
+   publish:async(claim,artifact)=>{
+    assert.equal(artifact.sha256,hash(dimensions));
+    db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(resultRef,claim.taskId);
+    return {ok:true,resultRef};
+   }}});
+  assert.equal(result.state,'completed');assert.equal(result.resultRef,resultRef);
+ }
+ assert.deepEqual(db.prepare("SELECT status FROM workflow_tasks WHERE task_key='portrait8p_0_quarter_n'").get().status,'pending');
+});
