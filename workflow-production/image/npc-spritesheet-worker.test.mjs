@@ -103,8 +103,8 @@ test('layout copies all 9 transparent cells at one anchor and fails closed on mi
  const alpha=(x,y)=>packed[(y*1344+x)*4+3];
  assert.equal(packed.length,1344*1056*4);
  for(let r=0;r<3;r++)for(let c=0;c<3;c++){
-  assert.equal(alpha(c*448+224,r*352+319),255);
-  assert.equal(alpha(c*448+224,r*352+322),0);
+  assert.equal(alpha(c*448+224,r*352+325),255);
+  assert.equal(alpha(c*448+224,r*352+328),0);
   assert.equal(alpha(c*448,r*352),0);
  }
  draw(115,35,67,116,0);

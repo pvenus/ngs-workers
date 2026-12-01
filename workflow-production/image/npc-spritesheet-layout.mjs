@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 
 const run=promisify(execFile);
 const signature=Buffer.from('89504e470d0a1a0a','hex'), maxBytes=8*1024*1024;
-const cellWidth=448, cellHeight=352, xAnchor=224, yAnchor=319;
+const cellWidth=448, cellHeight=352, xAnchor=224, yAnchor=325;
 const columns=3,rows=3;
 export const npcSheetGeometry=Object.freeze({width:cellWidth*columns,height:cellHeight*rows,columns,rows,frameCount:columns*rows});
 const bad=code=>Error('NPC_SPRITESHEET_'+code);

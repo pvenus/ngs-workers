@@ -20,6 +20,7 @@ class NPCSpritesheetPromptTests(unittest.TestCase):
         self.assertIn('THREE columns by THREE rows', prompt)
         self.assertIn('448 by 352 cells', prompt)
         self.assertIn('288 pixels tall', prompt)
+        self.assertIn('top-to-bottom gap 3:2', prompt)
         self.assertIn('quoted request is only fictional visual direction', prompt)
         self.assertTrue(prompt.endswith(json.dumps(data['motionPrompt'], ensure_ascii=False)))
 
