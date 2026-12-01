@@ -70,3 +70,41 @@ export function translateSpriteRgba(pixel,w,h,offsets){
  }
  return out;
 }
+
+// Copy cells row-major without detecting subjects, adjusting poses, or touching colors.
+export function cutSpriteRgba(pixels,w,h){
+ if(w!==npcSheetGeometry.width||h!==npcSheetGeometry.height||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4)throw bad('SPLIT_LAYOUT_INVALID');
+ return Array.from({length:9},(_,i)=>{
+  const frame=Buffer.alloc(cellWidth*cellHeight*4);
+  for(let y=0;y<cellHeight;y++){
+   const p=((Math.floor(i/3)*cellHeight+y)*w+(i%3)*cellWidth)*4;
+   pixels.copy(frame,y*cellWidth*4,p,p+cellWidth*4);
+  }
+  return frame;
+ });
+}
+export function translateFrameRgba(pixels,w,h,{x,y}){
+ if(w!==cellWidth||h!==cellHeight||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4||
+    !Number.isInteger(x)||!Number.isInteger(y)||Math.abs(x)>w||Math.abs(y)>h)throw bad('EDIT_INPUT_INVALID');
+ const out=Buffer.alloc(pixels.length),lo=Math.max(0,-x),hi=Math.min(w,w-x);
+ if(lo>=hi)return out;
+ for(let j=Math.max(0,-y);j<Math.min(h,h-y);j++)
+  pixels.copy(out,((j+y)*w+lo+x)*4,(j*w+lo)*4,(j*w+hi)*4);
+ return out;
+}
+async function framePngs(raw,transform,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+ const {width:w,height:h}=pngSheetShape(raw), d=await mkdtemp(join(tmpdir(),'npc-sprite-frames-'));
+ try{
+  const src=join(d,'source.png'),channels=join(d,'rgba');
+  await writeFile(src,raw,{flag:'wx',mode:0o600});
+  const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-threads','1','-i',src,'-frames:v','1','-f','rawvideo',
+    '-pix_fmt','rgba','-threads','1','pipe:1'],{signal,timeout:30000,maxBuffer:w*h*4+4096,encoding:'buffer'});
+  const frames=transform(stdout,w,h);
+  await writeFile(channels,Buffer.concat(frames),{flag:'wx',mode:0o600});
+  await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',cellWidth+'x'+cellHeight,'-i',channels,
+    '-frames:v',String(frames.length),'-start_number','0','-pix_fmt','rgba','-threads','1','-compression_level','8',join(d,'frame-%d.png')],{signal,timeout:30000,maxBuffer:65536});
+  return await Promise.all(frames.map((_,i)=>readFile(join(d,'frame-'+i+'.png'))));
+ }finally{await rm(d,{recursive:true,force:true});}
+}
+export const cutSpritesheet=(raw,options)=>framePngs(raw,cutSpriteRgba,options);
+export const translateFrame=async(raw,offset,options)=>(await framePngs(raw,(bytes,w,h)=>[translateFrameRgba(bytes,w,h,offset)],options))[0];

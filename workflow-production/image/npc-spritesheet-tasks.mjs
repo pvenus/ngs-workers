@@ -9,18 +9,21 @@ import {spriteCheckpoint,spriteDirections,spriteVariants,hex,official,need} from
 export const family='npc.animation.spritesheet';
 export const npcSpritesheetOperation=family+'.render',npcSpritePostprocess=family+'.postprocess';
 export {spriteDirections};
-const taskKey=(dir,variant,finish=false)=>'npc_spritesheet_'+dir+'_'+variant+(finish?'_postprocess':'');
+const taskKey=(d,v,stage='render')=>'npc_spritesheet_'+d+'_'+v+(stage==='render'?'':'_'+stage);
 const taskIdFor=(oid,key)=>'workflow.task.'+sha(canonical([oid,key]));
-export function nextSprite(dbPath,finish=false){
- return oldestRunnable(dbPath,spriteDirections.flatMap(d=>spriteVariants.map(v=>nextWorkflowTaskFromPath(dbPath,{
-  workerType:finish?'postprocess':'image',taskKey:taskKey(d,v,finish),taskType:finish?npcSpritePostprocess:npcSpritesheetOperation,
-  predecessorKey:finish?taskKey(d,v):null}))))[0]??null;
+const before=(v,stage)=>stage==='render'?null:stage==='split'&&v==='pixel'?'pixel':'render';
+const operationFor=stage=>family+'.'+stage;
+export function nextSprite(dbPath,stage='render'){
+ const lane=stage==='render'?'image':'postprocess';
+ return oldestRunnable(dbPath,spriteDirections.flatMap(d=>spriteVariants.filter(v=>stage!=='pixel'||v==='pixel').map(v=>nextWorkflowTaskFromPath(dbPath,{
+  workerType:lane,taskKey:taskKey(d,v,stage),taskType:operationFor(stage),
+  predecessorKey:before(v,stage)?taskKey(d,v,before(v,stage)):null}))))[0]??null;
 }
-export async function runSprite({dbPath,taskId,officialRequestId,signal,finish=false,perform,
+export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='render',perform,
  checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','npc-spritesheet-checkpoints')}){
  need(official.test(officialRequestId??'')&&typeof taskId==='string'&&spriteDirections.some(d=>spriteVariants.some(v=>
-  taskIdFor(officialRequestId,taskKey(d,v,finish))===taskId)));
- assertDatabasePath(dbPath);const db=new DatabaseSync(dbPath),lane=finish?'postprocess':'image',operation=finish?npcSpritePostprocess:npcSpritesheetOperation;
+  (stage!=='pixel'||v==='pixel')&&taskIdFor(officialRequestId,taskKey(d,v,stage))===taskId)));
+ assertDatabasePath(dbPath);const db=new DatabaseSync(dbPath),lane=stage==='render'?'image':'postprocess',operation=operationFor(stage);
  const transactional=fn=>{db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e;}};
  try{
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');protectSchema(db);
@@ -37,15 +40,16 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,finish=f
     payload.schemaVersion===row.schema_version&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u.test(payload.npcId??'')&&
     hex.test(row.payload_sha256)&&sha(row.payload)===row.payload_sha256&&canonical(payload)===row.payload&&
     spriteDirections.includes(direction)&&spriteVariants.includes(variant)&&payload.variants.includes(variant)&&
-    row.task_input===canonical({...payload,direction,variant})&&row.task_key===taskKey(direction,variant,finish)&&
-    taskId===taskIdFor(officialRequestId,row.task_key)&&row.depends_on_task_id===(finish?taskIdFor(officialRequestId,taskKey(direction,variant)):null));
+    row.task_input===canonical({...payload,direction,variant})&&row.task_key===taskKey(direction,variant,stage)&&
+    taskId===taskIdFor(officialRequestId,row.task_key)&&row.depends_on_task_id===(before(variant,stage)?taskIdFor(officialRequestId,taskKey(direction,variant,before(variant,stage))):null));
    const claimStamp=Math.max(Date.now(),row.stamp+1);
    need(db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?,${workflowTaskRetrySetSql}
     WHERE task_id=? AND official_request_id=? AND updated_at=? AND result_ref IS NULL AND ${workflowTaskEligibleSql(db)}`)
     .run(claimStamp,taskId,officialRequestId,row.stamp).changes===1);
    const claim={officialRequestId,taskId,claimStamp,projectId:row.project_id,payloadSha256:row.payload_sha256};
-   const predecessor=finish?db.prepare("SELECT task_id,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=? AND worker_type='image' AND task_type=? AND status='completed'").get(row.depends_on_task_id,officialRequestId,npcSpritesheetOperation):null;
-   if(finish)need(/^sprite\.transient\.[a-f0-9]{64}$/u.test(predecessor?.result_ref??''));
+   const parent=before(variant,stage);
+   const predecessor=parent?db.prepare("SELECT task_id,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=? AND worker_type=? AND task_type=? AND status='completed'").get(row.depends_on_task_id,officialRequestId,parent==='render'?'image':'postprocess',operationFor(parent)):null;
+   if(stage!=='render')need(/^sprite\.transient\.[a-f0-9]{64}$/u.test(predecessor?.result_ref??''));
    return {claim,input,predecessor};
   }),taskId);
   if(!job)return {state:'not_claimable',taskId};
@@ -57,7 +61,7 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,finish=f
     WHERE official_request_id=? AND task_id=? AND worker_type=? AND status='running' AND updated_at=? AND result_ref IS NULL
     AND EXISTS (SELECT 1 FROM workflow_runs r WHERE r.official_request_id=workflow_tasks.official_request_id AND r.state='planned' AND r.reason IS NULL AND r.payload_sha256=?)`)
     .run(resultRef,Math.max(Date.now(),claim.claimStamp+1),officialRequestId,taskId,lane,claim.claimStamp,claim.payloadSha256).changes===1,taskId),'NPC_SPRITESHEET_COMPLETION_CHANGED');
-   if(finish)await checkpoint.release({...claim,taskId:job.predecessor.task_id}).catch(()=>{});
+   if(stage!=='render')await checkpoint.release({...claim,taskId:job.predecessor.task_id}).catch(()=>{});
    return {state:'completed',taskId,resultRef};
   }catch(error){
    const code=typeof error?.message==='string'&&/^(?:NPC_SPRITESHEET|WORKFLOW_IMAGE)_[A-Z0-9_]{1,80}$/u.test(error.message)?error.message:'NPC_SPRITESHEET_EXECUTION_FAILED';

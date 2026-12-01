@@ -6,16 +6,16 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
-import {packSpriteRgba,translateSpriteRgba,npcSheetGeometry,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
+import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
 
 const oid='request.official.'+'a'.repeat(64);
-const key=(d,v,finish=false)=>'npc_spritesheet_'+d+'_'+v+(finish?'_postprocess':'');
+const key=(d,v,finish=false)=>'npc_spritesheet_'+d+'_'+v+(finish===true?'_postprocess':finish?'_'+finish:'');
 const id=(...args)=>'workflow.task.'+sha(canonical([oid,key(...args)]));
 const request={schemaVersion:'ngs.npc-animation-spritesheet.v1',projectId:'binari',npcId:'npc.seojin',name:'강공격',portraitName:'standard-combat',
  variants:['quarter','pixel'],motionPrompt:'큰 검을 휘두르고 회수하는 제자리 동작'};
-function fixture(t,payload=request){
+function fixture(t,payload=request,split=false){
  const d=realpathSync(mkdtempSync(join(tmpdir(),'npc-sprite-test-'))),dbPath=join(d,'test.sqlite'),db=new DatabaseSync(dbPath);
  chmodSync(dbPath,0o600);
  t.after(()=>{db.close();rmSync(d,{recursive:true,force:true});});
@@ -28,9 +28,9 @@ function fixture(t,payload=request){
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',1,'npc.animation.spritesheet','binari',?,?,?,NULL)")
   .run(oid,payload.schemaVersion,body,sha(body));
  const add=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id) VALUES(?,?,?,?,?,'pending',?,?)");
- for(const direction of spriteDirections)for(const variant of payload.variants)for(const finish of [false,true]){
-  add.run(id(direction,variant,finish),oid,key(direction,variant,finish),finish?'npc.animation.spritesheet.postprocess':npcSpritesheetOperation,
-   finish?'postprocess':'image',canonical({...payload,direction,variant}),finish?id(direction,variant):null);
+ for(const direction of spriteDirections)for(const variant of payload.variants)for(const finish of (split?(variant==='pixel'?[false,'pixel','split']:[false,'split']):[false,true])){
+  add.run(id(direction,variant,finish),oid,key(direction,variant,finish),finish?'npc.animation.spritesheet.'+(finish===true?'postprocess':finish):npcSpritesheetOperation,
+   finish?'postprocess':'image',canonical({...payload,direction,variant}),finish?id(direction,variant,finish==='split'&&variant==='pixel'?'pixel':false):null);
  }
  return {d,dbPath,db};
 }
@@ -134,4 +134,45 @@ test('manual atlas moves clip only at their own cell and preserve all other RGBA
  assert.equal(pixel(448,3),0);
  assert.equal(pixel(896,1),0x99aabbcc);
  assert.equal(pixel(446,1),0);
+});
+
+test('pixel and split are independently claimable stages with own-edition prerequisites',async t=>{
+ const {dbPath,d,db}=fixture(t,request,true),checkpointRoot=join(d,'checkpoint');
+ const seen=[];
+ const image=(dir,v)=>runNpcSpritesheetFromPath({dbPath,taskId:id(dir,v),officialRequestId:oid,pds:pdsFor(dir,v),checkpointRoot,renderSpriteSheet:async()=>packed});
+ const run=(dir,v,stage)=>runSpritePostprocess({dbPath,taskId:id(dir,v,stage),officialRequestId:oid,stage,checkpointRoot,
+  pack:async b=>{seen.push('pack');return b;},
+  renderScale:async input=>{seen.push('pixel');return input.frames;},
+  cut:async b=>{assert.equal(b.length,packed.length);seen.push('cut');return Array.from({length:9},()=>placeholder(448,352));},
+  pds:{publish:async (_claim,_hash,a)=>{
+   assert.equal(a.frames.length,9);assert.equal(a.base64,undefined);
+   return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/${dir}/${v}/metadata.json`};
+  }}});
+ assert.equal((await image('se','pixel')).state,'completed');
+ assert.equal((await run('se','pixel','split')).state,'not_claimable');
+ assert.equal((await run('se','pixel','pixel')).state,'completed');
+ assert.deepEqual(seen,['pack','pixel']);
+ assert.equal((await run('se','pixel','split')).state,'completed');
+ assert.deepEqual(seen,['pack','pixel','cut']);
+ assert.equal((await image('nw','quarter')).state,'completed');
+ assert.equal((await run('nw','quarter','split')).state,'completed');
+ assert.deepEqual(seen,['pack','pixel','cut','pack','cut']);
+ assert.equal(db.prepare("SELECT count(*) AS n FROM workflow_tasks WHERE status='pending'").get().n,35);
+});
+test('3x3 crop preserves the exact top-left and bottom-right samples of each cell and edits a single image',()=>{
+ const {width:w,height:h}=npcSheetGeometry,raw=Buffer.alloc(w*h*4);
+ for(let i=0;i<9;i++){
+  const x=(i%3)*448,y=Math.floor(i/3)*352;
+  raw.writeUInt32LE(0xff000001+i,(y*w+x)*4);
+  raw.writeUInt32LE(0xffee0001+i,((y+351)*w+x+447)*4);
+ }
+ const cut=cutSpriteRgba(raw,w,h);
+ for(let i=0;i<9;i++){
+  assert.equal(cut[i].readUInt32LE(0),0xff000001+i);
+  assert.equal(cut[i].readUInt32LE(cut[i].length-4),0xffee0001+i);
+ }
+ const shifted=translateFrameRgba(cut[1],448,352,{x:1,y:1});
+ assert.equal(shifted.readUInt32LE(0),0);
+ assert.equal(shifted.readUInt32LE((448+1)*4),0xff000002);
+ assert.equal(cut[0].readUInt32LE(0),0xff000001);
 });

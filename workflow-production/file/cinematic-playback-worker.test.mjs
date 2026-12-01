@@ -236,8 +236,8 @@ test('file.update claims title metadata with an optional click effect and hands 
 test('the file lane cannot claim SpriteSheet edits; the postprocess lane can',async t=>{
  const {fileUpdateType,fileUpdateSchema,spriteUpdateRoot,fileUpdateRef}=await import('./file-update-envelope.mjs');
  const {runSpriteEdit}=await import('../postprocess/npc-spritesheet-postprocess.mjs');
- const input={target:{root:spriteUpdateRoot,kind:'spritesheet',path:'npc.fixture/spritesheets/'+sequenceId+'/ne/pixel'},
-  expected:{revision:1,officialRequestId:sequenceId},content:{sha256:'7'.repeat(64),offsets:Array.from({length:9},(_,i)=>({x:i,y:i? -i:0}))}};
+ const input={target:{root:spriteUpdateRoot,kind:'spritesheet',path:'npc.fixture/spritesheets/'+sequenceId+'/ne/pixel/frames/pixel-3.png'},
+  expected:{revision:1,officialRequestId:sequenceId},content:{sha256:'7'.repeat(64),x:3,y:-3}};
  const f=setup(t,input,fileUpdateType,fileUpdateSchema),pds={updateExactMetadata:async(claim,payload)=>{
   assert.deepEqual(payload,input);
   assert.equal(claim.payloadSha256,sha(canonical({schemaVersion:fileUpdateSchema,projectId:'binari',...input})));
