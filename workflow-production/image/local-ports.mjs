@@ -9,6 +9,7 @@ export const combatReferencePortraitPath='/v1/npcs/ownership/workflow-portrait-c
 export const combatDirectionPortraitPath='/v1/npcs/ownership/workflow-portrait-combat-direction';
 export const idlePortraitPath='/v1/npcs/ownership/workflow-portrait-idle-reference';
 export const directionPortraitPath='/v1/npcs/ownership/workflow-portrait-direction';
+export const npcSpritesheetPath='/v1/npcs/ownership/workflow-spritesheet';
 export const motionImagePath='/v1/motion-presets/workflow-convert-2d';
 export const propBasePath='/v1/props/ownership/workflow-stage';
 export const propImagePath='/v1/props/ownership/workflow-image';
@@ -22,7 +23,7 @@ const chainPath=Object.freeze({
  'background.pixel.workflow.draft':backgroundSourcePath+'-pixel-draft'
 });
 const uiRoutes=Object.freeze({'npc.portrait.eight-way':{path:'/v1/npcs/ownership/workflow-portrait-eight-way',schema:'workflow.npc-portrait-eight-way.v1'},'npc.portrait.add':{path:'/v1/npcs/ownership/workflow-portrait-add',schema:'workflow.npc-portrait-add.v1'},'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
-const routes={...uiRoutes,...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),
+const routes={...uiRoutes,'npc.animation.spritesheet.render':{path:npcSpritesheetPath,schema:'workflow.npc-spritesheet-write.v1'},...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),
  'background.source.generate':{path:backgroundSourcePath,schema:'workflow.background-source-write.v1'},
  'cinematic.source.generate':{path:cinematicSourcePath,schema:'workflow.cinematic-source-write.v1'},
  'prop.generate.base':{path:propBasePath,schema:'workflow.prop-stage.v1'},
@@ -157,6 +158,15 @@ export function localPorts({transport=requestLocalJson}={}){
   },
   async publishPropImage(claim,artifact){
    return transport({port:8030,path:propImagePath,method:'POST',body:{claim,artifact},deadline:120000});
+  },
+  async readNpcSpritesheet(claim,signal){
+   return await transport({port:8030,path:npcSpritesheetPath+'/read',method:'POST',body:{claim},deadline:15000,signal});
+  },
+  async readNpcSpritesheetAsset(claim,signal){
+   return await transport({port:8030,path:npcSpritesheetPath+'/asset',method:'POST',body:{claim},deadline:20000,signal,responseLimit:8*1024*1024,propAsset:true});
+  },
+  async publishNpcSpritesheet(claim,referenceSha256,artifacts){
+   return await transport({port:8030,path:npcSpritesheetPath,method:'POST',body:{claim,referenceSha256,artifacts},deadline:120000});
   },
   async readMotionImage(claim,signal){
    return transport({port:8030,path:motionImagePath+'/read',method:'POST',body:{claim},deadline:5000,signal});

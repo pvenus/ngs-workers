@@ -143,6 +143,25 @@ export function createPortraitRenderer(config){
 }
 
 
+export function createNpcSpritesheetRenderer(config){
+ const pinned=options(config), directions=['n','ne','e','se','s','sw','w','nw'];
+ return async (input,{signal}={})=>{
+  const ref=input?.reference;
+  if(!exact(input,['npcId','motionPrompt','direction','referenceDirection','variant','reference'])||
+     typeof input.npcId!=='string'||!/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u.test(input.npcId)||
+     typeof input.motionPrompt!=='string'||!input.motionPrompt.isWellFormed()||!input.motionPrompt.trim()||input.motionPrompt.length>1000||Buffer.byteLength(input.motionPrompt)>2000||
+     !directions.includes(input.direction)||!directions.includes(input.referenceDirection)||
+     input.direction!==input.referenceDirection&&!(input.direction==='e'&&input.referenceDirection==='se')&&!(input.direction==='w'&&input.referenceDirection==='sw')||
+     !['quarter','pixel'].includes(input.variant)||
+     !exact(ref,['assetId','sha256','base64'])||typeof ref.sha256!=='string'||!/^[a-f0-9]{64}$/u.test(ref.sha256)||
+     ref.assetId!==ref.sha256+'.png'||typeof ref.base64!=='string'||ref.base64.length>Math.ceil(maxPNG/3)*4)
+   throw fail('WORKFLOW_IMAGE_SPRITESHEET_INPUT_INVALID');
+  const raw=await call(pinned,'render-npc-spritesheet',Buffer.from(JSON.stringify(input)),signal);
+  if(!raw.subarray(0,8).equals(signature))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
+  return raw;
+ };
+}
+
 export function createCinematicSourceRenderer(config){
  const pinned=options(config);
  return async (input,{signal}={})=>{

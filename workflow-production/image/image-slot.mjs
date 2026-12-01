@@ -18,7 +18,7 @@ export function createImageSlot(value,{base=join(homedir(),'Workspaces','Workers
  const tmp=mkdtempSync(join(privateDirectory(join(root,'scratch')),'worker-'));
  const lease=join(root,'active'),pause=join(root,'pause');
  const pathPresent=p=>{try{lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
- return Object.freeze({slot,serverName,tmp,
+ return Object.freeze({slot,serverName,tmp,root,
   cleanup(){rmSync(tmp,{recursive:true,force:true});},
   tryEnter(){
    // A pause acquired before or during the exclusive lease prohibits

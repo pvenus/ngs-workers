@@ -1,3 +1,5 @@
+import {npcSpritesheetOperation} from './npc-spritesheet-worker.mjs';
+import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {productionPorts,recoverProductionReads} from './portrait-production-runner.mjs';
 import {productionImageRenderer} from './portrait-production-render.mjs';
 import {createImageSlot,imageSlotIdentity} from './image-slot.mjs';
@@ -9,14 +11,15 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {localPorts} from './local-ports.mjs';
 import {imageTick,parseImageArgs,startImageHeartbeat,imageHealth} from './image-runner.mjs';
 import {withPlanningSnapshot} from './planning-folders.mjs';
-import {closeImageCodexSession,createPortraitRenderer,createNeutralReferenceRenderer,createPropImageRenderer,createCinematicSourceRenderer,createUiAssetRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
+import {closeImageCodexSession,createPortraitRenderer,createNeutralReferenceRenderer,createPropImageRenderer,createCinematicSourceRenderer,createUiAssetRenderer,createNpcSpritesheetRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
 
-let workspace;
+let workspace, spriteReady;
 try{
  const settings=parseImageArgs(process.argv.slice(2));
  const {slot,serverName}=imageSlotIdentity(process.env.WORKFLOW_IMAGE_WORKER_SLOT);
  if(settings.mode==='run'){
   workspace=createImageSlot(slot);
+  spriteReady=startSpriteSheetReadiness(workspace.root);
   process.env.TMPDIR=workspace.tmp;
   console.log(JSON.stringify({service:serverName,state:'started',pid:process.pid}));
  }
@@ -25,14 +28,15 @@ try{
  const stopOrDrain=()=>{if(settings.mode==='run')drain.abort();else stop.abort();};
  process.on('SIGINT',stopOrDrain);process.on('SIGTERM',stopOrDrain);
  const pds=localPorts(),providerReady=()=>probePortraitRenderer();
- let renderPort,neutralRenderPort,propRenderPort,cinematicSourcePort,uiAssetPort,last;
+ let renderPort,neutralRenderPort,propRenderPort,cinematicSourcePort,uiAssetPort,spriteSheetPort,last;
  const heartbeat=startImageHeartbeat({pds,signal,serverName});
- const onHealth=heartbeat.setReady;
+ const onHealth=ready=>{heartbeat.setReady(ready);spriteReady?.setReady(ready&&!admissionSignal.aborted);};
  const render=(...args)=>(renderPort??=createPortraitRenderer())(...args);
  const productionPds=productionPorts(),renderProduction=productionImageRenderer(render);
  const renderNeutral=(...args)=>(neutralRenderPort??=createNeutralReferenceRenderer())(...args);
  const renderProp=(...args)=>(propRenderPort??=createPropImageRenderer())(...args);
  const renderCinematicSource=(...args)=>(cinematicSourcePort??=createCinematicSourceRenderer())(...args);
+ const renderSpriteSheet=(...args)=>(spriteSheetPort??=createNpcSpritesheetRenderer())(...args);
  const renderUiAsset=(...args)=>(uiAssetPort??=createUiAssetRenderer())(...args);
  const onPhase=phase=>console.error(JSON.stringify({service:serverName,phase}));
  do{
@@ -45,9 +49,9 @@ try{
     result={state:health.ready?'draining':'not_ready',...(health.code?{code:health.code}:{})};
    }else{
    if(settings.mode==='run'&&!admissionSignal.aborted)recoverProductionReads(settings.dbPath,'image');
-   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,sourceType,backgroundSourceType,...Object.keys(propBaseOperations),...uiOperations]))
+   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcSpritesheetOperation,sourceType,backgroundSourceType,...Object.keys(propBaseOperations),...uiOperations]))
     console.log(JSON.stringify({service:serverName,...failure}));
-   result=await imageTick({...settings,pds,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderUiAsset,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
+   result=await imageTick({...settings,pds,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderUiAsset,renderSpriteSheet,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
    }
   }
   catch{onHealth(false);result={state:'not_ready',code:'IMAGE_WORKER_OPERATION_FAILED'};}finally{release?.();}
@@ -62,4 +66,4 @@ try{
  process.exitCode=1;
 }
 
-finally{closeImageCodexSession();workspace?.cleanup();}
+finally{spriteReady?.close();closeImageCodexSession();workspace?.cleanup();}

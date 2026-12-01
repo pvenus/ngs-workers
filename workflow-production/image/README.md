@@ -301,3 +301,22 @@ placement, silhouette or parts. The 1536×1024 RGB chroma-green intermediate
 is not a published asset. The postprocess worker removes green in
 `prop_pixel_detail` and applies the final pixel correction at one-fifth scale;
 the spirit lane continues to use the original cinematic detail.
+
+## NPC SpriteSheet
+
+Local official request `npc.animation.spritesheet` plans a serial chain of eight
+cardinal and diagonal `npc.animation.spritesheet.render` tasks. The Image Worker
+claims one task only after its same-request predecessor is complete. It reads a
+claim-pinned portrait from PDS, uses the established restricted Codex CLI
+ImageGen bridge, then stores the requested quarter and/or pixel sheets through
+PDS. Selecting both renders the two editions serially in the same direction;
+east/west can use southeast/southwest identity input only when PDS explicitly
+binds that fallback. The target pose always uses its own requested facing.
+
+Every emitted sheet is RGBA PNG: 20 poses at 320×320 px, five columns and four
+rows. Packing aligns the ground anchor without resampling visual art, rejects
+missing/overlapping frames, and is not the project's downscale or pixel
+postprocessing pipeline. A storage error can replay only identical bytes for
+the exact claim, never trigger a new render to recover an ambiguous publication.
+The owner-private `npc-spritesheet-ready.json` in each Image Worker slot proves
+that the installed worker has the feature and an available layout tool.
