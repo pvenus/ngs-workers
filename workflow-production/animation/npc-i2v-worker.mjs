@@ -6,7 +6,7 @@ import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRet
 import {png,maxImageBytes} from './i2v-worker.mjs';
 import {createCutsceneRenderer,MAX_CUTSCENE_MP4_BYTES,encodeCutscene,fitNpcI2vInput} from './cutscene-i2v.mjs';
 
-import {npcI2vType,npcI2vSchema,npcI2vKey,npcI2vTask,npcI2vResultRef,validateNpcI2v} from './npc-i2v-contract.mjs';
+import {npcI2vType,npcI2vSchema,npcI2vKey,npcI2vTask,npcI2vResultRef,npcI2vSettings,validateNpcI2v} from './npc-i2v-contract.mjs';
 import {NPC_I2V_DRAFT,NPC_I2V_CANVAS} from './i2v-wan-graph.mjs';
 const cinematicRequestType=npcI2vType,cinematicRequestSchema=npcI2vSchema;
 const cinematicTaskType=npcI2vTask,cinematicTaskKey=npcI2vKey;
@@ -87,13 +87,13 @@ export function npcI2vSeed(officialRequestId){
  require(typeof officialRequestId==='string'&&oid.test(officialRequestId),'NPC_I2V_SEED_REQUEST_ID');
  return Number.parseInt(sha('npc-i2v-seed-v1:'+officialRequestId).slice(0,12),16);
 }
-function mp4Artifact(v,sourceSha256,seed){
+function mp4Artifact(v,sourceSha256,seed,settings){
  const size=v?.bytes;
  require(Buffer.isBuffer(size)&&size.length>=24&&size.length<=MAX_CUTSCENE_MP4_BYTES&&size.toString('ascii',4,8)==='ftyp'&&
-  hash(v.sha256)&&sha(size)===v.sha256&&v.sourceSha256===sourceSha256&&v.mimeType==='video/mp4'&&v.fps===16&&v.frameCount===17&&v.width===NPC_I2V_CANVAS.width&&v.height===NPC_I2V_CANVAS.height&&
+  hash(v.sha256)&&sha(size)===v.sha256&&v.sourceSha256===sourceSha256&&v.mimeType==='video/mp4'&&v.fps===settings.fps&&v.frameCount===settings.frameCount&&v.width===NPC_I2V_CANVAS.width&&v.height===NPC_I2V_CANVAS.height&&
   [v.width,v.height].every(n=>Number.isSafeInteger(n)&&n>=128&&n<=512&&n%32===0),'NPC_I2V_MP4_BINDING');
  return {sha256:v.sha256,bytes:size.length,mimeType:v.mimeType,width:v.width,height:v.height,
-  fps:v.fps,frameCount:v.frameCount,seed,base64:size.toString('base64')};
+  fps:v.fps,frameCount:v.frameCount,seed,steps:settings.steps,base64:size.toString('base64')};
 }
 
 /** Dependencies are the existing exclusive model slot plus read and publish through PDS. */
@@ -103,6 +103,7 @@ export async function executeNpcI2v(db,t,signal,{ports,runI2V,encode}){
  if(!found)return {state:'stale',taskId:t.taskId};
  const {claim,p,row}=found;
  const seed=p.seed??npcI2vSeed(t.officialRequestId);
+ const settings=npcI2vSettings(p);
  const current=()=>{
   const next=candidate(db,t,claim.claimStamp);
   require(next&&['payload','task_input','payload_sha256','registered_at'].every(k=>row[k]===next.row[k]),'NPC_I2V_CLAIM_CHANGED');
@@ -126,12 +127,12 @@ export async function executeNpcI2v(db,t,signal,{ports,runI2V,encode}){
    catch(e){throw Object.assign(new Error(e?.message),{rendererJoined:true});}
    stage='render';
    try{
-    const frames=await runI2V({...job,source:input,profile:NPC_I2V_DRAFT,length:17,seed});
+    const frames=await runI2V({...job,source:input,profile:NPC_I2V_DRAFT,length:settings.frameCount,steps:settings.steps,seed});
     stage='encode';
-    return {...frames,fps:16};
+    return {...frames,fps:settings.fps};
    }catch(e){unknownStop=e?.rendererJoined!==true;throw e;}
   }});
-  const artifact=mp4Artifact(await render({source,motionPrompt:p.motionPrompt,signal}),p.portrait.sha256,seed);
+  const artifact=mp4Artifact(await render({source,motionPrompt:p.motionPrompt,signal}),p.portrait.sha256,seed,settings);
   signal.throwIfAborted();tx(db,current);
   stage='publish';
   const expected=refFor(p.npcId,t.officialRequestId);
