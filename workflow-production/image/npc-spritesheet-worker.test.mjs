@@ -91,28 +91,28 @@ test('pixel-only creates one native call; lost publication proof pauses chain wi
  assert.equal(db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(id('n')).status,'running');
 });
 
-test('layout copies all 20 transparent cells at one anchor and fails closed on missing or overlapping poses',()=>{
+test('layout copies all 9 transparent cells at one anchor and fails closed on missing or overlapping poses',()=>{
  const w=1000,h=800,raw=Buffer.alloc(w*h*4);
  const draw=(x1,y1,wid,hei,value=255)=>{
   for(let y=y1;y<y1+hei;y++)for(let x=x1;x<x1+wid;x++){
    const i=(y*w+x)*4;raw[i]=x1&255;raw[i+1]=y1&255;raw[i+3]=value;
   }
  };
- for(let r=0;r<4;r++)for(let c=0;c<5;c++)draw(c*200+60+c,r*200+18+r,67-c,116+c);
+ for(let r=0;r<3;r++)for(let c=0;c<3;c++)draw(c*333+115+c,r*266+35+r,67-c,116+c);
  const packed=packSpriteRgba(raw,w,h);
- const alpha=(x,y)=>packed[(y*1600+x)*4+3];
- assert.equal(packed.length,1600*1280*4);
- for(let r=0;r<4;r++)for(let c=0;c<5;c++){
-  assert.equal(alpha(c*320+154,r*320+283),255);
-  assert.equal(alpha(c*320+154,r*320+286),0);
-  assert.equal(alpha(c*320,r*320),0);
+ const alpha=(x,y)=>packed[(y*1344+x)*4+3];
+ assert.equal(packed.length,1344*1056*4);
+ for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+  assert.equal(alpha(c*448+224,r*352+319),255);
+  assert.equal(alpha(c*448+224,r*352+322),0);
+  assert.equal(alpha(c*448,r*352),0);
  }
- draw(60,18,67,116,0);
+ draw(115,35,67,116,0);
  assert.throws(()=>packSpriteRgba(raw,w,h),/MISSING_FRAME/);
- draw(60,18,67,116);
- draw(126,55,138,13);
+ draw(115,35,67,116);
+ draw(180,55,214,13);
  assert.throws(()=>packSpriteRgba(raw,w,h),/POSES_OVERLAP/);
- assert.deepEqual(pngSheetShape(placeholder(1600,1280)),{width:1600,height:1280});
+ assert.deepEqual(pngSheetShape(placeholder(1344,1056)),{width:1344,height:1056});
 });
 
 test('existing image port uses claim-scoped exact read, binary asset, and publish routes',async()=>{
@@ -133,7 +133,7 @@ test('readiness file matches PDS feature proof and uses a private atomic marker'
  t.after(()=>{worker.close();rmSync(d,{recursive:true,force:true});});
  worker.setReady(true);
  assert.equal(statSync(p).mode&0o777,0o600);
- assert.deepEqual(JSON.parse(readFileSync(p)),{schemaVersion:'workflow.npc-spritesheet-renderer-ready.v1',provider:'codex-native-imagegen',checkedAt:1234});
+ assert.deepEqual(JSON.parse(readFileSync(p)),{schemaVersion:'workflow.npc-spritesheet-renderer-ready.v2',provider:'codex-native-imagegen',checkedAt:1234});
  worker.setReady(false);
  assert.throws(()=>statSync(p),{code:'ENOENT'});
 });

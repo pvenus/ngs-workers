@@ -7,8 +7,9 @@ import {promisify} from 'node:util';
 
 const run=promisify(execFile);
 const signature=Buffer.from('89504e470d0a1a0a','hex'), maxBytes=8*1024*1024;
-const cell=320, xAnchor=154, yAnchor=283;
-export const npcSheetGeometry=Object.freeze({width:1600,height:1280,columns:5,rows:4,frameCount:20});
+const cellWidth=448, cellHeight=352, xAnchor=224, yAnchor=319;
+const columns=3,rows=3;
+export const npcSheetGeometry=Object.freeze({width:cellWidth*columns,height:cellHeight*rows,columns,rows,frameCount:columns*rows});
 const bad=code=>Error('NPC_SPRITESHEET_'+code);
 export function pngSheetShape(raw,{rgba=true}={}){
  if(!Buffer.isBuffer(raw)||raw.length<57||raw.length>maxBytes||!raw.subarray(0,8).equals(signature)||
@@ -45,11 +46,11 @@ function bounds(scan,count){
 
 export function packSpriteRgba(pixel,w,h){
  if(!Buffer.isBuffer(pixel)||pixel.length!==w*h*4||w<500||h<400)throw bad('SOURCE_LAYOUT_INVALID');
- const ys=bounds(axes(pixel,w,h,0,w,0,h,'y'),4);
+ const ys=bounds(axes(pixel,w,h,0,w,0,h,'y'),rows);
  const out=Buffer.alloc(npcSheetGeometry.width*npcSheetGeometry.height*4);
- for(let row=0;row<4;row++){
-  const xs=bounds(axes(pixel,w,h,0,w,ys[row],ys[row+1],'x'),5);
-  for(let col=0;col<5;col++){
+ for(let row=0;row<rows;row++){
+  const xs=bounds(axes(pixel,w,h,0,w,ys[row],ys[row+1],'x'),columns);
+  for(let col=0;col<columns;col++){
    let minX=w,minY=h,maxX=-1,maxY=-1,sole=-1,solid=0;
    for(let y=ys[row];y<ys[row+1];y++)for(let x=xs[col];x<xs[col+1];x++){
     const alpha=pixel[(y*w+x)*4+3];
@@ -66,9 +67,9 @@ export function packSpriteRgba(pixel,w,h){
    const xOffset=xAnchor-foot,yOffset=yAnchor-sole;
    minX-=2;minY-=2;maxX+=2;maxY+=2;
    if(minX<0||minY<0||maxX>=w||maxY>=h||minX+xOffset<4||minY+yOffset<4||
-    maxX+xOffset>=cell-4||maxY+yOffset>=cell-4)throw bad('FRAME_MARGIN_INVALID');
+    maxX+xOffset>=cellWidth-4||maxY+yOffset>=cellHeight-4)throw bad('FRAME_MARGIN_INVALID');
    for(let y=minY;y<=maxY;y++){
-    const target=((row*cell+y+yOffset)*npcSheetGeometry.width+col*cell+minX+xOffset)*4;
+    const target=((row*cellHeight+y+yOffset)*npcSheetGeometry.width+col*cellWidth+minX+xOffset)*4;
     pixel.copy(out,target,(y*w+minX)*4,(y*w+maxX+1)*4);
    }
   }
@@ -84,7 +85,7 @@ export async function packSpritesheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmp
   const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-threads','1','-i',src,'-frames:v','1','-f','rawvideo',
     '-pix_fmt','rgba','-threads','1','pipe:1'],{signal,timeout:30000,maxBuffer:w*h*4+4096,encoding:'buffer'});
   await writeFile(buf,packSpriteRgba(stdout,w,h),{flag:'wx',mode:0o600});
-  await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size','1600x1280','-i',buf,
+  await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',npcSheetGeometry.width+'x'+npcSheetGeometry.height,'-i',buf,
    '-frames:v','1','-pix_fmt','rgba','-threads','1','-compression_level','8',dst],{signal,timeout:30000,maxBuffer:65536});
   const packed=await readFile(dst),shape=pngSheetShape(packed);
   if(shape.width!==npcSheetGeometry.width||shape.height!==npcSheetGeometry.height)throw bad('OUTPUT_LAYOUT_INVALID');

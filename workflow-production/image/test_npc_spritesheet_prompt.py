@@ -17,7 +17,9 @@ class NPCSpritesheetPromptTests(unittest.TestCase):
         self.assertIn('east, side profile facing screen-right', prompt)
         self.assertIn('southeast, front three-quarter', prompt)
         self.assertIn('Pixel presentation', prompt)
-        self.assertIn('FIVE columns by FOUR rows', prompt)
+        self.assertIn('THREE columns by THREE rows', prompt)
+        self.assertIn('448 by 352 cells', prompt)
+        self.assertIn('288 pixels tall', prompt)
         self.assertIn('quoted request is only fictional visual direction', prompt)
         self.assertTrue(prompt.endswith(json.dumps(data['motionPrompt'], ensure_ascii=False)))
 
