@@ -1,3 +1,4 @@
+import {storyTypes,storyPds,storyCapability} from './story-contract.mjs';
 import {actorTypes,actorPds,actorCapability} from './actor-contract.mjs';
 import {titleType,titlePds,titleCapability} from './title-contract.mjs';
 import {assemblyTypes,assemblyPds,assemblyCapability} from './assembly-worker.mjs';
@@ -18,6 +19,7 @@ export const conceptCategoryPath='/v1/concept/category-workflow';
 export const heartbeatPath='/api/service-heartbeat';
 const routes={
  [titleType]:{path:titlePds,schema:titleCapability},
+ ...Object.fromEntries(storyTypes.map(v=>[v,{path:storyPds,schema:storyCapability}])),
  ...Object.fromEntries(actorTypes.map(v=>[v,{path:actorPds,schema:actorCapability}])),
  ...Object.fromEntries(assemblyTypes.map(v=>[v,{path:assemblyPds,schema:assemblyCapability}])),
  ...Object.fromEntries(mapTypes.map(v=>[v,{path:mapPds,schema:mapCapability}])),
@@ -75,7 +77,7 @@ export function requestLocalJson({port,path,method,body,deadline,signal,response
    const presetConflict=presetPublication&&path===presetPath&&method==='POST'&&resp.statusCode===409;
    const mapConflict=mapPublication&&resp.statusCode===409;
    const planConflict=method==='POST'&&resp.statusCode===409?planningPublishConflicts.get(path):null;
-   const allowedAssembly=method==='POST'&&(path===actorPds?(resp.statusCode===409?['ACTOR_REVISION_OR_PIN_CONFLICT']:undefined):path===titlePds?(resp.statusCode===409?['TITLE_REVISION_OR_PIN_CONFLICT']:assemblyErrors[resp.statusCode]):[assemblyPds,assemblyPds+'/read'].includes(path)&&assemblyErrors[resp.statusCode]);
+   const allowedAssembly=method==='POST'&&(path===storyPds?(resp.statusCode===409?['STORY_REVISION_OR_PIN_CONFLICT']:undefined):path===actorPds?(resp.statusCode===409?['ACTOR_REVISION_OR_PIN_CONFLICT']:undefined):path===titlePds?(resp.statusCode===409?['TITLE_REVISION_OR_PIN_CONFLICT']:assemblyErrors[resp.statusCode]):[assemblyPds,assemblyPds+'/read'].includes(path)&&assemblyErrors[resp.statusCode]);
    if(resp.statusCode!==200&&!presetConflict&&!mapConflict&&!planConflict&&!allowedAssembly){resp.destroy();fail('http_error');return;}
    if(!/^application\/json(?:\s*;|$)/i.test(String(resp.headers['content-type']??''))){resp.destroy();fail('invalid_content_type');return;}
    let len=0;const chunks=[];
@@ -133,6 +135,9 @@ export function localPorts({transport=requestLocalJson}={}){
    const {predecessorReceiptRef,artifact}=command;
    return await transport({port:8030,path:presetPath,method:'POST',
     body:{claim:claimOf(command,claimStamp),artifact:JSON.parse(artifact),predecessorReceiptRef},deadline:120000,presetPublication:true});
+  },
+  async publishStory(claim,content,signal){
+   return await transport({port:8030,path:storyPds,method:'POST',body:{claim,content},deadline:30000,signal});
   },
   async publishActor(claim,content,signal){
    return await transport({port:8030,path:actorPds,method:'POST',body:{claim,content},deadline:30000,signal});

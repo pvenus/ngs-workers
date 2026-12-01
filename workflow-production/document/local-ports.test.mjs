@@ -74,3 +74,15 @@ test('Actor revision conflicts retain a precise error only on the Actor publish 
  error={error:'ACTOR_REVISION_OR_PIN_CONFLICT',detail:'not a terminal proof'};
  await assert.rejects(requestLocalJson({...args,path}),{message:'DOCUMENT_WORKER_LOCAL_TRANSPORT',pdsHttpStatus:409});
 });
+
+test('Story revision conflicts retain a precise error only on the Story publish route',async t=>{
+ const server=createServer((req,res)=>{
+  req.resume();res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'STORY_REVISION_OR_PIN_CONFLICT'}));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const args={port:server.address().port,method:'POST',body:{},deadline:1000};
+ const path='/v1/stories/ownership/workflow-story';
+ await assert.rejects(requestLocalJson({...args,path}),{message:'STORY_REVISION_OR_PIN_CONFLICT',pdsHttpStatus:409});
+ await assert.rejects(requestLocalJson({...args,path:path+'/result'}),{message:'DOCUMENT_WORKER_LOCAL_TRANSPORT',pdsHttpStatus:409});
+});

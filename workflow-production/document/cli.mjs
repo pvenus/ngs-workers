@@ -1,3 +1,5 @@
+import {storyTypes} from './story-contract.mjs';
+import {createStoryRenderer} from './story-worker.mjs';
 import {actorTypes} from './actor-contract.mjs';
 import {createActorRenderer} from './actor-worker.mjs';
 import {titleType} from './title-contract.mjs';
@@ -28,11 +30,11 @@ try{
  process.on('SIGINT',stopOrDrain);process.on('SIGTERM',stopOrDrain);
  const emit=x=>console.log(JSON.stringify({service:serverName,...x}));
  const validateDefinition=createAssemblyValidator();
- const rendererFor=operation=>operation===actorTypes[0]?createActorRenderer():operation===assemblyTypes[0]?createAssemblyRenderer():mapTypes.includes(operation)?createMapRenderer():isPropDesignOperation(operation)?createPropDesignRenderer():createRepresentativeRenderer({auditDirectory:settings.auditDirectory,operation});
+ const rendererFor=operation=>operation===storyTypes[0]?createStoryRenderer():operation===actorTypes[0]?createActorRenderer():operation===assemblyTypes[0]?createAssemblyRenderer():mapTypes.includes(operation)?createMapRenderer():isPropDesignOperation(operation)?createPropDesignRenderer():createRepresentativeRenderer({auditDirectory:settings.auditDirectory,operation});
  if(settings.mode==='execute'){
   const release=workspace.tryEnter();
   let result;
-  try{result=release?await executeOnce({...settings,pds,render:settings.operation&&settings.operation!==titleType&&settings.operation!==assemblyTypes[1]&&settings.operation!==actorTypes[1]?rendererFor(settings.operation):undefined,
+  try{result=release?await executeOnce({...settings,pds,render:settings.operation&&settings.operation!==titleType&&settings.operation!==assemblyTypes[1]&&settings.operation!==actorTypes[1]&&settings.operation!==storyTypes[1]?rendererFor(settings.operation):undefined,
    withPlanningSnapshot,validateDefinition,signal}):{state:'not_claimable',code:'DOCUMENT_WORKER_SLOT_PAUSED_OR_ACTIVE'};}finally{release?.();}
   emit({state:result.state,...(result.code?{code:result.code}:{}),...(result.stage?{stage:result.stage}:{}),...(result.codexOutcome?{codexOutcome:result.codexOutcome}:{}),
    ...(result.pdsHttpStatus?{pdsHttpStatus:result.pdsHttpStatus}:{}),...(result.pdsTransportKind?{pdsTransportKind:result.pdsTransportKind}:{}),...(result.conversion?{conversion:result.conversion}:{})});

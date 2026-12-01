@@ -1,0 +1,126 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+import {mkdtempSync,realpathSync,chmodSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {mapCanonical as canonical} from './map-contract.mjs';
+import {storyRef,storyStage,storyPds,storyCapability,validStoryScript,validStoryRequest} from './story-contract.mjs';
+import {createStoryRenderer} from './story-worker.mjs';
+import {documentTick,executeOnce,parseArgs} from './runner.mjs';
+import {localPorts} from './local-ports.mjs';
+
+const hash=v=>createHash('sha256').update(v).digest('hex');
+const official=c=>'request.official.'+c.repeat(64);
+const oid=official('a'),existing=official('b'),previous=official('c');
+const taskId='workflow.task.'+hash(canonical([oid,storyStage]));
+const script={roles:[{id:'traveler',label:'나그네',description:'숲에서 종소리를 좇는 배역'}],beats:[
+ {id:'opening',kind:'cinematic',roleId:null,text:'',direction:'깊은 어둠 속에 등불 하나가 켜진다.'},
+ {id:'ask',kind:'dialogue',roleId:'traveler',text:'누가 거기 있소?',direction:'작고 경계하는 목소리'},
+ {id:'leave',kind:'direction',roleId:null,text:'',direction:'종소리가 멎자 한 걸음 물러선다.'},
+]};
+const generation={schemaVersion:'ngs.story-generate.v1',projectId:'binari',title:'숲의 종소리',intent:'첫 장면은 조용하고 기이하게 시작한다.'};
+const update={schemaVersion:'ngs.story-update.v1',projectId:'binari',storyId:existing,expectedRevision:2,
+ expectedOfficialRequestId:previous,script,bindings:{actors:[{roleId:'traveler',actorId:official('d')}],
+ cinematics:[{beatId:'opening',cinematicId:official('e')}],tts:[{beatId:'ask',voiceId:official('f'),sha256:'a'.repeat(64)}]}};
+function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false}={}){
+ const dir=realpathSync(mkdtempSync(join(tmpdir(),'story-worker-test-'))),dbPath=join(dir,'planner.sqlite');
+ const db=new DatabaseSync(dbPath);chmodSync(dbPath,0o600);
+ t.after(()=>{db.close();rmSync(dir,{force:true,recursive:true});});
+ db.exec(`CREATE TABLE workflow_runs(official_request_id TEXT PRIMARY KEY,state TEXT,reason TEXT,project_id TEXT,
+ request_type TEXT,schema_version TEXT,payload TEXT,payload_sha256 TEXT,registered_at INTEGER);
+ CREATE TABLE workflow_tasks(task_id TEXT PRIMARY KEY,official_request_id TEXT,task_input TEXT,task_type TEXT,
+ task_key TEXT,worker_type TEXT,depends_on_task_id TEXT,result_ref TEXT,status TEXT,updated_at INTEGER,retry_count INTEGER,save_started_at INTEGER)`);
+ const generate=operation==='story.generate';
+ const payload=generate?generation:update;
+ const wire=canonical(payload),digest=hash(wire);
+ db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',NULL,'binari',?,?,?,?,1)").run(oid,operation,payload.schemaVersion,wire,digest);
+ db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,'document',NULL,NULL,'pending',1,0,NULL)").run(taskId,oid,wrongLedger?wire+' ':wire,operation,storyStage);
+ const resultRef=storyRef(generate?oid:existing);
+ const inputs=[],calls=[];
+ const render=async input=>{
+  inputs.push(input);
+  return invalidModel?{script,bindings:{actors:[{roleId:'traveler',actorId:official('1')}]}}:{script};
+ };
+ const row=()=>db.prepare('SELECT status,result_ref,updated_at,save_started_at FROM workflow_tasks').get();
+ const pds=localPorts({async transport({method,path,body,port}){
+  calls.push([method,path]);assert.equal(port,8030);assert.equal(path,storyPds);
+  if(method==='GET')return {enabled:!disabled,schemaVersion:storyCapability};
+  assert.equal(row().status,'running');
+  assert.deepEqual(body,{claim:{taskId,officialRequestId:oid,projectId:'binari',claimStamp:row().updated_at,payloadSha256:digest},content:{script}});
+  if(conflict)throw Error('STORY_REVISION_OR_PIN_CONFLICT');
+  if(unverifiedAck)db.prepare("UPDATE workflow_tasks SET save_started_at=?").run(row().updated_at);
+  else db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?").run(resultRef);
+  if(lostAck)throw Error('connection lost after storage');
+  return {ok:true,resultRef};
+ }});
+ const rendererFor=generate?()=>render:()=>assert.fail('Story update must not instantiate a renderer');
+ return {dbPath,pds,operation,taskId,officialRequestId:oid,row,resultRef,calls,inputs,render,rendererFor};
+}
+test('resident story generation passes only the exact title and request intent to typed renderer',async t=>{
+ const f=fixture(t,'story.generate');
+ assert.equal(parseArgs(['--run','--db',f.dbPath,'--operation',f.operation]).operation,f.operation);
+ assert.deepEqual(await documentTick(f),{state:'completed',taskId,resultRef:f.resultRef,operation:f.operation});
+ assert.deepEqual(f.inputs,[{title:generation.title,intent:generation.intent}]);
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
+});
+test('story update is deterministic and sends only the exact selected revision script',async t=>{
+ const f=fixture(t,'story.update');
+ assert.equal((await documentTick(f)).state,'completed');
+ assert.deepEqual(f.inputs,[]);
+});
+test('Story AI cannot supply resource bindings',async t=>{
+ const f=fixture(t,'story.generate',{invalidModel:true});
+ assert.deepEqual(await executeOnce(f),{state:'failed',taskId,code:'STORY_CLI_OUTPUT_INVALID',stage:'render'});
+ assert.deepEqual(f.calls,[['GET',storyPds]]);
+ assert.equal(f.row().status,'failed');
+});
+test('Story PDS preflight prevents a claim; exact task binding prevents render for corrupt rows',async t=>{
+ const disabled=fixture(t,'story.generate',{disabled:true}),bad=fixture(t,'story.generate',{wrongLedger:true});
+ assert.equal((await executeOnce(disabled)).state,'not_claimable');
+ await assert.rejects(executeOnce(bad),{message:'STORY_TASK_BINDING_INVALID'});
+ for(const f of [disabled,bad]){
+  assert.equal(f.row().status,'pending');assert.deepEqual(f.inputs,[]);assert.deepEqual(f.calls,[['GET',storyPds]]);
+ }
+});
+test('PDS publication ownership is preserved when acknowledgement is missing; exact commit can be observed',async t=>{
+ const unresolved=fixture(t,'story.update',{unverifiedAck:true}),saved=fixture(t,'story.update',{lostAck:true});
+ assert.equal((await documentTick(unresolved)).state,'requires_reconciliation');
+ assert.equal(unresolved.row().status,'running');assert.ok(unresolved.row().save_started_at);
+ assert.equal((await documentTick(saved)).state,'completed');
+});
+test('explicit stale revision refusal settles the running Story update attempt',async t=>{
+ const f=fixture(t,'story.update',{conflict:true});
+ assert.equal((await documentTick(f)).code,'STORY_REVISION_OR_PIN_CONFLICT');
+ assert.equal(f.row().status,'failed');
+});
+test('script validates ordered distinct beats, casting roles and staging/spoken constraints',()=>{
+ assert.equal(validStoryScript(script),true);
+ const replace=(index,patch)=>({...script,beats:script.beats.map((b,i)=>i===index?{...b,...patch}:b)});
+ for(const [index,patch] of [[0,{roleId:'traveler'}],[0,{text:'대사'}],[0,{kind:'action'}],[0,{id:'ask'}],
+  [1,{roleId:'missing'}],[1,{text:''}],[1,{direction:''}],[2,{id:'Non-slug'}],[1,{executedActor:official('a')}]]){
+  assert.equal(validStoryScript(replace(index,patch)),false);
+ }
+ assert.equal(validStoryScript({...script,roles:[...script.roles,script.roles[0]]}),false);
+});
+test('Story metadata update rejects duplicate, stale-kind or external-looking binding IDs',()=>{
+ assert.equal(validStoryRequest(update,'story.update'),true);
+ for(const bad of [{actors:[{roleId:'missing',actorId:official('d')}]},{actors:[{roleId:'traveler',actorId:'/tmp/actor'}]},
+  {tts:[{beatId:'leave',voiceId:official('a'),sha256:'f'.repeat(64)}]},
+  {cinematics:[{beatId:'ask',cinematicId:official('e')}]},{actors:[...update.bindings.actors,...update.bindings.actors]}]){
+  assert.equal(validStoryRequest({...update,bindings:{...update.bindings,...bad}},'story.update'),false);
+ }
+});
+test('typed Story Codex schema cannot add unowned properties and prohibits external work',async()=>{
+ const seen=[];
+ const render=createStoryRenderer({execute:async args=>{seen.push(args);return {script};}});
+ const input={title:generation.title,intent:generation.intent};
+ assert.deepEqual(await render(input),{script});
+ const [{prompt,outputSchema}]=seen;
+ assert.deepEqual(JSON.parse(prompt.split('\n\n').at(-1)),input);
+ assert.match(prompt,/Never create any bindings/);
+ assert.deepEqual(Object.keys(outputSchema.properties),['script']);
+ assert.equal(outputSchema.additionalProperties,false);
+ assert.equal(outputSchema.properties.script.properties.beats.items.additionalProperties,false);
+});
