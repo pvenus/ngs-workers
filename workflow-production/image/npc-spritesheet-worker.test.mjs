@@ -81,28 +81,23 @@ test('any selected image can run first; finish is paired only with its own raw P
  assert.throws(()=>statSync(join(checkpointRoot,oid)),{code:'ENOENT'});
 });
 
-test('layout copies all 9 transparent cells at one anchor and fails closed on missing or overlapping poses',()=>{
- const w=1000,h=800,raw=Buffer.alloc(w*h*4);
- const draw=(x1,y1,wid,hei,value=255)=>{
-  for(let y=y1;y<y1+hei;y++)for(let x=x1;x<x1+wid;x++){
-   const i=(y*w+x)*4;raw[i]=x1&255;raw[i+1]=y1&255;raw[i+3]=value;
-  }
- };
- for(let r=0;r<3;r++)for(let c=0;c<3;c++)draw(c*333+115+c,r*266+35+r,67-c,116+c);
- const packed=packSpriteRgba(raw,w,h);
- const alpha=(x,y)=>packed[(y*1344+x)*4+3];
- assert.equal(packed.length,1344*1056*4);
- for(let r=0;r<3;r++)for(let c=0;c<3;c++){
-  assert.equal(alpha(c*448+224,r*352+325),255);
-  assert.equal(alpha(c*448+224,r*352+328),0);
-  assert.equal(alpha(c*448,r*352),0);
- }
- draw(115,35,67,116,0);
- assert.throws(()=>packSpriteRgba(raw,w,h),/MISSING_FRAME/);
- draw(115,35,67,116);
- draw(180,55,214,13);
- assert.throws(()=>packSpriteRgba(raw,w,h),/POSES_OVERLAP/);
- assert.deepEqual(pngSheetShape(placeholder(1344,1056)),{width:1344,height:1056});
+test('atlas keeps original offsets, touching artwork, and blank cells without judging poses',()=>{
+ const {width,height}=npcSheetGeometry;
+ const exact=Buffer.alloc(width*height*4);
+ for(const [x,y] of [[0,0],[447,23],[448,23],[900,1045],[1343,1055]])exact[(y*width+x)*4+3]=255;
+ assert.deepEqual(packSpriteRgba(exact,width,height),exact);
+ const w=672,h=528,raw=Buffer.alloc(w*h*4);
+ for(const [x,y] of [[0,0],[20,90],[230,101],[671,527]])raw[(y*w+x)*4+3]=255;
+ const normalized=packSpriteRgba(raw,w,h);
+ const alpha=(x,y)=>normalized[(y*width+x)*4+3];
+ assert.equal(normalized.length,width*height*4);
+ assert.equal(alpha(0,0),255);
+ assert.equal(alpha(40,180),255);
+ assert.equal(alpha(460,202),255);
+ assert.equal(alpha(1343,1055),255);
+ assert.equal(alpha(224,325),0);
+ assert.equal(alpha(670,650),0);
+ assert.deepEqual(pngSheetShape(placeholder(width,height)),{width,height});
 });
 
 test('existing image port uses claim-scoped exact read and binary asset routes',async()=>{

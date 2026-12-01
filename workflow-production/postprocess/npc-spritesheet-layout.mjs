@@ -1,4 +1,4 @@
-// Pack native ImageGen sprites into uniform transparent cells without resampling artwork.
+// Normalize the entire atlas as one image. Never infer or move individual poses.
 import {execFile} from 'node:child_process';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 
 const run=promisify(execFile);
 const signature=Buffer.from('89504e470d0a1a0a','hex'), maxBytes=8*1024*1024;
-const cellWidth=448, cellHeight=352, xAnchor=224, yAnchor=325;
+const cellWidth=448, cellHeight=352;
 const columns=3,rows=3;
 export const npcSheetGeometry=Object.freeze({width:cellWidth*columns,height:cellHeight*rows,columns,rows,frameCount:columns*rows});
 const bad=code=>Error('NPC_SPRITESHEET_'+code);
@@ -20,59 +20,20 @@ export function pngSheetShape(raw,{rgba=true}={}){
  return {width,height};
 }
 
-function axes(pixel,w,h,x0,x1,y0,y1,axis){
- const scan=axis==='y'?new Uint32Array(h):new Uint32Array(w);
- for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(pixel[(y*w+x)*4+3]>=125)scan[axis==='y'?y:x]++;
- return scan;
-}
-function bounds(scan,count){
- const size=scan.length, splits=[0],unit=size/count;
- for(let i=1;i<count;i++){
-  const mid=Math.round(unit*i);
-  const window=Math.round(unit*.15);
-  // One isolated border pixel is tolerable, but not a blade/character crossing cells.
-  let best=null,score=Infinity;
-  for(let p=mid-window;p<=mid+window;p++){
-   const strength=scan[p-1]+scan[p]+scan[p+1];
-   if(strength>3)continue;
-   const rank=strength*100+Math.abs(mid-p);
-   if(rank<score){score=rank;best=p;}
-  }
-  if(best===null)throw bad('POSES_OVERLAP');
-  splits.push(best);
- }
- return [...splits,size];
-}
-
 export function packSpriteRgba(pixel,w,h){
- if(!Buffer.isBuffer(pixel)||pixel.length!==w*h*4||w<500||h<400)throw bad('SOURCE_LAYOUT_INVALID');
- const ys=bounds(axes(pixel,w,h,0,w,0,h,'y'),rows);
- const out=Buffer.alloc(npcSheetGeometry.width*npcSheetGeometry.height*4);
- for(let row=0;row<rows;row++){
-  const xs=bounds(axes(pixel,w,h,0,w,ys[row],ys[row+1],'x'),columns);
-  for(let col=0;col<columns;col++){
-   let minX=w,minY=h,maxX=-1,maxY=-1,sole=-1,solid=0;
-   for(let y=ys[row];y<ys[row+1];y++)for(let x=xs[col];x<xs[col+1];x++){
-    const alpha=pixel[(y*w+x)*4+3];
-    if(alpha>=48){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
-    if(alpha>=170){sole=y;solid++;}
-   }
-   if(solid<256||maxX-minX<24||maxY-minY<35||sole<0)throw bad('MISSING_FRAME');
-   if(minX<=xs[col]||maxX>=xs[col+1]-1||minY<=ys[row]||maxY>=ys[row+1]-1)throw bad('FRAME_EDGE_CLIPPED');
-   const boot=[];
-   for(let y=Math.max(ys[row],sole-5);y<=sole;y++)for(let x=minX;x<=maxX;x++)
-    if(pixel[(y*w+x)*4+3]>=180)boot.push(x);
-   if(!boot.length)throw bad('ANCHOR_MISSING');
-   boot.sort((a,b)=>a-b);const foot=boot[Math.floor(boot.length/2)];
-   const xOffset=xAnchor-foot,yOffset=yAnchor-sole;
-   minX-=2;minY-=2;maxX+=2;maxY+=2;
-   if(minX<0||minY<0||maxX>=w||maxY>=h||minX+xOffset<4||minY+yOffset<4||
-    maxX+xOffset>=cellWidth-4||maxY+yOffset>=cellHeight-4)throw bad('FRAME_MARGIN_INVALID');
-   for(let y=minY;y<=maxY;y++){
-    const target=((row*cellHeight+y+yOffset)*npcSheetGeometry.width+col*cellWidth+minX+xOffset)*4;
-    pixel.copy(out,target,(y*w+minX)*4,(y*w+maxX+1)*4);
-   }
-  }
+ if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||w>4096||h>4096||
+    w*h>8_388_608||!Buffer.isBuffer(pixel)||pixel.length!==w*h*4)throw bad('SOURCE_LAYOUT_INVALID');
+ const {width,height}=npcSheetGeometry;
+ if(w===width&&h===height)return pixel;
+ const scale=Math.min(width/w,height/h);
+ const tw=Math.max(1,Math.round(w*scale)),th=Math.max(1,Math.round(h*scale));
+ const left=Math.floor((width-tw)/2),top=Math.floor((height-th)/2);
+ const out=Buffer.alloc(width*height*4);
+ const sx=Array.from({length:tw},(_,x)=>Math.floor((x+0.5)*w/tw)*4);
+ for(let y=0;y<th;y++){
+  const src=Math.floor((y+0.5)*h/th)*w*4;
+  const dst=((y+top)*width+left)*4;
+  for(let x=0;x<tw;x++)out.writeUInt32LE(pixel.readUInt32LE(src+sx[x]),dst+x*4);
  }
  return out;
 }
