@@ -35,7 +35,7 @@ export function validActorRequest(p,type){
  const i=actorTypes.indexOf(type);
  if(i===-1||!exact(p,i===0?['schemaVersion','projectId','settings','intent']:
   ['schemaVersion','projectId','actorId','expectedRevision','expectedOfficialRequestId','settings','characterNotes'])||
-  p.schemaVersion!==actorSchemas[i]||p.projectId!=='binari'||!validSettings(p.settings)||Buffer.byteLength(canonical(p))>60*1024)return false;
+  p.schemaVersion!==actorSchemas[i]||p.projectId!=='binari'||!validSettings(p.settings)||Buffer.byteLength(canonical(p))>44*1024)return false;
  return i===0?actorText(p.intent):officialId(p.actorId)&&officialId(p.expectedOfficialRequestId)&&
   Number.isSafeInteger(p.expectedRevision)&&p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&actorText(p.characterNotes);
 }
