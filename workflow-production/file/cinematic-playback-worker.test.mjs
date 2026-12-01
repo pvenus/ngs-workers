@@ -250,3 +250,67 @@ test('the file lane cannot claim SpriteSheet edits; the postprocess lane can',as
  assert.equal((await runSpriteEdit(opts)).state,'completed');
  assert.equal(f.state().result_ref,fileUpdateRef(input));
 });
+
+test('SpriteSheet Apply independently claims and completes position, reorder, then deletion',async t=>{
+ const {fileUpdateType,fileUpdateSchema,spriteUpdateRoot,fileUpdateRef,spriteEditStages,spriteEditPrivateRef,validFileUpdate}=await import('./file-update-envelope.mjs');
+ const {nextSpriteEdit,runSpriteEdit,spriteEditPorts}=await import('../postprocess/npc-spritesheet-postprocess.mjs');
+ const images=Array.from({length:4},(_,i)=>{
+  const png=Buffer.alloc(60,i);
+  Buffer.from('89504e470d0a1a0a','hex').copy(png);
+  png.writeUInt32BE(13,8);png.write('IHDR',12);png.writeUInt32BE(20,16);png.writeUInt32BE(30,20);
+  png[24]=8;png[25]=6;return png;
+ });
+ const input={target:{root:spriteUpdateRoot,kind:'spritesheet',path:'npc.fixture/spritesheets/'+sequenceId+'/ne/pixel/frames'},
+  expected:{revision:1,officialRequestId:sequenceId},content:{basis:images.map(sha),frames:[{index:2,x:0,y:-2},{index:1,x:0,y:0},{index:0,x:3,y:0}]}};
+ const envelope={schemaVersion:fileUpdateSchema,projectId:'binari',...input};
+ assert.equal(validFileUpdate(envelope),true);
+ assert.equal(validFileUpdate({...envelope,content:{...input.content,frames:[{index:0,x:0,y:0},{index:0,x:1,y:0}]}}),false);
+ assert.equal(validFileUpdate({...envelope,content:{...input.content,frames:[]}}),false);
+ assert.equal(validFileUpdate({...envelope,content:{...input.content,frames:[{index:4,x:0,y:0}]}}),false);
+ assert.equal(validFileUpdate({...envelope,target:{...input.target,path:input.target.path+'/pixel-3.png'}}),false);
+ const f=setup(t,input,fileUpdateType,fileUpdateSchema),ids=spriteEditStages.map(({key})=>'workflow.task.'+sha(canonical([officialRequestId,key])));
+ f.db.exec('DELETE FROM workflow_tasks');
+ spriteEditStages.forEach(({key},i)=>f.db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,?,NULL,2,?,'pending',0)")
+  .run(ids[i],officialRequestId,key,fileUpdateType,'postprocess',canonical(input),ids[i-1]??null));
+ const calls=[],outputs=[];
+ const pds=spriteEditPorts({
+  translate:async(raw,{x,y})=>{
+   const output=Buffer.concat([raw,Buffer.from([x,y])]);outputs.push(output);return output;
+  },
+  fetchLocal:async({path,body,method})=>{
+   assert.equal(method,'POST');const stage=ids.indexOf(body.claim.taskId);
+   assert.equal(body.claim.payloadSha256,sha(canonical(envelope)));
+   assert.equal(f.db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(ids[stage]).status,'running');
+   calls.push([stage,path.split('/').at(-1),body.index]);
+   if(path.endsWith('/read'))return {width:20,height:30};
+   if(path.endsWith('/asset'))return images[body.index];
+   if(stage===0)assert.deepEqual(body.artifact,{frames:[0,2].map((index,i)=>({index,sha256:sha(outputs[i]),bytes:outputs[i].length,base64:outputs[i].toString('base64')}))});
+   else assert.deepEqual(Object.keys(body),['claim']);
+   return {ok:true,resultRef:stage===2?fileUpdateRef(input):spriteEditPrivateRef(officialRequestId,spriteEditStages[stage].stage)};
+  }
+ });
+ assert.equal((await runSpriteEdit({dbPath:f.dbPath,officialRequestId,taskId:ids[2],spriteEditStage:'delete-renumber',pds})).state,'not_claimable');
+ for(const [i,{stage}] of spriteEditStages.entries()){
+  const next=nextSpriteEdit(f.dbPath);assert.deepEqual(next,{taskId:ids[i],officialRequestId,spriteEditStage:stage});
+  assert.equal((await runSpriteEdit({dbPath:f.dbPath,...next,pds})).state,'completed');
+ }
+ assert.equal(nextSpriteEdit(f.dbPath),null);
+ assert.deepEqual(calls,[[0,'read',undefined],[0,'asset',0],[0,'asset',2],[0,'workflow-file-update',undefined],
+  [1,'workflow-file-update',undefined],[2,'workflow-file-update',undefined]]);
+});
+
+test('SpriteSheet reorder-only skips all image work and stale basis cannot be published',async()=>{
+ const {spriteEditPorts}=await import('../postprocess/npc-spritesheet-postprocess.mjs');
+ const target={path:'npc.fixture/spritesheets/'+sequenceId+'/ne/pixel/frames'};
+ const request={target,content:{basis:['7'.repeat(64),'8'.repeat(64)],frames:[{index:1,x:0,y:0}]}};
+ const calls=[];
+ const pds=spriteEditPorts({translate:async()=>assert.fail('unexpected image translation'),fetchLocal:async({path,body})=>{
+  calls.push(path.split('/').at(-1));
+  if(path.endsWith('/read'))return {width:20,height:30};
+  if(path.endsWith('/asset'))return Buffer.from('stale');
+  assert.deepEqual(body,{claim:{},artifact:{frames:[]}});return {ok:true};
+ }});
+ await pds.updateExactMetadata({},request,undefined,'position');
+ await assert.rejects(pds.updateExactMetadata({}, {...request,content:{...request.content,frames:[{index:0,x:1,y:0}]}},undefined,'position'),/SOURCE_CHANGED/);
+ assert.deepEqual(calls,['read','workflow-file-update','read','asset']);
+});

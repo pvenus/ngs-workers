@@ -1,7 +1,8 @@
 import {runManifestMutationFromPath} from '../file/cinematic-playback-worker.mjs';
-import {fileUpdateType,fileUpdateTaskKey,fileUpdatePds} from '../file/file-update-envelope.mjs';
+import {fileUpdateType,fileUpdateTaskKey,fileUpdatePds,spriteBatchTargetId,spriteEditStages} from '../file/file-update-envelope.mjs';
 import {nextWorkflowTaskFromPath} from './workflow-ready.mjs';
-import {requestLocalJson} from '../image/local-ports.mjs';
+import {requestLocalJson as requestLocalAsset} from '../image/local-ports.mjs';
+import {PlaybackRevisionConflict,requestLocalJson} from '../file/local-ports.mjs';
 import {sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {need} from '../image/npc-spritesheet-checkpoint.mjs';
 import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
@@ -51,16 +52,48 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
 }
 
 
-export const nextSpriteEdit=dbPath=>nextWorkflowTaskFromPath(dbPath,{workerType:'postprocess',taskType:fileUpdateType,taskKey:fileUpdateTaskKey,predecessorKey:null});
+export function nextSpriteEdit(dbPath){
+ // Prefer advancing an already started Apply rather than reserving new batches.
+ for(const {stage,key,predecessorKey} of [...spriteEditStages].reverse()){
+  const job=nextWorkflowTaskFromPath(dbPath,{workerType:'postprocess',taskType:fileUpdateType,taskKey:key,predecessorKey});
+  if(job)return {...job,spriteEditStage:stage};
+ }
+ return nextWorkflowTaskFromPath(dbPath,{workerType:'postprocess',taskType:fileUpdateType,taskKey:fileUpdateTaskKey,predecessorKey:null});
+}
 export const runSpriteEdit=(options)=>runManifestMutationFromPath({...options,operation:fileUpdateType,spriteEdit:true});
-export function spriteEditPorts({fetchLocal=requestLocalJson,translate=translateFrame}={}){
- return {async updateExactMetadata(claim,input,signal){
-  const inputBytes=await fetchLocal({port:8030,path:fileUpdatePds+'/asset',method:'POST',body:{claim},deadline:25000,signal,
-    propAsset:true,responseLimit:5*1024*1024});
-  need(sha(inputBytes)===input.content.sha256,'NPC_SPRITESHEET_EDIT_SOURCE_CHANGED');
-  const output=await translate(inputBytes,input.content,{signal});
-  const artifact={sha256:sha(output),bytes:output.length,base64:output.toString('base64')};
-  const publish=()=>fetchLocal({port:8030,path:fileUpdatePds,method:'POST',body:{claim,artifact},deadline:120000,signal});
-  try{return await publish();}catch(error){signal?.throwIfAborted();return publish();}
+export function spriteEditPorts({fetchLocal=opts=>opts.propAsset?requestLocalAsset(opts):requestLocalJson(opts),translate=translateFrame}={}){
+ return {async updateExactMetadata(claim,input,signal,stage){
+  const request=(suffix,body,deadline,extra={})=>fetchLocal({port:8030,path:fileUpdatePds+suffix,method:'POST',body,deadline,signal,...extra});
+  async function translateAsset(sha256,offset,index,shape){
+   signal?.throwIfAborted();
+   const inputBytes=await request('/asset',index===undefined?{claim}:{claim,index},25000,
+     {propAsset:true,responseLimit:(shape?8:5)*1024*1024});
+   need(sha(inputBytes)===sha256,'NPC_SPRITESHEET_EDIT_SOURCE_CHANGED');
+   if(shape){
+    const {width,height}=pngSheetShape(inputBytes);
+    need(width===shape.width&&height===shape.height,'NPC_SPRITESHEET_EDIT_SOURCE_CHANGED');
+   }
+   const output=await translate(inputBytes,offset,{signal});
+   return {sha256:sha(output),bytes:output.length,base64:output.toString('base64')};
+  }
+  const batch=spriteBatchTargetId(input.target?.path);
+  need(batch?spriteEditStages.some(s=>s.stage===stage):stage===undefined,'NPC_SPRITESHEET_EDIT_STAGE_INVALID');
+  let artifact;
+  if(batch&&stage==='position'){
+   const {width,height}=await request('/read',{claim},25000);
+   need(Number.isInteger(width)&&Number.isInteger(height)&&width>=1&&height>=1&&width<=1024&&height<=1024,
+     'NPC_SPRITESHEET_EDIT_INPUT_INVALID');
+   const {basis,frames}=input.content;
+   const translations=frames.filter(({x,y})=>x||y).sort((a,b)=>a.index-b.index);
+   need(translations.every(({x,y})=>Math.abs(x)<=width&&Math.abs(y)<=height),'NPC_SPRITESHEET_EDIT_INPUT_INVALID');
+   artifact={frames:[]};
+   for(const {index,x,y} of translations){
+    const media=await translateAsset(basis[index],{x,y},index,{width,height});
+    artifact.frames.push({index,...media});
+   }
+  }else if(!batch)artifact=await translateAsset(input.content.sha256,input.content);
+  signal?.throwIfAborted();
+  const publish=()=>request('',artifact?{claim,artifact}:{claim},120000);
+  try{return await publish();}catch(error){if(error instanceof PlaybackRevisionConflict)throw error;signal?.throwIfAborted();return publish();}
  }};
 }

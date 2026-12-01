@@ -172,3 +172,15 @@ aspect-preserved 288-pixel silhouette, 38 transparent pixels above it and
 26 below it. The sprite-pixel lane uses the same deterministic palette
 correction as the ordinary portrait pixel postprocess. Oversize silhouettes
 are rejected if fitting the fixed height would exceed the canvas width.
+
+### SpriteSheet frame Apply
+
+One `file.update` request for a `spritesheet` frames folder is planned as
+three independently claimed postprocess tasks:
+`sprite_frames_position` → `sprite_frames_reorder` →
+`sprite_frames_delete_renumber`. The position task reads and translates
+only kept frames with nonzero offsets, checking the original index, digest
+and frame geometry. Reorder and delete/renumber send the active claim only.
+PDS holds the intermediate stages privately; only the terminal task returns
+the published frames-folder path. Legacy edits that target a single PNG
+retain their own one-task contract.
