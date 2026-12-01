@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
-import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
+import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,nativeGrid,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
 
@@ -142,22 +142,22 @@ test('pixel and split are independently claimable stages with own-edition prereq
  const seen=[];
  const image=(dir,v)=>runNpcSpritesheetFromPath({dbPath,taskId:id(dir,v),officialRequestId:oid,pds:pdsFor(dir,v),checkpointRoot,renderSpriteSheet:async()=>packed});
  const run=(dir,v,stage)=>runSpritePostprocess({dbPath,taskId:id(dir,v,stage),officialRequestId:oid,stage,checkpointRoot,
-  pack:async b=>{seen.push('pack');return b;},
+  pack:async()=>assert.fail('native sheet must not be resized'),
   renderScale:async input=>{seen.push('pixel');return input.frames;},
-  cut:async b=>{assert.equal(b.length,packed.length);seen.push('cut');return Array.from({length:12},()=>placeholder(448,448));},
+  cut:async(b,{geometry})=>{assert.deepEqual(b,packed);assert.deepEqual(geometry,nativeGrid(1792,1344));seen.push('cut');return Array.from({length:16},()=>placeholder(448,336));},
   pds:{publish:async (_claim,_hash,a)=>{
-   assert.equal(a.frames.length,12);assert.equal(a.base64,undefined);
+   assert.equal(a.frames.length,16);assert.equal(a.base64,undefined);assert.deepEqual([a.width,a.height,a.sourceWidth,a.sourceHeight],[448,336,1792,1344]);
    return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/${dir}/${v}/metadata.json`};
   }}});
  assert.equal((await image('se','pixel')).state,'completed');
  assert.equal((await run('se','pixel','split')).state,'not_claimable');
  assert.equal((await run('se','pixel','pixel')).state,'completed');
- assert.deepEqual(seen,['pack','pixel']);
+ assert.deepEqual(seen,['pixel']);
  assert.equal((await run('se','pixel','split')).state,'completed');
- assert.deepEqual(seen,['pack','pixel','cut']);
+ assert.deepEqual(seen,['pixel','cut']);
  assert.equal((await image('nw','quarter')).state,'completed');
  assert.equal((await run('nw','quarter','split')).state,'completed');
- assert.deepEqual(seen,['pack','pixel','cut','pack','cut']);
+ assert.deepEqual(seen,['pixel','cut','cut']);
  assert.equal(db.prepare("SELECT count(*) AS n FROM workflow_tasks WHERE status='pending'").get().n,35);
 });
 test('4x3 crop preserves the exact top-left and bottom-right samples of each cell and edits a single image',()=>{
@@ -176,4 +176,21 @@ test('4x3 crop preserves the exact top-left and bottom-right samples of each cel
  assert.equal(shifted.readUInt32LE(0),0);
  assert.equal(shifted.readUInt32LE((448+1)*4),0xff000002);
  assert.equal(cut[0].readUInt32LE(0),0xff000001);
+});
+
+test('native 4x4 split copies pixels without resampling and bounds the outer remainder',()=>{
+ const w=1539,h=1027,cw=384,ch=256,raw=Buffer.alloc(w*h*4);
+ for(let i=0;i<16;i++){
+  const x=i%4*cw,y=Math.floor(i/4)*ch;
+  raw.writeUInt32LE(0xff000001+i,(y*w+x)*4);
+  raw.writeUInt32LE(0xffee0001+i,((y+ch-1)*w+x+cw-1)*4);
+ }
+ const cut=cutSpriteRgba(raw,w,h,nativeGrid(w,h));
+ assert.equal(cut.length,16);
+ for(let i=0;i<16;i++){
+  assert.equal(cut[i].length,cw*ch*4);
+  assert.equal(cut[i].readUInt32LE(0),0xff000001+i);
+  assert.equal(cut[i].readUInt32LE(cut[i].length-4),0xffee0001+i);
+ }
+ assert.equal(translateFrameRgba(cut[15],cw,ch,{x:2,y:1}).readUInt32LE((cw+2)*4),0xff000010);
 });

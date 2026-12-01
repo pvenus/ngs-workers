@@ -12,6 +12,7 @@ const columns=3,rows=3;
 export const legacySheetGeometry=Object.freeze({width:cellWidth*columns,height:cellHeight*rows,columns,rows,frameCount:columns*rows});
 export const npcSheetGeometry=Object.freeze({width:1792,height:1344,columns:4,rows:3,frameCount:12});
 export const sheetGeometryForSize=(w,h)=>[npcSheetGeometry,legacySheetGeometry].find(g=>g.width===w&&g.height===h);
+export const nativeGrid=(width,height)=>({width,height,columns:4,rows:4,frameCount:16});
 const bad=code=>Error('NPC_SPRITESHEET_'+code);
 export function pngSheetShape(raw,{rgba=true}={}){
  if(!Buffer.isBuffer(raw)||raw.length<57||raw.length>maxBytes||!raw.subarray(0,8).equals(signature)||
@@ -74,10 +75,9 @@ export function translateSpriteRgba(pixel,w,h,offsets){
 }
 
 // Copy cells row-major without detecting subjects, adjusting poses, or touching colors.
-export function cutSpriteRgba(pixels,w,h){
- const g=sheetGeometryForSize(w,h);
- if(!g||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4)throw bad('SPLIT_LAYOUT_INVALID');
- const cw=w/g.columns,ch=h/g.rows;
+export function cutSpriteRgba(pixels,w,h,g=sheetGeometryForSize(w,h)){
+ if(!g||g.width!==w||g.height!==h||w<g.columns||h<g.rows||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4)throw bad('SPLIT_LAYOUT_INVALID');
+ const cw=Math.floor(w/g.columns),ch=Math.floor(h/g.rows);
  return Array.from({length:g.frameCount},(_,i)=>{
   const frame=Buffer.alloc(cw*ch*4);
   for(let y=0;y<ch;y++){
@@ -88,7 +88,7 @@ export function cutSpriteRgba(pixels,w,h){
  });
 }
 export function translateFrameRgba(pixels,w,h,{x,y}){
- if(w!==448||![352,448].includes(h)||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4||
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>1024||h>1024||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4||
     !Number.isInteger(x)||!Number.isInteger(y)||Math.abs(x)>w||Math.abs(y)>h)throw bad('EDIT_INPUT_INVALID');
  const out=Buffer.alloc(pixels.length),lo=Math.max(0,-x),hi=Math.min(w,w-x);
  if(lo>=hi)return out;
@@ -110,5 +110,5 @@ async function framePngs(raw,transform,outputSize,{signal,ffmpeg='/opt/homebrew/
   return await Promise.all(frames.map((_,i)=>readFile(join(d,'frame-'+i+'.png'))));
  }finally{await rm(d,{recursive:true,force:true});}
 }
-export const cutSpritesheet=(raw,options)=>framePngs(raw,cutSpriteRgba,(w,h)=>{const g=sheetGeometryForSize(w,h);return [w/g.columns,h/g.rows];},options);
+export const cutSpritesheet=(raw,{geometry,...options}={})=>framePngs(raw,(p,w,h)=>cutSpriteRgba(p,w,h,geometry),(w,h)=>{const g=geometry??sheetGeometryForSize(w,h);return [Math.floor(w/g.columns),Math.floor(h/g.rows)];},options);
 export const translateFrame=async(raw,offset,options)=>(await framePngs(raw,(bytes,w,h)=>[translateFrameRgba(bytes,w,h,offset)],(w,h)=>[w,h],options))[0];

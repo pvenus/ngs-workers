@@ -20,8 +20,9 @@ def main():
     shape, target = (int(width), int(height)), (int(out_width), int(out_height))
     if mode not in ("down", "pixel"):
         raise ValueError("NPC_ANIMATION_SCALE_MODE")
-    frames = [open_png(root / ("source-%d.png" % i), shape).resize(target, Image.Resampling.LANCZOS)
-              for i in range(count)]
+    frames = [open_png(root / ("source-%d.png" % i), shape) for i in range(count)]
+    if shape != target:
+        frames = [frame.resize(target, Image.Resampling.LANCZOS) for frame in frames]
     if mode == "pixel":
         palette_for = run_path(str(Path(__file__).with_name("postprocess-pixel.py")))["palette_for"]
         # One palette for the chronological chunk avoids per-frame color flicker.
