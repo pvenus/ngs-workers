@@ -61,3 +61,16 @@ test('assembly loopback retains only exact allowlisted failure proofs on assembl
  error={error:'ASSEMBLY_PROP_UNAVAILABLE',detail:'do not expose'};
  await assert.rejects(requestLocalJson({...params,path}),{message:'DOCUMENT_WORKER_LOCAL_TRANSPORT',pdsTransportKind:'unexpected_assembly_error_response',pdsHttpStatus:409});
 });
+
+test('Actor revision conflicts retain a precise error only on the Actor publish route',async t=>{
+ let error={error:'ACTOR_REVISION_OR_PIN_CONFLICT'};
+ const server=createServer((req,res)=>{req.resume();res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify(error));});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const args={port:server.address().port,method:'POST',body:{},deadline:1000};
+ const path='/v1/actors/ownership/workflow-actor';
+ await assert.rejects(requestLocalJson({...args,path}),{message:'ACTOR_REVISION_OR_PIN_CONFLICT',pdsHttpStatus:409});
+ await assert.rejects(requestLocalJson({...args,path:path+'/read'}),{message:'DOCUMENT_WORKER_LOCAL_TRANSPORT',pdsHttpStatus:409});
+ error={error:'ACTOR_REVISION_OR_PIN_CONFLICT',detail:'not a terminal proof'};
+ await assert.rejects(requestLocalJson({...args,path}),{message:'DOCUMENT_WORKER_LOCAL_TRANSPORT',pdsHttpStatus:409});
+});
