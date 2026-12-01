@@ -1,3 +1,5 @@
+import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
+import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
 import {validCinematicSourceRenderInput,validBackgroundRenderInput,validSpiritualDesign,sourceGeometry,uiPng,validUiRenderInput} from './cinematic-source-worker.mjs';
 /** Explicit runner for one original portrait, using the pinned legacy native provider. */
@@ -159,6 +161,21 @@ export function createNpcSpritesheetRenderer(config){
   const raw=await call(pinned,'render-npc-spritesheet',Buffer.from(JSON.stringify(input)),signal);
   if(!raw.subarray(0,8).equals(signature))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
   return raw;
+ };
+}
+
+export function createNpcSpriteFrameRenderer(config){
+ const pinned=options(config);
+ const validRef=ref=>exact(ref,['assetId','sha256','base64'])&&typeof ref.sha256==='string'&&/^[a-f0-9]{64}$/u.test(ref.sha256)&&
+  ref.assetId===ref.sha256+'.png'&&typeof ref.base64==='string'&&ref.base64.length<=Math.ceil(maxPNG/3)*4;
+ return async (input,{signal}={})=>{
+  if(!exact(input,['motionPrompt','variant','width','height','current','previous'])||
+    !spriteRedrawPromptValid(input.motionPrompt)||!['quarter','pixel'].includes(input.variant)||
+    ![input.width,input.height].every(n=>Number.isSafeInteger(n)&&n>0&&n<=1024)||
+    !validRef(input.current)||input.previous!==null&&!validRef(input.previous))
+   throw fail('WORKFLOW_IMAGE_SPRITE_FRAME_INPUT_INVALID');
+  const raw=await call(pinned,'render-npc-spritesheet-frame-redraw',Buffer.from(JSON.stringify(input)),signal);
+  return fitSpriteFrameCanvas(raw,{width:input.width,height:input.height,variant:input.variant,signal});
  };
 }
 

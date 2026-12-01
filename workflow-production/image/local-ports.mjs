@@ -10,6 +10,7 @@ export const combatDirectionPortraitPath='/v1/npcs/ownership/workflow-portrait-c
 export const idlePortraitPath='/v1/npcs/ownership/workflow-portrait-idle-reference';
 export const directionPortraitPath='/v1/npcs/ownership/workflow-portrait-direction';
 export const npcSpritesheetPath='/v1/npcs/ownership/workflow-spritesheet';
+export const spriteRedrawPath='/v1/npcs/ownership/workflow-spritesheet-frame-redraw';
 export const motionImagePath='/v1/motion-presets/workflow-convert-2d';
 export const propBasePath='/v1/props/ownership/workflow-stage';
 export const propImagePath='/v1/props/ownership/workflow-image';
@@ -23,7 +24,9 @@ const chainPath=Object.freeze({
  'background.pixel.workflow.draft':backgroundSourcePath+'-pixel-draft'
 });
 const uiRoutes=Object.freeze({'npc.portrait.eight-way':{path:'/v1/npcs/ownership/workflow-portrait-eight-way',schema:'workflow.npc-portrait-eight-way.v1'},'npc.portrait.add':{path:'/v1/npcs/ownership/workflow-portrait-add',schema:'workflow.npc-portrait-add.v1'},'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
-const routes={...uiRoutes,'npc.animation.spritesheet.render':{path:npcSpritesheetPath,schema:'workflow.npc-spritesheet-write.v1'},...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),
+const routes={...uiRoutes,
+ 'npc.animation.spritesheet.frame.redraw.render':{path:spriteRedrawPath,schema:'workflow.npc-spritesheet-frame-redraw.v1'},
+ 'npc.animation.spritesheet.render':{path:npcSpritesheetPath,schema:'workflow.npc-spritesheet-write.v1'},...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),
  'background.source.generate':{path:backgroundSourcePath,schema:'workflow.background-source-write.v1'},
  'cinematic.source.generate':{path:cinematicSourcePath,schema:'workflow.cinematic-source-write.v1'},
  'prop.generate.base':{path:propBasePath,schema:'workflow.prop-stage.v1'},
@@ -44,7 +47,7 @@ function claimOf(command,claimStamp){
  return {officialRequestId,taskId,projectId,npcId,payloadSha256,claimStamp};
 }
 
-export function requestLocalJson({port,path,method,body,deadline,signal,responseLimit=65536,portraitRead=false,propBaseReference=false,propAsset=false}){
+export function requestLocalJson({port,path,method,body,deadline,signal,responseLimit=65536,portraitRead=false,propBaseReference=false,propAsset=false,allowMissing=false}){
  return new Promise((resolve,reject)=>{
   const payload=body?Buffer.from(JSON.stringify(body)):null;
   const timeout=portraitRead?undefined:AbortSignal.timeout(deadline);
@@ -53,6 +56,7 @@ export function requestLocalJson({port,path,method,body,deadline,signal,response
   const fail=error=>reject(error===connectError?error:Error('DOCUMENT_WORKER_LOCAL_TRANSPORT'));
   const req=request({hostname:'127.0.0.1',port,path,method,agent:false,signal:requestSignal,
    headers:{Accept:propAsset?'image/png':'application/json',...(payload?{'Content-Type':'application/json','Content-Length':payload.length}:{})}},resp=>{
+   if(allowMissing&&resp.statusCode===404){resp.resume();resolve(null);return;}
    const propConflict=propBaseReference&&resp.statusCode===409;
    const contentType=propAsset?/^image\/png(?:\s*;|$)/i:/^application\/json(?:\s*;|$)/i;
    if((resp.statusCode!==200&&!propConflict)||!contentType.test(String(resp.headers['content-type']??''))){resp.destroy();fail();return;}
@@ -164,6 +168,18 @@ export function localPorts({transport=requestLocalJson}={}){
   },
   async readNpcSpritesheetAsset(claim,signal){
    return await transport({port:8030,path:npcSpritesheetPath+'/asset',method:'POST',body:{claim},deadline:20000,signal,responseLimit:8*1024*1024,propAsset:true});
+  },
+  readSpriteFrameRedraw(claim,signal){
+   return transport({port:8030,path:spriteRedrawPath+'/read',method:'POST',body:{claim},deadline:15000,signal});
+  },
+  readSpriteFrameRedrawAsset(claim,source,signal){
+   return transport({port:8030,path:spriteRedrawPath+'/asset',method:'POST',body:{claim,source},deadline:20000,signal,responseLimit:8*1024*1024,propAsset:true});
+  },
+  readSpriteFrameRedrawResult(claim,signal){
+   return transport({port:8030,path:spriteRedrawPath+'/result',method:'POST',body:{claim},deadline:15000,signal,allowMissing:true});
+  },
+  publishSpriteFrameRedraw(claim,artifact,signal){
+   return transport({port:8030,path:spriteRedrawPath+'/publish',method:'POST',body:{claim,artifact},deadline:120000,signal});
   },
   async readMotionImage(claim,signal){
    return transport({port:8030,path:motionImagePath+'/read',method:'POST',body:{claim},deadline:5000,signal});

@@ -320,3 +320,17 @@ postprocessing pipeline. A storage error can replay only identical bytes for
 the exact claim, never trigger a new render to recover an ambiguous publication.
 The owner-private `npc-spritesheet-ready.json` in each Image Worker slot proves
 that the installed worker has the feature and an available layout tool.
+
+### SpriteSheet single-frame redraw
+
+`npc.animation.spritesheet.frame.redraw.render` is a standalone image task, not
+a sheet re-generation or frame-layout edit. PDS binds the active claim to the
+current frame and, except at index zero, its immediately preceding frame. The
+worker proves both sources by hash, gives them distinct ordered references in the
+same pinned Codex CLI ImageGen call, and writes only the selected frame through
+the claim-bound PDS redraw route. The rendered PNG must retain true transparency
+and the existing frame canvas. If native output differs in resolution, only
+that replacement frame is uniformly fitted to the existing canvas, with nearest
+neighbor for pixel art. The original atlas and other frame files are not inputs
+to that normalization. Publication evidence is checked before any worker retry
+can send another render.
