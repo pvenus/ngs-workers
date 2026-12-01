@@ -47,14 +47,15 @@ async function callEncoder(name, args, signal) {
   });
 }
 
-// Prepare a landscape model canvas without stretching or clipping the source portrait.
-export async function fitNpcI2vInput(source,dir,stage,signal,invoke=callEncoder){
- png(source,maxImageBytes);
+// Add padding only: keep every original pixel at 1:1 scale.
+export async function fitNpcI2vInput(source,dir,signal,invoke=callEncoder){
+ const shape=png(source,maxImageBytes);
+ const {width,height}=NPC_I2V_CANVAS;
+ require(shape.width<=width&&shape.height<=height,'INPUT_EXCEEDS_NPC_CANVAS');
+ if(shape.width===width&&shape.height===height)return source;
  const input=join(dir,'npc-i2v-source.png'),output=join(dir,'npc-i2v-canvas.png');
  await writeFile(input,source,{mode:0o600,flag:'wx'});
- const {width,height,contain,topOffset}=NPC_I2V_CANVAS;
- const filter=`scale=${contain}:${contain}:force_original_aspect_ratio=decrease:flags=${stage==='pixel'?'neighbor':'lanczos'},`+
-  `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2-${topOffset}:color=black,setsar=1`;
+ const filter=`pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`;
  await invoke('ffmpeg',['-hide_banner','-loglevel','error','-nostdin','-n','-i',input,
   '-vf',filter,'-frames:v','1','-threads','1','-update','1',output],signal);
  const fd=await open(output,'r');

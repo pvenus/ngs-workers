@@ -8,6 +8,6 @@ test('new official I2V requests vary seed; retries preserve it and the sampling 
  assert.equal(new Set(seeds).size,25);
  assert.deepEqual(ids.map(npcI2vSeed),seeds);
  assert.ok(seeds.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=2**48-1));
- assert.equal(buildWanI2VGraph({width:384,height:384,length:17,profile:NPC_I2V_DRAFT,motionPrompt:'Dynamic fantasy sprite action.',seed:seeds[0]})['9'].inputs.noise_seed,seeds[0]);
+ assert.equal(buildWanI2VGraph({width:416,height:416,length:17,profile:NPC_I2V_DRAFT,motionPrompt:'Dynamic fantasy sprite action.',seed:seeds[0]})['9'].inputs.noise_seed,seeds[0]);
  assert.throws(()=>npcI2vSeed('not-an-id'));
 });

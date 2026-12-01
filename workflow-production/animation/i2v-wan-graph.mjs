@@ -23,7 +23,7 @@ export const WAN_I2V_LENGTH=45; // 4k+1.
 const NEGATIVE='flicker, abrupt cuts, extra limbs, duplicate characters, text, watermark';
 const CFG=3.5;
 export const NPC_I2V_DRAFT='npc-i2v-draft-q4-v1';
-export const NPC_I2V_CANVAS=Object.freeze({width:384,height:384,contain:336,topOffset:4});
+export const NPC_I2V_CANVAS=Object.freeze({width:416,height:416,contain:392,topOffset:2});
 
 export function buildWanI2VGraph({width,height,motionPrompt,seed=417,length=WAN_I2V_LENGTH,profile}={}){
  const draft=profile===NPC_I2V_DRAFT;

@@ -6,7 +6,7 @@ import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRet
 import {png,maxImageBytes} from './i2v-worker.mjs';
 import {createCutsceneRenderer,MAX_CUTSCENE_MP4_BYTES,encodeCutscene,fitNpcI2vInput} from './cutscene-i2v.mjs';
 
-import {npcI2vType,npcI2vSchema,npcI2vKey,npcI2vTask,npcI2vResultRef,npcI2vReferenceInfo,validateNpcI2v} from './npc-i2v-contract.mjs';
+import {npcI2vType,npcI2vSchema,npcI2vKey,npcI2vTask,npcI2vResultRef,validateNpcI2v} from './npc-i2v-contract.mjs';
 import {NPC_I2V_DRAFT,NPC_I2V_CANVAS} from './i2v-wan-graph.mjs';
 const cinematicRequestType=npcI2vType,cinematicRequestSchema=npcI2vSchema;
 const cinematicTaskType=npcI2vTask,cinematicTaskKey=npcI2vKey;
@@ -103,7 +103,6 @@ export async function executeNpcI2v(db,t,signal,{ports,runI2V,encode}){
  if(!found)return {state:'stale',taskId:t.taskId};
  const {claim,p,row}=found;
  const seed=p.seed??npcI2vSeed(t.officialRequestId);
- const variant=npcI2vReferenceInfo(p.portrait.referencePath,p.npcId).stage;
  const current=()=>{
   const next=candidate(db,t,claim.claimStamp);
   require(next&&['payload','task_input','payload_sha256','registered_at'].every(k=>row[k]===next.row[k]),'NPC_I2V_CLAIM_CHANGED');
@@ -123,7 +122,7 @@ export async function executeNpcI2v(db,t,signal,{ports,runI2V,encode}){
    try{tx(db,current);signal.throwIfAborted();}
    catch(e){throw Object.assign(new Error(e?.message),{rendererJoined:true});}
    let input;
-   try{input=await fitNpcI2vInput(job.source,job.dir,variant,job.signal);}
+   try{input=await fitNpcI2vInput(job.source,job.dir,job.signal);}
    catch(e){throw Object.assign(new Error(e?.message),{rendererJoined:true});}
    stage='render';
    try{
