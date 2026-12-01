@@ -35,11 +35,11 @@ export function ttsVoiceFailure(error,stderr){
    error?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'AUDIO_TTS_OUTPUT_LIMIT':'AUDIO_TTS_PROVIDER_FAILED';
  return Error(code);
 }
-export function createTtsVoiceAdapter(){
+function adapter(dialogue){
  return (input,{signal}={})=>new Promise((resolve,reject)=>{
   if(!availableTtsVoiceRuntime()){reject(Error('AUDIO_TTS_PROVIDER_UNAVAILABLE'));return;}
-  const body=Buffer.from(JSON.stringify(input));
-  if(body.length>16384){reject(Error('AUDIO_TTS_INPUT_INVALID'));return;}
+  const body=Buffer.from(JSON.stringify(dialogue?{language:input.language,taggedText:input.taggedText,referenceText:input.referenceText,referenceBase64:input.referenceWav.toString('base64')}:input));
+  if(body.length>(dialogue?5600000:16384)){reject(Error('AUDIO_TTS_INPUT_INVALID'));return;}
   const child=execFile(join(runtime,'.venv/bin/python'),['-I','-B',runner,runtime],{
    signal,cwd:runtime,timeout:180000,maxBuffer:4*1024*1024,encoding:'buffer',
    env:{HOME:homedir(),PATH:'/opt/homebrew/bin:/usr/bin:/bin',LANG:'en_US.UTF-8',HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'},
@@ -48,3 +48,6 @@ export function createTtsVoiceAdapter(){
   child.stdin?.end(body);
  });
 }
+
+export const createTtsVoiceAdapter=()=>adapter(false);
+export const createTtsDialogueAdapter=()=>adapter(true);

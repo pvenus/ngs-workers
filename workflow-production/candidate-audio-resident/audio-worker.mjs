@@ -1,3 +1,4 @@
+import {renderTtsDialogue} from './tts-performance.mjs';
 import {ttsVoiceType,ttsDialogueType,ttsTypes,ttsRef,ttsTask,buildTtsPlan} from './vendor/planner/audio-tts-envelope.mjs';
 import {renderTtsPerformance} from './tts-performance.mjs';
 import {createHash} from 'node:crypto';
@@ -86,14 +87,14 @@ function captionInput(payload,source){
   request:{title:payload.title,brief:payload.brief,durationSeconds:payload.durationSeconds,
    vocalMode:payload.text||payload.lyricsRequest?'use supplied vocal text only':'instrumental'}});
 }
-export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adapters,composeCaption,composeLyrics,composeTts,signal}){
+export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adapters,composeCaption,composeLyrics,composeTts,composeDialogue,signal}){
  check(typeof taskId==='string'&&taskPattern.test(taskId)&&typeof officialRequestId==='string'&&requestPattern.test(officialRequestId),'AUDIO_IDS_REQUIRED');
  check(pds&&typeof pds==='object'&&adapters&&typeof adapters==='object'&&
   Object.keys(adapters).every(k=>[audioKind,'separate','effect','ttsVoice','ttsDialogue'].includes(k)&&typeof adapters[k]==='function')&&
   (!Object.hasOwn(adapters,audioKind)||(typeof pds.read==='function'&&typeof pds.publish==='function'&&typeof composeCaption==='function'))&&
   (!Object.hasOwn(adapters,'separate')||(typeof pds.readSeparate==='function'&&typeof pds.publishSeparate==='function'))&&
   (!Object.hasOwn(adapters,'ttsVoice')||(typeof pds.publishTts==='function'&&typeof pds.readTtsVoice==='function'&&typeof composeTts==='function'))&&
-  (!Object.hasOwn(adapters,'ttsDialogue')||(typeof pds.readTts==='function'&&typeof pds.publishTts==='function'))&&
+  (!Object.hasOwn(adapters,'ttsDialogue')||(typeof pds.readTts==='function'&&typeof pds.publishTtsDialogue==='function'&&typeof composeDialogue==='function'))&&
   (!Object.hasOwn(adapters,'effect')||typeof pds.publishEffect==='function'||typeof pds.stageEffect==='function'),'AUDIO_PORTS_REQUIRED');
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath);
@@ -124,7 +125,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     const voice=found.tts===ttsVoiceType;
     resultRef=ttsRef(officialRequestId);
     code='AUDIO_TTS_SOURCE_INVALID';
-    let args,planningSha256,performanceScript;
+    let args,planningSha256,performanceScript,cue;
     if(voice){
      const source=await pds.readTtsVoice(claim,{signal});
      check(exact(source,['npcId','planning','planningSha256'])&&source.npcId===found.payload.npcId&&
@@ -141,11 +142,15 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     }
     else{
      const source=await pds.readTts(claim,{signal});
-     check(exact(source,['text','referenceText','referenceWav'])&&sourceText(source.text,3200)&&sourceText(source.referenceText,3200)&&
+     check(exact(source,['text','direction','referenceText','referenceWav'])&&sourceText(source.text,3200)&&sourceText(source.direction,12000)&&sourceText(source.referenceText,3200)&&
       createHash('sha256').update(source.text).digest('hex')===found.payload.lineTextSha256,code);
      const ref=validateWavWithDuration(source.referenceWav,'tts',null);
      check(ref.artifact.sha256===found.payload.voice.sha256,code);
-     args={language:'ko',...source};
+     code='AUDIO_TTS_CODEX_FAILED';cancelled(signal);
+     cue=await composeDialogue(Object.freeze({text:source.text,direction:source.direction}),{signal});
+     code='AUDIO_TTS_CUES_INVALID';cancelled(signal);
+     args={language:'ko',taggedText:renderTtsDialogue(source.text,cue),referenceText:source.referenceText,referenceWav:source.referenceWav};
+     code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
     }
     code='AUDIO_TTS_RENDER_FAILED';cancelled(signal);
     const outcome=await adapters[voice?'ttsVoice':'ttsDialogue'](Object.freeze(args),{signal});
@@ -153,7 +158,8 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     check(exact(outcome,['wav']),code);
     const rendered=validateWavWithDuration(outcome.wav,'tts',null);
     code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
-    publishing=true;r=await pds.publishTts(claim,rendered.artifact,planningSha256,performanceScript);
+    publishing=true;r=voice?await pds.publishTts(claim,rendered.artifact,planningSha256,performanceScript):
+     await pds.publishTtsDialogue(claim,rendered.artifact,cue);
    }else if(found.effect){
     code='AUDIO_RENDER_FAILED';
     const {prompt,durationSeconds}=found.payload;

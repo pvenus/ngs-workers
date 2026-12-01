@@ -1,3 +1,4 @@
+import {renderTtsDialogue} from './tts-performance.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -41,4 +42,11 @@ test('TTS classifies actual model failures without inferring that a killed proce
  assert.equal(ttsVoiceFailure({signal:'SIGKILL'},'').message,'AUDIO_TTS_PROCESS_KILLED');
  assert.equal(ttsVoiceFailure({code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'},'').message,'AUDIO_TTS_OUTPUT_LIMIT');
  assert.equal(ttsVoiceFailure({},'private input or provider trace').message,'AUDIO_TTS_PROVIDER_FAILED');
+});
+
+test('Dialogue prepends one direction cue while retaining literal source speech',()=>{
+ const text='먼저 소리를 들으십시오. “쉿.”';
+ assert.equal(renderTtsDialogue(text,'gentle reassurance'),'[gentle reassurance] '+text);
+ assert.throws(()=>renderTtsDialogue(text,'[wrong]'),/AUDIO_TTS_CUES_INVALID/);
+ assert.throws(()=>renderTtsDialogue('[hidden cue] '+text,'gentle reassurance'),/AUDIO_TTS_CUES_INVALID/);
 });

@@ -1,5 +1,7 @@
 """Synthesize a Codex-written Korean performance with the pinned local Drama 3."""
 import contextlib
+import base64
+import tempfile
 import io
 import json
 from pathlib import Path
@@ -9,20 +11,32 @@ import wave
 
 def main():
     root=Path(sys.argv[1])
-    value=json.loads(sys.stdin.buffer.read(16385))
-    if type(value) is not dict or set(value)!={'taggedText','language'} or value['language']!='ko':
+    value=json.loads(sys.stdin.buffer.read(5600001))
+    dialogue=type(value) is dict and set(value)=={'taggedText','language','referenceText','referenceBase64'}
+    if type(value) is not dict or (not dialogue and set(value)!={'taggedText','language'}) or value['language']!='ko':
         raise ValueError('AUDIO_TTS_INPUT_INVALID')
     tagged=value['taggedText']
     cue=re.compile(r"\[[A-Za-z][A-Za-z ,.'-]{0,94}[A-Za-z.]\] ")
-    if type(tagged) is not str or not 0<len(tagged.encode('utf-8'))<=1800 or not cue.match(tagged):
+    if type(tagged) is not str or not 0<len(tagged.encode('utf-8'))<=(3300 if dialogue else 1800) or not cue.match(tagged):
         raise ValueError('AUDIO_TTS_INPUT_INVALID')
     spoken=cue.sub('',tagged)
-    if not re.fullmatch(r"[가-힣0-9 .,?!…·’'“”„「」]+",spoken) or not re.search(r'[가-힣]',spoken):
+    if not spoken or (dialogue and (re.search(r'[\[\]\x00-\x1f\x7f]',spoken) or len(cue.findall(tagged))!=1)) or (not dialogue and (not re.fullmatch(r"[가-힣0-9 .,?!…·’'“”„「」]+",spoken) or not re.search(r'[가-힣]',spoken))):
         raise ValueError('AUDIO_TTS_INPUT_INVALID')
     model_dir=root/'model'
     if model_dir.is_symlink() or not (model_dir/'config.json').is_file():
         raise ValueError('AUDIO_TTS_MODEL_MISSING')
-    with contextlib.redirect_stdout(sys.stderr):
+    with contextlib.redirect_stdout(sys.stderr),contextlib.ExitStack() as stack:
+        reference={}
+        if dialogue:
+            transcript=value['referenceText']
+            raw=base64.b64decode(value['referenceBase64'],validate=True)
+            if type(transcript) is not str or not 0<len(transcript.encode('utf-8'))<=3200 or not 46<=len(raw)<=4*1024*1024:
+                raise ValueError('AUDIO_TTS_INPUT_INVALID')
+            folder=Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='ngs-tts-reference-')))
+            path=folder/'reference.wav'
+            path.write_bytes(raw)
+            reference={'ref_audio':str(path),'ref_text':transcript}
+
         import numpy as np
         from mlx_audio.tts.utils import load_model
         model=load_model(str(model_dir))
@@ -30,7 +44,7 @@ def main():
         if not 8000<=rate<=96000:raise ValueError('AUDIO_TTS_RATE_INVALID')
         output=[]
         total=0
-        for part in model.generate(text=tagged,max_tokens=420,stream=False):
+        for part in model.generate(text=tagged,max_tokens=420,stream=False,**reference):
             a=np.asarray(part.audio,dtype=np.float32).squeeze()
             if not a.size:continue
             total+=a.size

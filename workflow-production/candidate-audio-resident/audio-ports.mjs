@@ -12,6 +12,8 @@ export const effectPath='/v1/audio/ownership/workflow-effect';
 export const effectCapabilitySchema='workflow.audio-effect-write.v1';
 const ttsVoicePath='/v1/audio/ownership/workflow-tts/voice';
 const ttsVoiceCapability='workflow.audio-tts-voice-write.v1';
+const ttsDialoguePath='/v1/audio/ownership/workflow-tts/dialogue';
+const ttsDialogueCapability='workflow.audio-tts-dialogue-write.v1';
 const heartbeatPath='/api/service-heartbeat';
 
 export function requestLocalJson({port,path,method,body,deadline,signal,binary=false}){
@@ -59,6 +61,27 @@ export function audioPorts({transport=requestLocalJson}={}){
   },
   async publishTts(claim,artifact,planningSha256,performance){
    const {status,value}=await call(ttsVoicePath,'POST',{deadline:120000,body:{claim,artifact,planningSha256,performance}});
+   if(status===422&&exact(value,['error'])&&value.error===rejectBeforeWrite)throw new AudioDefinitelyRejected(rejectBeforeWrite);
+   if(status!==200)throw Error('AUDIO_PUBLICATION_UNCERTAIN');
+   return value;
+  },
+  async capabilityTtsDialogue(signal){
+   try{
+    const {status,value}=await call(ttsDialoguePath,'GET',{signal});
+    return status===200&&exact(value,['enabled','schemaVersion'])&&value.enabled===true&&value.schemaVersion===ttsDialogueCapability;
+   }catch{return false;}
+  },
+  async readTts(claim,{signal}={}){
+   const {status,value}=await call(ttsDialoguePath+'/read','POST',{deadline:30000,body:{claim},signal});
+   if(status!==200||!exact(value,['text','direction','referenceText','referenceBytes'])||
+      !Number.isSafeInteger(value.referenceBytes)||value.referenceBytes<46||value.referenceBytes>maxAudioBytes)
+    throw Error('AUDIO_TTS_SOURCE_UNAVAILABLE');
+   const asset=await call(ttsDialoguePath+'/asset','POST',{body:{claim},signal,binary:true,deadline:30000});
+   if(asset.status!==200||!Buffer.isBuffer(asset.value)||asset.value.length!==value.referenceBytes)throw Error('AUDIO_TTS_SOURCE_UNAVAILABLE');
+   return {text:value.text,direction:value.direction,referenceText:value.referenceText,referenceWav:asset.value};
+  },
+  async publishTtsDialogue(claim,artifact,cue){
+   const {status,value}=await call(ttsDialoguePath,'POST',{deadline:120000,body:{claim,artifact,cue}});
    if(status===422&&exact(value,['error'])&&value.error===rejectBeforeWrite)throw new AudioDefinitelyRejected(rejectBeforeWrite);
    if(status!==200)throw Error('AUDIO_PUBLICATION_UNCERTAIN');
    return value;
