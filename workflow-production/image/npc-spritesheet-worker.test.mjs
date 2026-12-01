@@ -39,12 +39,12 @@ function placeholder(width,height){
 }
 const reference=placeholder(400,400), refSha=sha(reference);
 const packed=placeholder(npcSheetGeometry.width,npcSheetGeometry.height);
-function pdsFor(payload,direction,{publish=true}={}){
+function pdsFor(payload,direction,{publish=true,stage=(payload.variants.includes('quarter')?'sprite-quarter':'sprite-pixel')}={}){
  const referenceDirection=direction==='e'?'se':direction==='w'?'sw':direction;
  return {
   readNpcSpritesheet:async claim=>{
    assert.equal(claim.taskId,id(direction));assert.equal(claim.payloadSha256,sha(canonical(payload)));
-   return {...payload,direction,referenceSha256:refSha,reference:{referencePath:'npcs/npc.seojin/assets/portraits/test.png',sha256:refSha,direction:referenceDirection,stage:'quarter'}};
+   return {...payload,direction,referenceSha256:refSha,reference:{referencePath:'npcs/npc.seojin/assets/portraits/test.png',sha256:refSha,direction:referenceDirection,stage}};
   },
   readNpcSpritesheetAsset:async()=>reference,
   publishNpcSpritesheet:async(claim,referenceSha256,artifacts)=>{
@@ -89,6 +89,15 @@ test('pixel-only creates one native call; lost publication proof pauses chain wi
  assert.equal((await runNpcSpritesheetFromPath(args)).state,'not_claimable');
  assert.equal(calls,1);assert.equal(nextNpcSpritesheetFromPath(dbPath),null);
  assert.equal(db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(id('n')).status,'running');
+});
+
+test('existing directional original fallback remains a valid atlas source',async t=>{
+ const payload={...request,variants:['quarter']};
+ const {dbPath}=fixture(t,payload);
+ let calls=0;
+ const result=await runNpcSpritesheetFromPath({dbPath,taskId:id('n'),officialRequestId:oid,pds:pdsFor(payload,'n',{stage:'original'}),
+  renderSpriteSheet:async()=>{calls++;return packed;},packSheet:async b=>b});
+ assert.equal(result.state,'completed');assert.equal(calls,1);
 });
 
 test('layout copies all 9 transparent cells at one anchor and fails closed on missing or overlapping poses',()=>{

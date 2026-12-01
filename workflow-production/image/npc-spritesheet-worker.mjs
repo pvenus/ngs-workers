@@ -61,7 +61,7 @@ function validBasis(raw,input){
  reference.referencePath.startsWith('npcs/'+input.npcId+'/assets/portraits/')&&reference.referencePath.endsWith('.png')&&
  typeof referenceSha256==='string'&&hex.test(referenceSha256)&&reference.sha256===referenceSha256&&
  (reference.direction===input.direction||input.direction==='e'&&reference.direction==='se'||input.direction==='w'&&reference.direction==='sw')&&
- ['original','quarter','pixel'].includes(reference.stage);
+ ['original','quarter','pixel','sprite-quarter','sprite-pixel'].includes(reference.stage);
 }
 
 function complete(db,record,receipt){
