@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql,markWorkflowTaskFailed} from './workflow-ready.mjs';
 import {png,maxImageBytes} from './i2v-worker.mjs';
-import {createCutsceneRenderer,MAX_CUTSCENE_MP4_BYTES,encodeCutscene} from './cutscene-i2v.mjs';
+import {createCutsceneRenderer,MAX_CUTSCENE_MP4_BYTES,encodeCutscene,fitNpcI2vInput} from './cutscene-i2v.mjs';
 
 import {npcI2vType,npcI2vSchema,npcI2vKey,npcI2vTask,npcI2vResultRef,validateNpcI2v} from './npc-i2v-contract.mjs';
 import {NPC_I2V_DRAFT} from './i2v-wan-graph.mjs';
@@ -121,9 +121,14 @@ export async function executeNpcI2v(db,t,signal,{ports,runI2V,encode}){
    // Actual spawning remains exclusively within the resident's shared model slot.
    try{tx(db,current);signal.throwIfAborted();}
    catch(e){throw Object.assign(new Error(e?.message),{rendererJoined:true});}
+   let input=job.source;
+   if(p.portrait.stage){
+    try{input=await fitNpcI2vInput(job.source,job.dir,p.portrait.stage,job.signal);}
+    catch(e){throw Object.assign(new Error(e?.message),{rendererJoined:true});}
+   }
    stage='render';
    try{
-    const frames=await runI2V({...job,profile:NPC_I2V_DRAFT,length:17,seed});
+    const frames=await runI2V({...job,source:input,profile:NPC_I2V_DRAFT,length:17,seed});
     stage='encode';
     return {...frames,fps:16};
    }catch(e){unknownStop=e?.rendererJoined!==true;throw e;}
