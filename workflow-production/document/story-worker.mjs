@@ -60,13 +60,29 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
   try{
    signal?.throwIfAborted();
    let content={script:p.script};
-  if(operation===storyTypes[0]){
+  if(operation!==storyTypes[1]){
    stage='guide';
    const guide=await pds.readStoryGuide(claim,signal);
    if(!exact(guide,['sha256','markdown'])||typeof guide.markdown!=='string'||!guide.markdown.trim()||
       Buffer.byteLength(guide.markdown)>12000||guide.sha256!==sha(guide.markdown))throw Error('STORY_AUTHORING_GUIDE_UNAVAILABLE');
+   stage='context';
+   const revise=operation===storyTypes[2];
+   const context=Object.hasOwn(p,'cast')?await pds.readStoryContext(claim,signal):null;
+   if(Object.hasOwn(p,'cast')){
+    const ids=new Set(p.cast.map(x=>x.npcId).filter(Boolean));
+    if(!exact(context,revise?['title','intent','priorScript','npcs']:['npcs'])||!Array.isArray(context.npcs)||
+       context.npcs.length!==ids.size||!context.npcs.every(x=>ids.delete(x?.npcId))||
+       revise&&!validStoryScript(context.priorScript))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
+   }
    stage='render';
-   content=await render({title:p.title,intent:p.intent,authoringGuide:guide},{signal});
+   const input=revise?{...context,instructions:p.instructions}:{title:p.title,intent:p.intent,...(context??{})};
+   content=await render({...input,...(p.cast?{cast:p.cast}:{}),authoringGuide:guide},{signal});
+   if(p.cast){
+    if(!Array.isArray(content?.script?.roles)||!p.cast.every(r=>content.script.roles.some(role=>role?.id===r.id)))
+     throw Error('STORY_CLI_OUTPUT_INVALID');
+    const labels=new Map(p.cast.map(r=>[r.id,r.label]));
+    content={...content,script:{...content.script,roles:content.script.roles.map(r=>labels.has(r?.id)?{...r,label:labels.get(r.id)}:r)}};
+   }
   }
    if(!exact(content,['script'])||!validStoryScript(content.script))throw Error('STORY_CLI_OUTPUT_INVALID');
    signal?.throwIfAborted();
@@ -78,13 +94,13 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    const row=current();
    if(complete(row))return {state:'completed',taskId,resultRef};
    const failureCode=proof.has(e?.message)?e.message:e?.message==='STORY_CLI_OUTPUT_INVALID'?e.message:
-    stage==='guide'?'STORY_AUTHORING_GUIDE_UNAVAILABLE':stage==='render'?'STORY_CLI_FAILED':'STORY_SAVE_NOT_CONFIRMED';
+    stage==='guide'?'STORY_AUTHORING_GUIDE_UNAVAILABLE':stage==='context'?'STORY_NPC_PLAN_UNAVAILABLE':stage==='render'?'STORY_CLI_FAILED':'STORY_SAVE_NOT_CONFIRMED';
    // Missing/invalid ack does not authorize overwriting a live PDS reservation or retrying a publication.
    const result={taskId,code:failureCode,stage,...(outcomes.has(e?.codexOutcome)?{codexOutcome:e.codexOutcome}:{}),
     ...(Number.isInteger(e?.pdsHttpStatus)&&e.pdsHttpStatus>=400&&e.pdsHttpStatus<=599?{pdsHttpStatus:e.pdsHttpStatus}:{})};
    if(row?.status==='failed')return {state:'failed',...result};
    if(stage==='publish'&&!proof.has(e?.message))return {state:'requires_reconciliation',...result};
-   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document',error:stage==='guide'?Error(failureCode):e});
+   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document',error:['guide','context'].includes(stage)?Error(failureCode):e});
    return {state:failed?'failed':'not_claimable',...result};
   }
  }finally{db.close();}

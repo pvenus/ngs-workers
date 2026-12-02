@@ -1,8 +1,8 @@
 import {mapFields as exact,mapCanonical as canonical,officialId} from './map-contract.mjs';
 import {actorText as text} from './actor-contract.mjs';
 
-export const storyTypes=['story.generate','story.update'];
-export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1'];
+export const storyTypes=['story.generate','story.update','story.revise'];
+export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.story-revise.v1'];
 export const storyStage='story_script';
 export const storyPds='/v1/stories/ownership/workflow-story';
 export const storyCapability='workflow.story.v1';
@@ -11,6 +11,14 @@ const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);
 const assetId=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,159}$/u.test(v);
 export const storyScriptLimit=40*1024;
+const castRoleId=id;
+export const storyNpcId=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u.test(v);
+export function validStoryCast(v){
+ if(!Array.isArray(v)||v.length>16)return false;
+ const ids=new Set();
+ return v.every(r=>exact(r,['id','label','description','npcId'])&&castRoleId(r.id)&&!ids.has(r.id)&&
+  Boolean(ids.add(r.id))&&text(r.label,100)&&text(r.description,300)&&(r.npcId===null||storyNpcId(r.npcId)));
+}
 export function validStoryScript(v){
  if(!exact(v,['roles','beats'])||!Array.isArray(v.roles)||v.roles.length>32||
   !Array.isArray(v.beats)||!v.beats.length||v.beats.length>128)return false;
@@ -39,11 +47,12 @@ function validBindings(v,script){
   list(v.tts,['beatId','voiceId','sha256'],'beatId',dialogue,x=>assetId(x.voiceId)&&hash(x.sha256));
 }
 export function validStoryRequest(p,type){
- const i=storyTypes.indexOf(type);
- if(i<0||!exact(p,i===0?['schemaVersion','projectId','title','intent']:
-  ['schemaVersion','projectId','storyId','expectedRevision','expectedOfficialRequestId','script','bindings'])||
-  p.schemaVersion!==storySchemas[i]||p.projectId!=='binari')return false;
- return i===0?text(p.title,100)&&text(p.intent):officialId(p.storyId)&&officialId(p.expectedOfficialRequestId)&&
-  Number.isSafeInteger(p.expectedRevision)&&p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&
-  validStoryScript(p.script)&&validBindings(p.bindings,p.script)&&Buffer.byteLength(canonical(p))<=44*1024;
+ const i=storyTypes.indexOf(type),base=['schemaVersion','projectId'],pin=['storyId','expectedRevision','expectedOfficialRequestId'];
+ const hasCast=p!==null&&typeof p==='object'&&Object.hasOwn(p,'cast');
+ if(i<0||!exact(p,i===0?[...base,'title','intent',...(hasCast?['cast']:[])]:i===1?[...base,...pin,'script','bindings']:[...base,...pin,'instructions','cast'])||
+  p.schemaVersion!==storySchemas[i]||p.projectId!=='binari'||Buffer.byteLength(canonical(p))>44*1024)return false;
+ return i===0?text(p.title,100)&&text(p.intent,4000)&&(!hasCast||validStoryCast(p.cast)):
+  officialId(p.storyId)&&officialId(p.expectedOfficialRequestId)&&Number.isSafeInteger(p.expectedRevision)&&
+  p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&
+  (i===1?validStoryScript(p.script)&&validBindings(p.bindings,p.script):text(p.instructions,4000)&&validStoryCast(p.cast));
 }

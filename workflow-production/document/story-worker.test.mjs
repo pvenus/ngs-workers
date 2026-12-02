@@ -23,6 +23,9 @@ const script={roles:[{id:'traveler',label:'나그네',description:'숲에서 종
  {id:'leave',kind:'direction',roleId:null,text:'',direction:'종소리가 멎자 한 걸음 물러선다.'},
 ]};
 const generation={schemaVersion:'ngs.story-generate.v1',projectId:'binari',title:'숲의 종소리',intent:'첫 장면은 조용하고 기이하게 시작한다.'};
+const roleCast=[{...script.roles[0],npcId:'npc.seojin'}];
+const revise={schemaVersion:'ngs.story-revise.v1',projectId:'binari',storyId:existing,expectedRevision:2,
+ expectedOfficialRequestId:previous,instructions:'방울을 먼저 듣게 고친다.',cast:roleCast};
 const update={schemaVersion:'ngs.story-update.v1',projectId:'binari',storyId:existing,expectedRevision:2,
  expectedOfficialRequestId:previous,script,bindings:{actors:[{roleId:'traveler',actorId:official('d')}],
  cinematics:[{beatId:'opening',cinematicId:official('e')}],tts:[{beatId:'ask',voiceId:official('f'),sha256:'a'.repeat(64)}]}};
@@ -34,8 +37,8 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  request_type TEXT,schema_version TEXT,payload TEXT,payload_sha256 TEXT,registered_at INTEGER);
  CREATE TABLE workflow_tasks(task_id TEXT PRIMARY KEY,official_request_id TEXT,task_input TEXT,task_type TEXT,
  task_key TEXT,worker_type TEXT,depends_on_task_id TEXT,result_ref TEXT,status TEXT,updated_at INTEGER,retry_count INTEGER,save_started_at INTEGER)`);
- const generate=operation==='story.generate';
- const payload=generate?generation:update;
+ const generate=operation==='story.generate',revision=operation==='story.revise';
+ const payload=generate?generation:revision?revise:update;
  const wire=canonical(payload),digest=hash(wire);
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',NULL,'binari',?,?,?,?,1)").run(oid,operation,payload.schemaVersion,wire,digest);
  db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,'document',NULL,NULL,'pending',1,0,NULL)").run(taskId,oid,wrongLedger?wire+' ':wire,operation,storyStage);
@@ -47,13 +50,18 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  };
  const row=()=>db.prepare('SELECT status,result_ref,updated_at,save_started_at FROM workflow_tasks').get();
  const pds=localPorts({async transport({method,path,body,port}){
-  calls.push([method,path]);assert.equal(port,8030);assert.ok([storyPds,guidePath].includes(path));
+  calls.push([method,path]);assert.equal(port,8030);assert.ok([storyPds,guidePath,storyPds+'/context'].includes(path));
   if(method==='GET')return {enabled:!disabled,schemaVersion:storyCapability};
   assert.equal(row().status,'running');
   const claim={taskId,officialRequestId:oid,projectId:'binari',claimStamp:row().updated_at,payloadSha256:digest};
   if(path===guidePath){
-   assert.equal(generate,true);assert.deepEqual(body,{claim});
+   assert.ok(generate||revision);assert.deepEqual(body,{claim});
    return badGuide?{...authoringGuide,sha256:'0'.repeat(64)}:authoringGuide;
+  }
+  if(path===storyPds+'/context'){
+   assert.ok(revision);assert.deepEqual(body,{claim});
+   return {title:'숲의 종소리',intent:'조용한 도입',priorScript:script,
+    npcs:[{npcId:'npc.seojin',profile:{name:'서진',voice:'짧고 무게 있는 말투'}}]};
   }
   assert.deepEqual(body,{claim,content:{script}});
   if(conflict)throw Error('STORY_REVISION_OR_PIN_CONFLICT');
@@ -62,7 +70,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
   if(lostAck)throw Error('connection lost after storage');
   return {ok:true,resultRef};
  }});
- const rendererFor=generate?()=>render:()=>assert.fail('Story update must not instantiate a renderer');
+ const rendererFor=(generate||revision)?()=>render:()=>assert.fail('Story update must not instantiate a renderer');
  return {dbPath,pds,operation,taskId,officialRequestId:oid,row,resultRef,calls,inputs,render,rendererFor};
 }
 test('resident story generation passes exact title, intent and verified published guide to typed renderer',async t=>{
@@ -77,6 +85,16 @@ test('story update is deterministic and sends only the exact selected revision s
  assert.equal((await documentTick(f)).state,'completed');
  assert.deepEqual(f.inputs,[]);
  assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
+});
+test('formal revision reads the selected NPC and pinned script, then invokes the typed renderer once',async t=>{
+ const f=fixture(t,'story.revise');
+ assert.equal((await documentTick(f)).state,'completed');
+ assert.equal(f.inputs.length,1);
+ assert.equal(f.inputs[0].instructions,revise.instructions);
+ assert.deepEqual(f.inputs[0].priorScript,script);
+ assert.deepEqual(f.inputs[0].cast,roleCast);
+ assert.equal(f.inputs[0].npcs[0].profile.voice,'짧고 무게 있는 말투');
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath],['POST',storyPds+'/context'],['POST',storyPds]]);
 });
 test('Story AI cannot supply resource bindings',async t=>{
  const f=fixture(t,'story.generate',{invalidModel:true});
