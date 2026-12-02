@@ -370,7 +370,7 @@ test('direct named portrait dispatches without a document and renders the exact 
 
 test('v2 pins the selected scene and gives spiritual and pixel independent copies of the original',async t=>{
  const {runBackgroundPixel}=await import('../postprocess/background-pixel-worker.mjs');
- const opts={title:'빈 마루',timeOfDay:'저녁',season:'가을',mood:'적막',color:'먹색',location:'한옥',requirements:'기둥 유지',additionalNotes:''};
+ const opts={title:'빈 마루',timeOfDay:'저녁',season:'가을',mood:'적막',color:'먹색',location:'한옥',requirements:'기둥 유지, 물웅덩이',additionalNotes:'',spiritualRequirements:'붉은 안개'};
  const f=fixture(t,opts,true);
  const sourceSceneSha256=sha(backgroundPng),taskInput={...opts,sourceSceneSha256};
  const payload=canonical({schemaVersion:'ngs.background-pixel-workflow.v2',projectId:'binari',...taskInput});
@@ -427,6 +427,9 @@ test('v2 pins the selected scene and gives spiritual and pixel independent copie
  const spirit=await imageTick({...f,mode:'execute',operation:type+'.spiritual',officialRequestId,taskId:taskFor(keys[1]),pds,renderCinematicSource},{check:safeCheck});
  assert.equal(spirit.state,'completed',JSON.stringify(spirit));
  assert.deepEqual(rendered.map(c=>[c.backgroundStage,c.reference.sha256]),[['original',sourceSceneSha256],['pixel',sha(original)],['spiritual',sha(original)]]);
+ assert.match(rendered[0].prompt,/물웅덩이/);assert.doesNotMatch(rendered[0].prompt,/붉은 안개/);
+ assert.doesNotMatch(rendered[1].prompt,/물웅덩이|붉은 안개/);
+ assert.match(rendered[2].prompt,/붉은 안개/);assert.doesNotMatch(rendered[2].prompt,/물웅덩이/);
  assert.equal(rendered[1].spiritual,undefined);
  assert.equal(rendered[2].spiritual.sha256,sha(spiritMarkdown));
  const helper=fileURLToPath(new URL('./portrait-native.py',import.meta.url));

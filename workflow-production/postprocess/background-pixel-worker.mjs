@@ -73,9 +73,11 @@ export async function runBackgroundPixel({dbPath,officialRequestId,taskId,pds,re
    const values=JSON.parse(r.payload);
    const v2=values.schemaVersion===stageSchema;
    const refField=v2&&Object.hasOwn(values,'sourceSceneSha256')?['sourceSceneSha256']:[];
-   need(exact(values,[...fields,...refField,'projectId','schemaVersion'])&&values.projectId==='binari'&&values.schemaVersion===r.schema_version&&
+   const split=v2&&Object.hasOwn(values,'spiritualRequirements');
+   const inputFields=split?[...fields,'spiritualRequirements']:fields;
+   need(exact(values,[...inputFields,...refField,'projectId','schemaVersion'])&&values.projectId==='binari'&&values.schemaVersion===r.schema_version&&
     (!refField.length||typeof values.sourceSceneSha256==='string'&&digest.test(values.sourceSceneSha256))&&hash(r.payload)===r.payload_sha256);
-   const inp=Object.fromEntries(fields.map(k=>[k,values[k]])),all=v2?stageKeys:keys;
+   const inp=Object.fromEntries(inputFields.map(k=>[k,values[k]])),all=v2?stageKeys:keys;
    const taskInput=v2?{...inp,sourceSceneSha256:values.sourceSceneSha256??null}:inp;
    const wire=JSON.stringify(Object.fromEntries(Object.entries(taskInput).sort(([a],[b])=>a<b?-1:a>b?1:0)));
    need(tasks.length===all.length&&all.every((k,i)=>{
@@ -96,7 +98,8 @@ export async function runBackgroundPixel({dbPath,officialRequestId,taskId,pds,re
   if(!input)return {state:'not_claimable',taskId};
   const alive=()=>need(db.prepare("SELECT 1 ok FROM workflow_tasks WHERE task_id=? AND updated_at=? AND status='running' AND result_ref IS NULL").get(taskId,claim.claimStamp));
   stage='read';const bound=await pds.read(claim,signal);
-  need(exact(bound,[...fields,'sourceSha256',...(input.v2&&Object.hasOwn(bound??{},'sourceSceneSha256')?['sourceSceneSha256']:[])])&&fields.every(k=>bound[k]===input.inp[k])&&(!Object.hasOwn(bound,'sourceSceneSha256')||bound.sourceSceneSha256===input.taskInput.sourceSceneSha256)&&digest.test(bound.sourceSha256)&&(!input.v2||bound.sourceSha256===input.sourceSha256),'BACKGROUND_PIXEL_BOUND_INPUT');
+  const publishedFields=Object.keys(input.inp);
+  need(exact(bound,[...publishedFields,'sourceSha256',...(input.v2&&Object.hasOwn(bound??{},'sourceSceneSha256')?['sourceSceneSha256']:[])])&&publishedFields.every(k=>bound[k]===input.inp[k])&&(!Object.hasOwn(bound,'sourceSceneSha256')||bound.sourceSceneSha256===input.taskInput.sourceSceneSha256)&&digest.test(bound.sourceSha256)&&(!input.v2||bound.sourceSha256===input.sourceSha256),'BACKGROUND_PIXEL_BOUND_INPUT');
   const source=await pds.asset(claim,signal);geom(source,input.v2);need(hash(source)===bound.sourceSha256,'BACKGROUND_PIXEL_SOURCE_CHANGED');
   stage='pixel-correct';const normalize=input.v2&&!isBackgroundStill(source.readUInt32BE(16),source.readUInt32BE(20));
   const png=await render(source,bound.sourceSha256,signal,{normalize});geom(png);

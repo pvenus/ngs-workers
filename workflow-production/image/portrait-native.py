@@ -501,7 +501,7 @@ def background_source_prompt(data):
         art=("Use the attached existing background as a strong same-place reference, not as a render-style reference. "
              "The location must remain immediately recognizable: preserve its geometry, camera perspective, relative depths, layout, "
              "architecture, landmarks, walkable routes and their relative positions. Change only the requested environmental conditions "
-             "of that same place, such as season, time, weather, vegetation, atmosphere and lighting. Do not copy the reference drawing "
+             "of that same place, such as season, time, weather, vegetation, atmosphere and lighting, or explicitly requested local architectural states such as closing an existing door or showing its latch. Keep its position and structure. Do not copy the reference drawing "
              "style, pixel treatment or palette merely because it is attached. Use the master design for rendering. Do not move the camera, "
              "redesign the terrain or reinterpret the location.")
     if stage == 'spiritual':

@@ -59,7 +59,15 @@ const sourceProfiles=Object.freeze({
 });
 const backgroundLims={title:120,timeOfDay:80,season:80,mood:160,color:120,location:160,requirements:900,additionalNotes:900};
 const backgroundLabels={timeOfDay:'시간대',season:'계절',mood:'분위기',color:'주조색',location:'장소',requirements:'필수 요청 사항',additionalNotes:'추가 요청 사항'};
-const validBackground=v=>exact(v,Object.keys(backgroundLims))&&Object.entries(backgroundLims)
+export function backgroundStagePrompt(input,stage){
+ if(Object.hasOwn(input,'spiritualRequirements')){
+  if(stage==='spiritual')return '영적 시야 필수 요청 사항: '+input.spiritualRequirements;
+  if(stage==='pixel')return 'Convert the attached ordinary background to pixel art without changing its content.';
+ }
+ return Object.entries(backgroundLabels).flatMap(([key,label])=>input[key]?[label+': '+input[key]]:[]).join('\n');
+}
+const validBackground=v=>exact(v,[...Object.keys(backgroundLims),...(Object.hasOwn(v??{},'spiritualRequirements')?['spiritualRequirements']:[])])&&
+ (!Object.hasOwn(v,'spiritualRequirements')||validText(v.spiritualRequirements,900,3600))&&Object.entries(backgroundLims)
  .every(([k,n])=>k==='additionalNotes'&&v[k]===''||validText(v[k],n,n*4));
 export const backgroundDesignId='category.add.22ea3e79a6d349534c5b92d939b34c30';
 const backgroundDesignTitle='배경 디자인 설계';
@@ -210,7 +218,8 @@ function candidate(db,t,stamp){
   return {input:expected.input,row};
  }
  let parentSha256=null;
- const fields=t.profile.named?namedPortraitFields:t.profile.ui?uiInputKeys:background?Object.keys(backgroundLims):inputKeys;
+ const split=p.schemaVersion===chainV2Schema&&Object.hasOwn(p,'spiritualRequirements');
+ const fields=t.profile.named?namedPortraitFields:t.profile.ui?uiInputKeys:background?[...Object.keys(backgroundLims),...(split?['spiritualRequirements']:[])]:inputKeys;
  const valid=t.profile.named?namedPortraitInput:t.profile.ui?uiInput:background?validBackground:validCinematicSource;
  const v2=p.schemaVersion===chainV2Schema;
  const referenceKeys=v2&&Object.hasOwn(p,'sourceSceneSha256')?['sourceSceneSha256']:[];
@@ -354,7 +363,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    stage='render';
    const backgroundStage=v2?(profile.v2??'pixel'):null;
    const spiritual=backgroundStage==='spiritual'?selectSpiritualDesign(snapshot):null;
-   const png=await renderCinematicSource({...background?{title:input.title,prompt:Object.entries(backgroundLabels).flatMap(([key,label])=>input[key]?[label+': '+input[key]]:[]).join('\n')}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{})},{signal});
+   const png=await renderCinematicSource({...background?{title:input.title,prompt:backgroundStagePrompt(input,backgroundStage)}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{})},{signal});
    stage='validate-png';
    const geometry=sourceGeometry(png,{background,pixelDraft:backgroundStage==='pixel'}),sha256=sha(png),resultRef=refFor(sha256,profile);
    require(!v2||!reference||sha256!==reference.sha256,'BACKGROUND_RENDER_UNCHANGED');
