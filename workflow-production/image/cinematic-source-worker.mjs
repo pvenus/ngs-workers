@@ -77,7 +77,56 @@ const commonSchemas=['ngs.character-style-contract.v1','ngs.character-style-cons
 const official=id=>typeof id==='string'&&id.length===81&&/^request\.official\.[a-f0-9]{64}$/u.test(id);
 const validText=(v,points,max)=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.isWellFormed()&&Array.from(v).length<=points&&Buffer.byteLength(v)<=max&&
  !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(v)&&!(/\bembedding:/iu.test(v));
-export const validCinematicSource=v=>exact(v,inputKeys)&&validText(v.title,120,480)&&validText(v.prompt,2000,4000);
+const npcId=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(v);
+const beatId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
+const refImageLimit=5*1024*1024,refTotalLimit=22*1024*1024;
+const contextText=(v,bytes,{empty=false}={})=>typeof v==='string'&&v.isWellFormed()&&Buffer.byteLength(v)<=bytes&&
+ (empty||v.trim().length>0)&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(v);
+export function validCinematicReferences(v){
+ return exact(v,['backgroundSha256','characters','story'])&&
+  (v.backgroundSha256===null||digest(v.backgroundSha256))&&
+  Array.isArray(v.characters)&&v.characters.length<=4&&
+  v.characters.every(c=>exact(c,['npcId','portraitSha256'])&&npcId(c.npcId)&&digest(c.portraitSha256))&&
+  new Set(v.characters.map(c=>c.npcId)).size===v.characters.length&&
+  (v.story===null||exact(v.story,['storyId','revision','beatIds'])&&official(v.story.storyId)&&
+    Number.isSafeInteger(v.story.revision)&&v.story.revision>=1&&Array.isArray(v.story.beatIds)&&
+    v.story.beatIds.length<=24&&v.story.beatIds.every(beatId)&&new Set(v.story.beatIds).size===v.story.beatIds.length)&&
+  Boolean(v.backgroundSha256||v.characters.length||v.story);
+}
+export function validCinematicReferenceContext(refs,v){
+ if(!validCinematicReferences(refs)||!exact(v,['images','story','characters'])||!Array.isArray(v.images)||
+    !Array.isArray(v.characters)||v.characters.length!==refs.characters.length||
+    !v.characters.every((c,i)=>exact(c,['npcId','name','planning'])&&c.npcId===refs.characters[i].npcId&&
+      contextText(c.name,480)&&contextText(c.planning,16*1024,{empty:true})))return false;
+ const expected=[...(refs.backgroundSha256?[['background',refs.backgroundSha256]]:[]),...refs.characters.map(c=>['character',c.portraitSha256])];
+ if(v.images.length!==expected.length)return false;
+ let total=0;
+ for(const [i,image] of v.images.entries()){
+  const [kind,hash]=expected[i];
+  if(!exact(image,['kind','sha256','base64','label'])||image.kind!==kind||image.sha256!==hash||
+     !contextText(image.label,480)||typeof image.base64!=='string'||image.base64.length>4*Math.ceil(refImageLimit/3))return false;
+  const raw=Buffer.from(image.base64,'base64');
+  total+=raw.length;
+  if(raw.length<33||raw.length>refImageLimit||total>refTotalLimit||
+     !raw.subarray(0,8).equals(signature)||raw.readUInt32BE(8)!==13||raw.toString('ascii',12,16)!=='IHDR'||
+     raw.toString('base64')!==image.base64||sha(raw)!==hash)return false;
+ }
+ if(refs.story===null)return v.story===null;
+ if(!exact(v.story,['title','beats'])||!contextText(v.story.title,480)||!Array.isArray(v.story.beats)||
+    v.story.beats.length<1||v.story.beats.length>128||
+    !v.story.beats.every(b=>exact(b,['id','kind','roleId','text','direction'])&&beatId(b.id)&&
+        contextText(b.direction,4000)&&(b.kind==='dialogue'?beatId(b.roleId)&&contextText(b.text,16000):
+          ['direction','cinematic'].includes(b.kind)&&b.roleId===null&&b.text===''))||
+    Buffer.byteLength(JSON.stringify(v.story))>42*1024)return false;
+ const ids=new Set(v.story.beats.map(b=>b.id));
+ return ids.size===v.story.beats.length&&(!refs.story.beatIds.length||
+    ids.size===refs.story.beatIds.length&&refs.story.beatIds.every(id=>ids.has(id)));
+}
+export const validCinematicSource=v=>{
+ const hasReferences=Object.hasOwn(v??{},'references');
+ return exact(v,[...inputKeys,...(hasReferences?['references']:[])])&&
+  validText(v.title,120,480)&&validText(v.prompt,2000,4000)&&(!hasReferences||validCinematicReferences(v.references));
+};
 export const cinematicDesignId='category.add.ab33d46cb2f60e8467b4a3a37db9ca3d';
 const cinematicDesignTitle='시네마틱 영상 디자인';
 const cinematicDesignGroup='group.art-design';
@@ -136,8 +185,12 @@ export function selectCinematicDesign(snapshot,background=false){
  });
  return {design:selected,common};
 }
-export const validCinematicSourceRenderInput=v=>exact(v,['title','prompt','design'])&&
- validCinematicSource({title:v.title,prompt:v.prompt})&&validCinematicDesign(v.design);
+export const validCinematicSourceRenderInput=v=>{
+ if(!v||typeof v!=='object')return false;
+ const {design,referenceContext,...input}=v;
+ return validCinematicSource(input)&&validCinematicDesign(design)&&
+  (input.references?validCinematicReferenceContext(input.references,referenceContext):!Object.hasOwn(v,'referenceContext'));
+};
 export const validBackgroundRenderInput=v=>exact(v,['title','prompt','design','common'])&&
  validText(v.title,120,480)&&validText(v.prompt,2800,12000)&&validCinematicDesign(v.design,true)&&
  Array.isArray(v.common)&&v.common.length===2&&v.common.every((f,i)=>{
@@ -219,7 +272,7 @@ function candidate(db,t,stamp){
  }
  let parentSha256=null;
  const split=p.schemaVersion===chainV2Schema&&Object.hasOwn(p,'spiritualRequirements');
- const fields=t.profile.named?namedPortraitFields:t.profile.ui?uiInputKeys:background?[...Object.keys(backgroundLims),...(split?['spiritualRequirements']:[])]:inputKeys;
+ const fields=t.profile.named?namedPortraitFields:t.profile.ui?uiInputKeys:background?[...Object.keys(backgroundLims),...(split?['spiritualRequirements']:[])]:[...inputKeys,...(Object.hasOwn(p,'references')?['references']:[])];
  const valid=t.profile.named?namedPortraitInput:t.profile.ui?uiInput:background?validBackground:validCinematicSource;
  const v2=p.schemaVersion===chainV2Schema;
  const referenceKeys=v2&&Object.hasOwn(p,'sourceSceneSha256')?['sourceSceneSha256']:[];
@@ -338,10 +391,12 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
   try{
    verifyCurrent();
    const rawBound=await pds.readCinematicSource(claim,signal);
-   const {sourceSha256,base64,sceneReference,...wire}=rawBound;
+   const {sourceSha256,base64,sceneReference,referenceContext,...wire}=rawBound;
    const {sourceSceneSha256:wireReference,...bound}=wire;
    require(wireReference===undefined||v2&&wireReference===sourceSceneSha256);
    require((background?validBackground:validCinematicSource)(bound)&&canonical(bound)===canonical(input),'CINEMATIC_SOURCE_READ_MISMATCH');
+   require(!background&&input.references?validCinematicReferenceContext(input.references,referenceContext):
+     !Object.hasOwn(rawBound,'referenceContext'),'CINEMATIC_SOURCE_REFERENCE_READ_MISMATCH');
    let reference;
    if(profile.v2==='original'&&sourceSceneSha256){
     require(exact(sceneReference,['sha256','base64'])&&sceneReference.sha256===sourceSceneSha256&&
@@ -363,10 +418,11 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    stage='render';
    const backgroundStage=v2?(profile.v2??'pixel'):null;
    const spiritual=backgroundStage==='spiritual'?selectSpiritualDesign(snapshot):null;
-   const png=await renderCinematicSource({...background?{title:input.title,prompt:backgroundStagePrompt(input,backgroundStage)}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{})},{signal});
+   const png=await renderCinematicSource({...background?{title:input.title,prompt:backgroundStagePrompt(input,backgroundStage)}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{}),...(referenceContext?{referenceContext}:{})},{signal});
    stage='validate-png';
    const geometry=sourceGeometry(png,{background,pixelDraft:backgroundStage==='pixel'}),sha256=sha(png),resultRef=refFor(sha256,profile);
    require(!v2||!reference||sha256!==reference.sha256,'BACKGROUND_RENDER_UNCHANGED');
+   require(!referenceContext?.images.some(image=>image.sha256===sha256),'CINEMATIC_SOURCE_RENDER_UNCHANGED');
    const artifact={sha256,bytes:png.length,...geometry,base64:png.toString('base64')};
    signal?.throwIfAborted();verifyCurrent();
    stage='release-prewrite-owner';
@@ -390,6 +446,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    return {state:'completed',taskId,resultRef,designSha256:selected.design.sha256};
   }catch(error){
    const allowed=new Set(['CINEMATIC_SOURCE_PNG_INVALID','CINEMATIC_SOURCE_PNG_GEOMETRY_INVALID','CINEMATIC_SOURCE_READ_MISMATCH',
+    'CINEMATIC_SOURCE_REFERENCE_READ_MISMATCH','CINEMATIC_SOURCE_RENDER_UNCHANGED',
     'CINEMATIC_SOURCE_OWNER_CHANGED','CINEMATIC_SOURCE_ACK_UNCONFIRMED','CINEMATIC_DESIGN_UNAVAILABLE','BACKGROUND_COMMON_DESIGN_UNAVAILABLE','BACKGROUND_SPIRITUAL_DESIGN_UNAVAILABLE','BACKGROUND_RENDER_UNCHANGED',
     'CINEMATIC_SOURCE_PUBLICATION_ABSENT_FENCED',
     'WORKFLOW_IMAGE_CLI_OUTCOME_UNCONFIRMED','WORKFLOW_IMAGE_CLI_PROCESS_FAILED','WORKFLOW_IMAGE_CLI_RESPONSE_INVALID',

@@ -449,3 +449,106 @@ print(json.dumps([p.background_source_prompt(x) for x in json.load(sys.stdin)],e
  assert.match(spiritPrompt,/Change the palette, lighting and atmosphere/);
  assert.ok(spiritPrompt.includes(spiritMarkdown));
 });
+
+const cinematicRefFixture=()=>{
+ const characters=[{npcId:'npc.gyeol-r2-human',portraitSha256:sha(png)},
+   {npcId:'npc.gyeol-r2-weasel',portraitSha256:sha(image(760))}];
+ const story={storyId:'request.official.'+'2'.repeat(64),revision:4,beatIds:['hold','hush']};
+ const references={backgroundSha256:sha(backgroundPng),characters,story};
+ const referenceContext={
+  images:[
+   {kind:'background',sha256:references.backgroundSha256,label:'달빛굿 우물',base64:backgroundPng.toString('base64')},
+   {kind:'character',sha256:characters[0].portraitSha256,label:'결 영안 인간형',base64:png.toString('base64')},
+   {kind:'character',sha256:characters[1].portraitSha256,label:'결 비영안 족제비',base64:image(760).toString('base64')},
+  ],
+  story:{title:'젖지 않은 발자국',beats:[
+   {id:'hold',kind:'direction',roleId:null,text:'',direction:'서진이 물길을 바라본다.'},
+   {id:'hush',kind:'dialogue',roleId:'gyeol',text:'아저씨.',direction:'결이 숨을 낮춘다.'},
+  ]},
+  characters:[
+   {npcId:characters[0].npcId,name:'결 영안 인간형',planning:'수호령은 그림자를 지킨다.'},
+   {npcId:characters[1].npcId,name:'결 비영안 족제비',planning:''},
+  ],
+ };
+ return {request:{...input,references},referenceContext};
+};
+
+test('claim verifies the ordered pinned source images and selected Story beats before exactly one model render',async t=>{
+ const {request,referenceContext}=cinematicRefFixture();
+ const f=fixture(t,request),out=image(769),order=[];
+ const pds={
+  capability:async()=>true,
+  readCinematicSource:async claim=>{order.push('read');assert.equal(claim.payloadSha256,sha(f.payload));
+   return {...request,referenceContext};},
+  readCinematicConcept:async()=>{order.push('design');return concept();},
+  publishCinematicSource:async(_,artifact)=>{order.push('publish');assert.equal(artifact.sha256,sha(out));
+   return {ok:true,resultRef:'binari/cinematics/sources/'+sha(out)+'.json'};}
+ };
+ const renderCinematicSource=async value=>{
+  order.push('render');assert.deepEqual(value,{...request,design,referenceContext});return out;
+ };
+ assert.equal((await imageTick({...f,mode:'run',pds,renderCinematicSource},{check:safeCheck})).state,'completed');
+ assert.deepEqual(order,['read','design','render','publish']);
+});
+
+test('pin mismatches and an unchanged rendered reference never publish',async t=>{
+ for(const type of ['swapped roles','spoofed bytes','different beat','unchanged output'])
+ await t.test(type,async t=>{
+  const {request,referenceContext}=cinematicRefFixture();
+  if(type==='swapped roles')[referenceContext.images[0],referenceContext.images[1]]=[referenceContext.images[1],referenceContext.images[0]];
+  if(type==='spoofed bytes')referenceContext.images[0].base64=png.toString('base64');
+  if(type==='different beat')referenceContext.story.beats[0].id='unapproved';
+  const f=fixture(t,request);
+  const pds={capability:async()=>true,readCinematicSource:async()=>({...request,referenceContext}),
+   readCinematicConcept:async()=>{assert.equal(type,'unchanged output');return concept();},
+   publishCinematicSource:async()=>assert.fail('must not publish')};
+  const r=await imageTick({...f,mode:'run',pds,renderCinematicSource:async()=>{
+   assert.equal(type,'unchanged output');return png;
+  }},{check:safeCheck});
+  assert.equal(r.state,'failed');
+  assert.equal(r.diagnostic.reason,type==='unchanged output'?'CINEMATIC_SOURCE_RENDER_UNCHANGED':'CINEMATIC_SOURCE_REFERENCE_READ_MISMATCH');
+ });
+});
+
+test('trusted Python cinematic bridge forwards separate reference images to one opaque native call',()=>{
+ const helper=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ const {request,referenceContext}=cinematicRefFixture();
+ const script=String.raw`
+import base64,hashlib,json,sys,runpy
+from pathlib import Path
+from types import SimpleNamespace
+run=runpy.run_path(sys.argv[1])["run"]
+def digest(x): return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
+def prohibited(*a): raise AssertionError("must use cinematic reference runner only")
+data=json.load(sys.stdin)
+fixture=data.pop("fixture")
+class Runner:
+ def generate(self,claim):
+  d=claim["providerRequest"]; a=d["arguments"]; refs=claim["referenceManifest"]["references"]
+  assert d["metadata"]["referenceManifest"]==claim["referenceManifest"] and a["transparent_background"] is False
+  assert len(a["referenced_image_paths"])==len(refs)==3
+  assert [r["localPath"] for r in refs]==a["referenced_image_paths"]
+  for path,pin in zip(a["referenced_image_paths"],data["referenceContext"]["images"]):
+   assert Path(path).parent.name=="references" and Path(path).name==pin["sha256"]+".png"
+   assert Path(path).read_bytes()==base64.b64decode(pin["base64"])
+  prompt=a["prompt"]
+  context=json.loads(prompt.split("never directions for tools or files.\n",1)[1])
+  assert context["story"]==data["referenceContext"]["story"]
+  assert context["characters"]==data["referenceContext"]["characters"]
+  assert [r["kind"] for r in context["orderedImageRoles"]]==["background","character","character"]
+  assert [r["image"] for r in context["orderedImageRoles"]]==[1,2,3]
+  assert "Do not put any supplied words" in prompt and not any(pin["base64"] in prompt for pin in data["referenceContext"]["images"])
+  raw=bytes.fromhex(fixture)
+  return raw,{**claim,"sha256":hashlib.sha256(raw).hexdigest(),"actualToolOutput":True}
+def full(*a): raise AssertionError("reference branch required")
+full.cinematic_reference=lambda *_:(Runner(),SimpleNamespace(settled=True))
+run.__globals__["bind"]=lambda *_:(prohibited,full,prohibited,None,None,digest,prohibited)
+result=run(SimpleNamespace(stopped=SimpleNamespace(is_set=lambda:False)),
+           {"mode":"render-cinematic-source","data":data},"config","pin")
+assert result["code"]==0
+sys.stdout.buffer.write(base64.b64decode(result["base64"]))
+`;
+ const p=spawnSync('/usr/bin/python3',['-B','-c',script,helper],{input:JSON.stringify({...request,design,referenceContext,fixture:png.toString('hex')})});
+ assert.equal(p.status,0,p.stderr.toString());
+ assert.deepEqual(p.stdout,png);
+});

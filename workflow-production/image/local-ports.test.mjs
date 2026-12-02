@@ -5,7 +5,7 @@ import test from 'node:test';
 import {armConnectionDeadline} from './connection-deadline.mjs';
 import {localPorts,requestLocalJson} from './local-ports.mjs';
 
-test('only NPC portrait basis uses a connection deadline with bounded bytes',async()=>{
+test('portrait basis uses connection deadline; cinematic multi-reference read uses a bounded whole response',async()=>{
  const calls=[],pds=localPorts({transport:async call=>{calls.push(call);return {};}});
  const command={officialRequestId:'request',taskId:'task',projectId:'binari',npcId:'npc.test',payloadSha256:'x',operation:'npc.portrait-representative',artifact:'{}'};
  const {signal}=new AbortController();
@@ -13,8 +13,9 @@ test('only NPC portrait basis uses a connection deadline with bounded bytes',asy
  await pds.readCinematicSource({},signal);
  await pds.publishPortrait(command,100,{},signal);
  assert.deepEqual(calls.map(c=>[c.deadline,c.portraitRead,c.responseLimit]),[
-  [5000,true,12*1024*1024],[5000,undefined,undefined],[120000,undefined,undefined]]);
+  [5000,true,12*1024*1024],[45000,undefined,31*1024*1024],[120000,undefined,undefined]]);
  assert.equal(calls[0].signal,signal);
+ assert.equal(calls[1].signal,signal);
 });
 test('portrait connection setup remains bounded',t=>{
  t.mock.timers.enable({apis:['setTimeout']});

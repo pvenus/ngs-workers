@@ -117,7 +117,7 @@ export function localPorts({transport=requestLocalJson}={}){
    return transport({port:8030,path:uiRoutes[operation].path,method:'POST',body:{claim,artifact},deadline:120000});
   },
   async readCinematicSource(claim,signal){
-   return await transport({port:8030,path:cinematicSourcePath+'/read',method:'POST',body:{claim},deadline:5000,signal});
+   return await transport({port:8030,path:cinematicSourcePath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:31*1024*1024});
   },
   async readBackgroundSource(claim,signal){
    return await transport({port:8030,path:backgroundSourcePath+'/read',method:'POST',body:{claim},deadline:5000,signal});
