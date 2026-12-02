@@ -53,10 +53,10 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
    return {claim,input,predecessor};
   }),taskId);
   if(!job)return {state:'not_claimable',taskId};
-  let publication=false;const {claim}=job;
+  let publication=false,publicationDiagnostic;const {claim}=job;
   const checkpoint=spriteCheckpoint(checkpointRoot);
   try{
-   const resultRef=await perform({...job,checkpoint,markPublication:()=>{publication=true;}});
+   const resultRef=await perform({...job,checkpoint,markPublication:diagnostic=>{publication=true;publicationDiagnostic=diagnostic;}});
    need(await retrySqliteBusy(()=>db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}
     WHERE official_request_id=? AND task_id=? AND worker_type=? AND status='running' AND updated_at=? AND result_ref IS NULL
     AND EXISTS (SELECT 1 FROM workflow_runs r WHERE r.official_request_id=workflow_tasks.official_request_id AND r.state='planned' AND r.reason IS NULL AND r.payload_sha256=?)`)
@@ -65,9 +65,9 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
    return {state:'completed',taskId,resultRef};
   }catch(error){
    const code=typeof error?.message==='string'&&/^(?:NPC_SPRITESHEET|WORKFLOW_IMAGE)_[A-Z0-9_]{1,80}$/u.test(error.message)?error.message:'NPC_SPRITESHEET_EXECUTION_FAILED';
-   if(publication)return {state:'requires_reconciliation',taskId,code};
+   if(publication)return {state:'requires_reconciliation',taskId,code,...(publicationDiagnostic?{diagnostic:publicationDiagnostic}:{})};
    const failed=await retrySqliteBusy(()=>markWorkflowTaskFailed(db,{...claim,workerType:lane}),taskId);
-   return {state:failed?'failed':'not_claimable',taskId,code};
+   return {state:failed||code==='NPC_SPRITESHEET_PDS_REJECTED'?'failed':'not_claimable',taskId,code,...(code==='NPC_SPRITESHEET_PDS_REJECTED'?{diagnostic:error.diagnostic}:{})};
   }
  }finally{db.close();}
 }

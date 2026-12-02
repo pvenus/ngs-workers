@@ -7,12 +7,12 @@ import {sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {need} from '../image/npc-spritesheet-checkpoint.mjs';
 import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
 import {nativeGrid,legacySheetGeometry,packSpritesheet,pngSheetShape,cutSpritesheet,translateFrame} from './npc-spritesheet-layout.mjs';
-import {raw} from './postprocess-ports.mjs';
+import {raw,SpritePdsPublicationError} from './postprocess-ports.mjs';
 const path='/v1/npcs/ownership/workflow-spritesheet';
 export const nextSpritePostprocess=dbPath=>['split','pixel','postprocess'].map(stage=>{const job=nextSprite(dbPath,stage);return job&&{...job,stage};}).find(Boolean)??null;
-export const spritePostprocessPorts=()=>({
+export const spritePostprocessPorts=({transport=raw,port=8030}={})=>({
  async publish(claim,referenceSha256,artifact){
-  return JSON.parse(await raw({path,body:{claim,referenceSha256,artifacts:[artifact]},timeout:120000,type:'application/json'}));
+  return JSON.parse(await transport({port,path,body:{claim,referenceSha256,artifacts:[artifact]},timeout:120000,type:'application/json'}));
  }
 });
 export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpritesheet,cut=cutSpritesheet,stage='postprocess',...options}){
@@ -36,16 +36,22 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   if(stage==='pixel')return checkpoint.put(claim,input,referenceSha256,packed,signal);
   const frames=stage==='split'?await cut(packed,{signal,geometry}):null;
   const resultRef='binari/npcs/'+input.npcId+'/spritesheets/'+claim.officialRequestId+'/'+input.direction+'/'+input.variant+'/metadata.json';
-  markPublication();
-  let verified=false;
-  for(let attempt=0;attempt<2&&!verified;attempt++){
-   try{
-    const artifact=frames?{variant:input.variant,frames:frames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)})),width:Math.floor(width/columns),height:Math.floor(height/rows),columns,rows,frameCount,sourceWidth:width,sourceHeight:height}:
-     {variant:input.variant,base64:packed.toString('base64'),bytes:packed.length,sha256:sha(packed),...geometry};
-    const receipt=await pds.publish(claim,referenceSha256,artifact);
-    verified=receipt?.ok===true&&receipt.resultRef===resultRef;
-   }catch{}
+  const artifact=frames?{variant:input.variant,frames:frames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)})),width:Math.floor(width/columns),height:Math.floor(height/rows),columns,rows,frameCount,sourceWidth:width,sourceHeight:height}:
+   {variant:input.variant,base64:packed.toString('base64'),bytes:packed.length,sha256:sha(packed),...geometry};
+  // A failed PDS save may invalidate the exact claim. Retrying the same
+  // packet can obscure the original failure or replay an uncertain write.
+  let receipt;
+  try{receipt=await pds.publish(claim,referenceSha256,artifact);}
+  catch(error){
+   if(error instanceof SpritePdsPublicationError){
+    if(!error.denied)markPublication(error.diagnostic);
+    throw error;
+   }
+   markPublication({pdsCode:'PDS_TRANSPORT_OR_RESPONSE_INVALID',publication:'unconfirmed'});
+   throw Error('NPC_SPRITESHEET_PUBLICATION_UNCONFIRMED');
   }
+  const verified=receipt?.ok===true&&receipt.resultRef===resultRef;
+  markPublication(verified?undefined:{pdsStatus:200,pdsCode:'PDS_RECEIPT_MISMATCH',publication:'unconfirmed'});
   need(verified,'NPC_SPRITESHEET_PUBLICATION_UNCONFIRMED');
   return resultRef;
  }});

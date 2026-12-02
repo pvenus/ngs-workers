@@ -194,3 +194,28 @@ test('native 4x4 split copies pixels without resampling and bounds the outer rem
  }
  assert.equal(translateFrameRgba(cut[15],cw,ch,{x:2,y:1}).readUInt32LE((cw+2)*4),0xff000010);
 });
+
+test('sprite PDS diagnostics preserve safe HTTP rejection, uncertainty, and transport loss', async t=>{
+ const {createServer}=await import('node:http');
+ const {spritePostprocessPorts}=await import('../postprocess/npc-spritesheet-postprocess.mjs');
+ let reply=[403,{error:'WORKFLOW_CINEMATIC_DENIED'}];
+ const server=createServer((req,res)=>{
+  req.resume();req.on('end',()=>{
+   if(reply[0]===0){res.destroy();return;}
+   res.writeHead(reply[0],{'Content-Type':'application/json'});res.end(JSON.stringify(reply[1]));
+  });
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const {publish}=spritePostprocessPorts({port:server.address().port});
+ await assert.rejects(publish({},'x',{}),e=>e.message==='NPC_SPRITESHEET_PDS_REJECTED'&&
+  e.diagnostic.pdsStatus===403&&e.diagnostic.pdsCode==='WORKFLOW_CINEMATIC_DENIED');
+ reply=[503,{error:'WORKFLOW_CINEMATIC_OUTCOME_UNCERTAIN'}];
+ await assert.rejects(publish({},'x',{}),e=>e.message==='NPC_SPRITESHEET_PUBLICATION_UNCONFIRMED'&&
+  e.diagnostic.pdsStatus===503&&e.diagnostic.pdsCode==='WORKFLOW_CINEMATIC_OUTCOME_UNCERTAIN');
+ reply=[409,{error:'untrusted body with user data'}];
+ await assert.rejects(publish({},'x',{}),e=>e.message==='NPC_SPRITESHEET_PUBLICATION_UNCONFIRMED'&&
+  e.diagnostic.pdsStatus===409&&e.diagnostic.pdsCode==='PDS_UNRECOGNIZED_RESPONSE');
+ reply=[0,null];
+ await assert.rejects(publish({},'x',{}),{message:'POSTPROCESS_PDS_TRANSPORT'});
+});

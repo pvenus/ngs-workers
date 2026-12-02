@@ -5,6 +5,28 @@ import {requestLocalJson} from './local-ports.mjs';
 export class FramesDefinitelyRejected extends Error {}
 const definitive=new Map([[403,new Set(['WORKFLOW_MEDIA_CLAIM_DENIED','WORKFLOW_MEDIA_INTERNAL_ONLY'])],[404,new Set(['WORKFLOW_MEDIA_DISABLED'])]]);
 const route='/v1/npcs/ownership/workflow-frames';
+const spriteRoute='/v1/npcs/ownership/workflow-spritesheet';
+const spriteDenials=new Map([
+ [400,new Set(['WORKFLOW_CINEMATIC_BAD_BODY','WORKFLOW_SPRITESHEET_ARTIFACT_INVALID'])],
+ [403,new Set(['WORKFLOW_CINEMATIC_DENIED','WORKFLOW_CINEMATIC_INTERNAL_ONLY'])],
+ [404,new Set(['WORKFLOW_CINEMATIC_DISABLED','WORKFLOW_CINEMATIC_NOT_FOUND','WORKFLOW_CINEMATIC_ROUTE'])],
+ [409,new Set(['WORKFLOW_SPRITESHEET_REFERENCE_CHANGED','WORKFLOW_SPRITESHEET_RESULT_CHANGED'])],
+]);
+const spriteUncertain=new Set(['WORKFLOW_CINEMATIC_OUTCOME_UNCERTAIN','WORKFLOW_CINEMATIC_NOT_READY']);
+export class SpritePdsPublicationError extends Error {
+ constructor(status,code,denied=false){
+  super(denied?'NPC_SPRITESHEET_PDS_REJECTED':'NPC_SPRITESHEET_PUBLICATION_UNCONFIRMED');
+  this.diagnostic={pdsStatus:status,pdsCode:code,publication:denied?'rejected':'unconfirmed'};
+  this.denied=denied;
+ }
+}
+function spriteResponseError(status,body){
+ let parsed;
+ try{parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));}catch{}
+ const code=exact(parsed,['error'])?parsed.error:null;
+ const denied=spriteDenials.get(status)?.has(code)===true;
+ return new SpritePdsPublicationError(status,denied||status===503&&spriteUncertain.has(code)?code:'PDS_UNRECOGNIZED_RESPONSE',denied);
+}
 const portraitRoute='/v1/npcs/ownership/workflow-portrait-pixel';
 const staticMaxPng=16*1024*1024;
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -21,13 +43,15 @@ export function raw({port=8030,path,body,timeout,type,length}){
   const req=request({hostname:'127.0.0.1',port,path,method:payload?'POST':'GET',agent:false,
    signal:AbortSignal.timeout(timeout),
    headers:payload?{'Content-Type':'application/json','Content-Length':payload.length}:{}},resp=>{
+   const sprite=path===spriteRoute&&payload&&resp.statusCode!==200;
    const denial=(path===route||path===portraitRoute)&&payload?definitive.get(resp.statusCode):null;
-   if((resp.statusCode!==200&&!denial)||String(resp.headers['content-type']).split(';')[0]!==type){resp.destroy();fail();return;}
-   const parts=[];let size=0;const limit=length??4*1024*1024;
+   if((resp.statusCode!==200&&!denial&&!sprite)||String(resp.headers['content-type']).split(';')[0]!==type){resp.destroy();fail();return;}
+   const parts=[];let size=0;const limit=sprite?4096:length??4*1024*1024;
    resp.on('data',p=>{size+=p.length;if(size>limit){resp.destroy();fail();}else parts.push(p);});
    resp.on('end',()=>{
     if(length!==undefined&&size!==length){fail();return;}
     const data=Buffer.concat(parts);
+    if(sprite){reject(spriteResponseError(resp.statusCode,data));return;}
     if(!denial){resolve(data);return;}
     try{
      const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
