@@ -51,7 +51,7 @@ export async function runTitleFromPath({dbPath,officialRequestId,taskId,pds,sign
    // PDS owns the save reservation and completion. Observe only after a lost
    // acknowledgement; never replay a publication or complete it from here.
    if(complete())return {state:'completed',taskId,resultRef};
-   const failed=row()?.status==='failed'||markWorkflowTaskFailed(db,{...claim,workerType:'document'});
+   const failed=row()?.status==='failed'||markWorkflowTaskFailed(db,{...claim,workerType:'document',error:e});
    return {state:failed?'failed':'not_claimable',taskId,code:allowed.has(e?.message)?e.message:'TITLE_PUBLICATION_FAILED'};
   }
  }finally{db.close();}

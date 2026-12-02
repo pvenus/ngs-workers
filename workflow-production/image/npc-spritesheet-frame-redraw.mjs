@@ -118,7 +118,7 @@ export async function runSpriteRedraw({dbPath,taskId,officialRequestId,pds,rende
   }catch(error){
    const code=/^(?:NPC_SPRITESHEET_REDRAW|WORKFLOW_IMAGE)_[A-Z0-9_]{1,80}$/u.test(error?.message)?error.message:'NPC_SPRITESHEET_REDRAW_EXECUTION_FAILED';
    if(sent)return {state:'requires_reconciliation',taskId,code};
-   const failed=await retrySqliteBusy(()=>markWorkflowTaskFailed(db,{...job.claim,workerType:'image'}),taskId);
+   const failed=await retrySqliteBusy(()=>markWorkflowTaskFailed(db,{...job.claim,workerType:'image',error}),taskId);
    return {state:failed?'failed':'not_claimable',taskId,code};
   }
  }finally{db.close();}

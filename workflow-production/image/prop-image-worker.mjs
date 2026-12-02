@@ -76,7 +76,7 @@ export async function runPropImageFromPath({dbPath,taskId,officialRequestId,pds,
    await retrySqliteBusy(()=>complete(db,selected,resultRef),taskId);
    return {state:'completed',taskId,resultRef};
   }catch(error){
-   if(!sent&&markWorkflowTaskFailed(db,{...selected.claim,workerType:'image'}))return {state:'failed',taskId,
+   if(!sent&&markWorkflowTaskFailed(db,{...selected.claim,workerType:'image',error}))return {state:'failed',taskId,
     code:error?.message==='PROP_IMAGE_DESIGN_CHANGED'?'PROP_IMAGE_DESIGN_CHANGED':'WORKFLOW_PROP_IMAGE_FAILED_BEFORE_PUBLISH'};
    return {state:'requires_reconciliation',taskId,code:'WORKFLOW_PROP_IMAGE_PUBLICATION_UNCONFIRMED'};
   }

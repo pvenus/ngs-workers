@@ -321,8 +321,8 @@ async function runSelected({db,taskId,officialRequestId,pds,operation=PRESET,ren
   let failureTransition;
   if(image&&!publishStarted){
    try{
-    if(await settleFailure(()=>readOwnerTracked?finishPortraitRead(db,readClaim,{failed:true}):
-      markWorkflowTaskFailed(db,{...readClaim,workerType:'image'}))){
+    if(await settleFailure(()=>readOwnerTracked?finishPortraitRead(db,readClaim,{failed:true,error}):
+      markWorkflowTaskFailed(db,{...readClaim,workerType:'image',error}))){
      phase('failed');return {state:'failed',taskId,code:['WORKFLOW_IMAGE_TRANSPARENCY_REJECTED','WORKFLOW_PORTRAIT_PDS_CONNECT_TIMEOUT'].includes(error?.message)?error.message:'WORKFLOW_PORTRAIT_FAILED_BEFORE_PUBLISH',...diagnostics(error)};
     }
     failureTransition='CLAIM_NOT_UPDATED';

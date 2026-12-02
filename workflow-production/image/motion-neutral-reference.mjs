@@ -98,7 +98,7 @@ export async function runMotionImageFromPath({dbPath,taskId,officialRequestId,pd
    await retrySqliteBusy(()=>complete(db,selected,resultRef),taskId);
    return {state:'completed',taskId,resultRef};
   }catch(error){
-   if(!sent&&markWorkflowTaskFailed(db,{...selected.claim,workerType:'image'}))
+   if(!sent&&markWorkflowTaskFailed(db,{...selected.claim,workerType:'image',error}))
     return {state:'failed',taskId,code:signal?.aborted?'WORKFLOW_MOTION_IMAGE_CANCELLED':'WORKFLOW_MOTION_IMAGE_FAILED_BEFORE_PUBLISH'};
    return {state:'requires_reconciliation',taskId,code:'WORKFLOW_MOTION_IMAGE_PUBLICATION_UNCONFIRMED'};
   }

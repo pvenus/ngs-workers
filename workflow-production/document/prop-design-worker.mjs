@@ -87,7 +87,7 @@ export async function runPropDesignFromPath({dbPath,taskId,officialRequestId,ope
    if(!sent){
     let failed=false;try{
      assertCurrent(db,selected);
-     failed=markWorkflowTaskFailed(db,{...selected.claim,workerType:worker});
+     failed=markWorkflowTaskFailed(db,{...selected.claim,workerType:worker,error:e});
     }catch{/* uncertain or revoked claim */}
     if(failed)return {state:'failed',taskId,code:publicCode(e)};
    }

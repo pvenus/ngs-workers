@@ -71,7 +71,7 @@ export async function runActorFromPath({dbPath,officialRequestId,taskId,pds,oper
     ...(Number.isInteger(e?.pdsHttpStatus)&&e.pdsHttpStatus>=400&&e.pdsHttpStatus<=599?{pdsHttpStatus:e.pdsHttpStatus}:{})};
    if(row?.status==='failed')return {state:'failed',...result};
    if(stage==='publish'&&!proof.has(e?.message))return {state:'requires_reconciliation',...result};
-   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document'});
+   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document',error:e});
    return {state:failed?'failed':'not_claimable',...result};
   }
  }finally{db.close();}

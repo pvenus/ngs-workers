@@ -119,9 +119,12 @@ const session=createCodexSessionClient({script:new URL('./document-session.py',i
 export const closeDocumentCodexSession=()=>session.close();
 async function execute(binary,cwd,prompt,schema,timeoutMs,signal,outputLimit=maxOutput,images=[]){
  try{
-  return await session.call({binary,cwd,prompt,schema,timeoutMs,outputLimit,...(images.length?{images}:{})},
+  const value=await session.call({binary,cwd,prompt,schema,timeoutMs,outputLimit,...(images.length?{images}:{})},
    {signal,timeoutMs:timeoutMs+10_000,maxReply:2*outputLimit+4096});
+  if(value?.state==='blocked')throw Error('REPRESENTATIVE_CODEX_REPORTED_BLOCKED');
+  return value;
  }catch(error){
+  if(error.message==='REPRESENTATIVE_CODEX_REPORTED_BLOCKED')throw error;
   const mapped=Error(({cancelled:'REPRESENTATIVE_CODEX_CANCELLED',timeout:'REPRESENTATIVE_CODEX_TIMEOUT',
    output_limit:'REPRESENTATIVE_CODEX_OUTPUT_TOO_LARGE',invalid_output:'REPRESENTATIVE_CODEX_OUTPUT_INVALID',
    invalid_event:'REPRESENTATIVE_CODEX_OUTPUT_INVALID',start_failed:'REPRESENTATIVE_CODEX_START_FAILED'})[error.message]

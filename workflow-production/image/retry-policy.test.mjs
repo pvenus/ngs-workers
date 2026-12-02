@@ -15,3 +15,28 @@ test('one minute and 30 attempts apply only to fast tasks; exact old limits stay
    assert.deepEqual(db.prepare(`SELECT rowid FROM workflow_tasks WHERE ${eligible(db)}`).all().map(r=>r.rowid),[2,3,7]);
  }finally{db.close();}
 });
+
+test('provider Blocked is recorded only for the exact failed attempt; retry behavior is unchanged',async()=>{
+ const {markWorkflowTaskFailed}=await import('./workflow-ready.mjs');
+ const {finishPortraitRead}=await import('./portrait-read-owner.mjs');
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec(`CREATE TABLE workflow_tasks(task_id TEXT,official_request_id TEXT,worker_type TEXT,status TEXT,
+   updated_at INT,result_ref TEXT,retry_count INT,retry_limit INT,portrait_read_owner_pid INT)`);
+  const now=Date.now();
+  const claim={taskId:'portrait',officialRequestId:'request',claimStamp:now,workerType:'image'};
+  const error=Error('WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED');
+  db.prepare("INSERT INTO workflow_tasks VALUES ('portrait','request','image','running',?,NULL,3,30,?)").run(now,process.pid);
+  assert.equal(finishPortraitRead(db,{...claim,claimStamp:now-1},{failed:true,error}),false);
+  assert.equal(finishPortraitRead(db,claim,{failed:true,error}),true);
+  const read=()=>db.prepare('SELECT * FROM workflow_tasks').get();
+  const first=read();
+  assert.equal(first.status,'failed');assert.equal(first.blocked_at,first.updated_at);
+  assert.equal(first.retry_count,3);assert.equal(first.portrait_read_owner_pid,null);
+  db.prepare("UPDATE workflow_tasks SET status='running',updated_at=?,retry_count=4").run(first.updated_at+1);
+  assert.equal(markWorkflowTaskFailed(db,{...claim,claimStamp:first.updated_at+1,error:Error('WORKFLOW_IMAGE_NATIVE_TIMEOUT')}),true);
+  const retry=read();
+  assert.equal(retry.status,'failed');assert.equal(retry.retry_count,4);
+  assert.notEqual(retry.updated_at,retry.blocked_at);
+ }finally{db.close();}
+});

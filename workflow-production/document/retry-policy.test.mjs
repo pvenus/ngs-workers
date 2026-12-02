@@ -25,3 +25,18 @@ test('new document category inputs may retry known failures before publication',
   assert.deepEqual(db.prepare(`SELECT t.rowid AS id FROM workflow_tasks t CROSS JOIN workflow_runs r WHERE ${documentTaskEligibleSql(db)}`).all().map(r=>r.id),[1]);
  }finally{db.close();}
 });
+
+test('explicit document blocked records presentation evidence without changing state or retries',async()=>{
+ const {markWorkflowTaskFailed}=await import('./workflow-ready.mjs');
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec(`CREATE TABLE workflow_tasks(task_id TEXT,official_request_id TEXT,worker_type TEXT,status TEXT,
+   updated_at INT,result_ref TEXT,retry_count INT,retry_limit INT)`);
+  db.exec("INSERT INTO workflow_tasks VALUES ('id','request','document','running',10,NULL,30,30)");
+  assert.equal(markWorkflowTaskFailed(db,{taskId:'id',officialRequestId:'request',workerType:'document',
+   claimStamp:10,error:Error('REPRESENTATIVE_CODEX_REPORTED_BLOCKED')}),true);
+  const row=db.prepare('SELECT * FROM workflow_tasks').get();
+  assert.equal(row.status,'failed');assert.equal(row.blocked_at,row.updated_at);
+  assert.equal(row.retry_count,30);assert.equal(row.retry_limit,30);
+ }finally{db.close();}
+});

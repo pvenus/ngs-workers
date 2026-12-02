@@ -79,15 +79,30 @@ export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,pre
  }finally{db.close();}
 }
 
+// Presentation-only evidence for the exact failed attempt. Older worker and
+// OPS builds can keep using the ledger without knowing about this column.
+export function blockedStampSql(db, error){
+ if(!['WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED','NODE_IMAGE_NATIVE_BLOCKED_RECOVER_ONLY',
+      'NODE_IMAGE_REQUEST_SOURCE_CONFLICT','REPRESENTATIVE_CODEX_REPORTED_BLOCKED'].includes(error?.message))return '';
+ const exists=()=>db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='blocked_at');
+ if(!exists()){
+  try{db.exec('ALTER TABLE workflow_tasks ADD COLUMN blocked_at INTEGER');}
+  catch(e){if(!exists())throw e;}
+ }
+ return ',blocked_at=?';
+}
+
 /** Terminal execution failure, never a transition into retry or a request-level status. */
-export function markWorkflowTaskFailed(db,{taskId,officialRequestId,claimStamp,workerType}){
+export function markWorkflowTaskFailed(db,{taskId,officialRequestId,claimStamp,workerType,error}){
  if(typeof taskId!=='string'||!taskId||typeof officialRequestId!=='string'||!officialRequestId||
     typeof workerType!=='string'||!workerType||!Number.isSafeInteger(claimStamp)||claimStamp<1||
     claimStamp>=Number.MAX_SAFE_INTEGER)throw Error('WORKFLOW_FAILURE_CLAIM_REQUIRED');
- return db.prepare(`UPDATE workflow_tasks SET status='failed',updated_at=?${saveReservationClearSql(db)}
+ const stamp=Math.max(Date.now(),claimStamp+1);
+ const blocked=['document','image'].includes(workerType)?blockedStampSql(db,error):'';
+ return db.prepare(`UPDATE workflow_tasks SET status='failed',updated_at=?${blocked}${saveReservationClearSql(db)}
   WHERE task_id=? AND official_request_id=? AND worker_type=? AND status='running'
    AND updated_at=? AND result_ref IS NULL`)
-  .run(Math.max(Date.now(),claimStamp+1),taskId,officialRequestId,workerType,claimStamp).changes===1;
+  .run(stamp,...(blocked?[stamp]:[]),taskId,officialRequestId,workerType,claimStamp).changes===1;
 }
 
 // Merge the already-eligible head of each worker lane. Request registration

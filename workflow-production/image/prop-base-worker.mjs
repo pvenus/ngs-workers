@@ -238,8 +238,8 @@ export async function runPropBaseFromPath({dbPath,taskId,officialRequestId,opera
       try{
        const live=db.prepare("SELECT 1 FROM workflow_runs WHERE official_request_id=? AND state='planned' AND reason IS NULL AND payload_sha256=?")
         .get(officialRequestId,selected.claim.payloadSha256);
-       const changed=!!live&&(ownerTracked?finishPortraitRead(db,selected.claim,{failed:true}):
-        markWorkflowTaskFailed(db,{...selected.claim,workerType:worker}));
+       const changed=!!live&&(ownerTracked?finishPortraitRead(db,selected.claim,{failed:true,error}):
+        markWorkflowTaskFailed(db,{...selected.claim,workerType:worker,error}));
        db.exec('COMMIT');return changed;
       }catch(e){db.exec('ROLLBACK');throw e;}
      });

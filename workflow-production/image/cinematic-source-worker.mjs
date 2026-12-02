@@ -402,7 +402,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    // Any failure before the first storage RPC is safe for the normal retry policy.
    if(!sent||error instanceof PublicationAbsentFenced){
     try{
-     const changed=await settleFailure(()=>ownerTracked?finishPortraitRead(db,claim,{failed:true}):markWorkflowTaskFailed(db,{...claim,workerType}));
+     const changed=await settleFailure(()=>ownerTracked?finishPortraitRead(db,claim,{failed:true,error}):markWorkflowTaskFailed(db,{...claim,workerType,error}));
      if(changed)return {state:'failed',taskId,code:sent?reason:stage==='read-design'?(reason.startsWith('BACKGROUND_')?reason:'CINEMATIC_DESIGN_UNAVAILABLE'):'CINEMATIC_SOURCE_FAILED_BEFORE_PUBLISH',diagnostic};
      diagnostic.failureTransition='CLAIM_NOT_UPDATED';
     }catch{
@@ -478,7 +478,7 @@ export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,re
    // PDS/its save reaper can settle it. Do not rerender for an ambiguous ACK.
    try{
     const changed=await settleFailure(()=>{
-     if(!sent)return found.ownerTracked?finishPortraitRead(db,claim,{failed:true}):markWorkflowTaskFailed(db,{...claim,workerType});
+     if(!sent)return found.ownerTracked?finishPortraitRead(db,claim,{failed:true,error}):markWorkflowTaskFailed(db,{...claim,workerType,error});
      const hasSave=db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='save_started_at');
      if(!hasSave)return false;
      return db.prepare(`UPDATE workflow_tasks SET status='failed',updated_at=?${found.ownerTracked?',portrait_read_owner_pid=NULL':''}

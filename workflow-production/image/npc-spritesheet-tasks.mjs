@@ -66,7 +66,7 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
   }catch(error){
    const code=typeof error?.message==='string'&&/^(?:NPC_SPRITESHEET|WORKFLOW_IMAGE)_[A-Z0-9_]{1,80}$/u.test(error.message)?error.message:'NPC_SPRITESHEET_EXECUTION_FAILED';
    if(publication)return {state:'requires_reconciliation',taskId,code,...(publicationDiagnostic?{diagnostic:publicationDiagnostic}:{})};
-   const failed=await retrySqliteBusy(()=>markWorkflowTaskFailed(db,{...claim,workerType:lane}),taskId);
+   const failed=await retrySqliteBusy(()=>markWorkflowTaskFailed(db,{...claim,workerType:lane,error}),taskId);
    return {state:failed||code==='NPC_SPRITESHEET_PDS_REJECTED'?'failed':'not_claimable',taskId,code,...(code==='NPC_SPRITESHEET_PDS_REJECTED'?{diagnostic:error.diagnostic}:{})};
   }
  }finally{db.close();}

@@ -174,7 +174,7 @@ export async function runMapFromPath({dbPath,taskId,officialRequestId,operation,
    },taskId);
   }catch(e){
    if(isSqliteBusyExhausted(e))return {state:'requires_reconciliation',taskId,code:'WORKFLOW_SQLITE_BUSY_EXHAUSTED'};
-   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document'});
+   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document',error:e});
    return {state:failed?'failed':'not_claimable',taskId,code:/^MAP_[A-Z_]+$/.test(e?.message)?e.message:'MAP_WORKFLOW_FAILED'};
   }
  }finally{db.close();}

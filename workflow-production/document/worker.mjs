@@ -395,7 +395,7 @@ export async function runSelectedDocument({db,taskId,officialRequestId,pds,opera
    return {...unresolved,...planningFailureFields(planningFailureStage,error)};
   }
   try{
-   const changed=await settleFailure(()=>markWorkflowTaskFailed(db,{taskId,officialRequestId,claimStamp:selected.stamp,workerType:'document'}));
+   const changed=await settleFailure(()=>markWorkflowTaskFailed(db,{taskId,officialRequestId,claimStamp:selected.stamp,workerType:'document',error}));
    if(changed===true)return {state:'failed',taskId,code:completionFailed?'WORKFLOW_DOCUMENT_COMPLETION_RECORD_FAILED':presetRejected||notSent||planRejected?error.message:'WORKFLOW_DOCUMENT_FAILED_BEFORE_PUBLICATION',
     ...planningFailureFields(planningFailureStage,error)};
   }catch{

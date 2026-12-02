@@ -1,6 +1,6 @@
 import {saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {DatabaseSync} from 'node:sqlite';
-import {assertDatabasePath,protectSchema} from './workflow-ready.mjs';
+import {assertDatabasePath,protectSchema,blockedStampSql} from './workflow-ready.mjs';
 
 const column='portrait_read_owner_pid';
 const id=/^workflow\.task\.[a-f0-9]{64}$/;
@@ -11,9 +11,10 @@ function exited(pid){
  if(!Number.isSafeInteger(pid)||pid<1||pid>2147483647||pid===process.pid)return false;
  try{process.kill(pid,0);return false;}catch(e){return e?.code==='ESRCH';}
 }
-export function finishPortraitRead(db,{taskId,officialRequestId,claimStamp},{failed=false}={}){
- const sql=failed?'status=\'failed\',updated_at=?,portrait_read_owner_pid=NULL':'portrait_read_owner_pid=NULL';
- const args=failed?[Math.max(Date.now(),claimStamp+1)]:[];
+export function finishPortraitRead(db,{taskId,officialRequestId,claimStamp},{failed=false,error}={}){
+ const stamp=Math.max(Date.now(),claimStamp+1),blocked=failed?blockedStampSql(db,error):'';
+ const sql=failed?`status='failed',updated_at=?${blocked},portrait_read_owner_pid=NULL`:'portrait_read_owner_pid=NULL';
+ const args=failed?[stamp,...(blocked?[stamp]:[])]:[];
  return db.prepare(`UPDATE workflow_tasks SET ${sql} WHERE task_id=? AND official_request_id=? AND worker_type='image'
   AND status='running' AND updated_at=? AND result_ref IS NULL AND portrait_read_owner_pid=?`)
   .run(...args,taskId,officialRequestId,claimStamp,process.pid).changes===1;

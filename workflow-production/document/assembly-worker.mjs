@@ -159,7 +159,7 @@ export async function runAssemblyFromPath({dbPath,taskId,officialRequestId,opera
    return n.changes===1?{state:'completed',taskId,resultRef}:{state:'not_claimable',taskId};
   }catch(e){
    if(isSqliteBusyExhausted(e))return {state:'requires_reconciliation',taskId,code:'WORKFLOW_SQLITE_BUSY_EXHAUSTED',stage};
-   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document'});
+   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document',error:e});
    const allowed=['ASSEMBLY_PREPARE_INVALID','ASSEMBLY_CLI_FAILED','ASSEMBLY_CLI_OUTPUT_INVALID','ASSEMBLY_SAVE_NOT_CONFIRMED',
     'ASSEMBLY_CSHARP_VALIDATOR_UNAVAILABLE','ASSEMBLY_CSHARP_VALIDATION_FAILED',
     'ASSEMBLY_REVISION_CONFLICT','ASSEMBLY_PROP_UNAVAILABLE','ASSEMBLY_ROUTE_NOT_PLAYABLE','ASSEMBLY_INPUT_CHANGED',
