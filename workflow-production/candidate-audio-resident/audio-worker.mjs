@@ -142,12 +142,27 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     }
     else{
      const source=await pds.readTts(claim,{signal});
-     check(exact(source,['text','direction','referenceText','referenceWav'])&&sourceText(source.text,3200)&&sourceText(source.direction,12000)&&sourceText(source.referenceText,3200)&&
-      createHash('sha256').update(source.text).digest('hex')===found.payload.lineTextSha256,code);
+     const direct=found.payload.mode==='direct';
+     check(exact(source,['text','direction','referenceText','referenceWav','context'])&&sourceText(source.text,3200)&&sourceText(source.referenceText,3200)&&
+      (direct?source.text===found.payload.text&&source.direction===found.payload.direction:
+       sourceText(source.direction,12000)&&createHash('sha256').update(source.text).digest('hex')===found.payload.lineTextSha256),code);
      const ref=validateWavWithDuration(source.referenceWav,'tts',null);
      check(ref.artifact.sha256===found.payload.voice.sha256,code);
+     const {context}=source,{actorId,npcId,story:storyPin,voice:voicePin,lineId}=found.payload;
+     const story=context?.story,voiceContext=context?.voice,script=story?.script;
+     const selected=Array.isArray(script?.beats)?script.beats.filter(b=>b?.id===lineId):[];
+     check(exact(context,['selectedBeatId','story','voice'])&&
+      (direct?context.selectedBeatId===null&&story===null:
+       context.selectedBeatId===lineId&&exact(story,['id','sha256','title','intent','script'])&&story.id===storyPin.id&&story.sha256===storyPin.sha256&&
+       typeof story.title==='string'&&typeof story.intent==='string'&&exact(script,['roles','beats'])&&
+       Array.isArray(script.roles)&&selected.length===1&&selected[0].kind==='dialogue'&&selected[0].text===source.text&&selected[0].direction===source.direction)&&
+      exact(voiceContext,['id','sha256','actorId','npcId','actorName','characterNotes'])&&
+      voiceContext.id===voicePin.id&&voiceContext.sha256===voicePin.sha256&&voiceContext.actorId===actorId&&voiceContext.npcId===npcId&&
+      typeof voiceContext.actorName==='string'&&typeof voiceContext.characterNotes==='string',code);
      code='AUDIO_TTS_CODEX_FAILED';cancelled(signal);
-     cue=await composeDialogue(Object.freeze({text:source.text,direction:source.direction}),{signal});
+     cue=await composeDialogue(Object.freeze({text:source.text,direction:source.direction,selectedBeatId:lineId??null,
+      story:direct?null:{title:story.title,intent:story.intent,script},voice:{id:voiceContext.id,actorName:voiceContext.actorName,
+       characterNotes:voiceContext.characterNotes,referenceText:source.referenceText}}),{signal});
      code='AUDIO_TTS_CUES_INVALID';cancelled(signal);
      args={language:'ko',taggedText:renderTtsDialogue(source.text,cue),referenceText:source.referenceText,referenceWav:source.referenceWav};
      code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);

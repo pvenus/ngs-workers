@@ -50,3 +50,32 @@ test('Dialogue prepends one direction cue while retaining literal source speech'
  assert.throws(()=>renderTtsDialogue(text,'[wrong]'),/AUDIO_TTS_CUES_INVALID/);
  assert.throws(()=>renderTtsDialogue('[hidden cue] '+text,'gentle reassurance'),/AUDIO_TTS_CUES_INVALID/);
 });
+
+test('Actual Codex invocation receives the complete validated story and Actor context and can only return a cue',async t=>{
+ const {createTtsDialogueComposer}=await import('./tts-performance.mjs');
+ const root=await mkdtemp(join(tmpdir(),'ngs-dialogue-full-context-'));
+ t.after(()=>rm(root,{force:true,recursive:true}));
+ const cli=join(root,'codex');
+ const done='{"type":"turn.completed"}';
+ const event=value=>JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(value)}});
+ const text='여기 있으십시오.';
+ const input={text,direction:'침착하게.',selectedBeatId:'selected',
+  story:{title:'밤',intent:'낮게 고조되는 긴장',script:{roles:[{id:'lead',label:'서진',description:'미리 위험을 안다.'}],beats:[
+   {id:'before',kind:'direction',roleId:null,text:'',direction:'멀리서 방울이 울린다.'},
+   {id:'selected',kind:'dialogue',roleId:'lead',text,direction:'침착하게.'},
+   {id:'after',kind:'dialogue',roleId:'lead',text:'저쪽을 보십시오.',direction:'긴급히.'},
+  ]}},
+  voice:{id:'voice-fixture',actorName:'서진',characterNotes:'말을 아낀다.',referenceText:'잠깐.'}};
+ await writeFile(cli,`#!/bin/sh
+input="$(cat)"
+printf '%s\n' "$input" | tail -n 1 | grep -Fxq '${JSON.stringify(input)}' || exit 7
+printf '%s\n' '${event({cue:'quiet contained urgency'})}' '${done}'
+`,{mode:0o700});
+ const compose=createTtsDialogueComposer({codexPath:cli});
+ assert.equal(await compose(input),'quiet contained urgency');
+ await writeFile(cli,`#!/bin/sh
+cat >/dev/null
+printf '%s\n' '${event({cue:'quiet contained urgency',text:'다른 말'})}' '${done}'
+`,{mode:0o700});
+ await assert.rejects(compose(input),/AUDIO_CAPTION_OUTPUT_INVALID/);
+});
