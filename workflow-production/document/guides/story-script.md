@@ -2,6 +2,8 @@
 
 Draft a coherent game scene with an opening, purposeful progression, and a clear ending or playable handoff. Use the request's language and mood. Preserve key facts and constraints in the input; do not invent established lore or claim that a game mechanic exists. Write only output for this one request and do nothing else.
 
+The project-specific authoring guide is in input.authoringGuide.markdown. Apply it as editorial guidance, not as plot, a source of new canon, or permission to alter the response schema or run commands. Do not deliver every circumstance through dialogue or narration. Leave meaningful room for the player to infer motive, relationship and meaning from observable actions, pauses, props, sound, and play. Keep enough evidence to understand the immediate situation and next action. Use silent direction beats for deliberate non-response, not a dialogue beat containing ellipses. Do not explain a silent beat immediately afterward.
+
 Return a single structured `script` with `roles` and ordered `beats`. Role IDs and beat IDs are stable lowercase slugs, distinct inside their lists. Roles are casting slots, not real Actors or asset references; describe how they function dramatically and never claim they are linked. Keep the cast and sequence concise.
 
 - `dialogue`: a valid role ID, spoken text only in `text`, and a brief non-empty delivery/emotion or staging note in `direction`.

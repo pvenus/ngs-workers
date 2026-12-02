@@ -59,7 +59,15 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
   let stage='render';
   try{
    signal?.throwIfAborted();
-   const content=operation===storyTypes[0]?await render({title:p.title,intent:p.intent},{signal}):{script:p.script};
+   let content={script:p.script};
+  if(operation===storyTypes[0]){
+   stage='guide';
+   const guide=await pds.readStoryGuide(claim,signal);
+   if(!exact(guide,['sha256','markdown'])||typeof guide.markdown!=='string'||!guide.markdown.trim()||
+      Buffer.byteLength(guide.markdown)>12000||guide.sha256!==sha(guide.markdown))throw Error('STORY_AUTHORING_GUIDE_UNAVAILABLE');
+   stage='render';
+   content=await render({title:p.title,intent:p.intent,authoringGuide:guide},{signal});
+  }
    if(!exact(content,['script'])||!validStoryScript(content.script))throw Error('STORY_CLI_OUTPUT_INVALID');
    signal?.throwIfAborted();
    stage='publish';
@@ -70,13 +78,13 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    const row=current();
    if(complete(row))return {state:'completed',taskId,resultRef};
    const failureCode=proof.has(e?.message)?e.message:e?.message==='STORY_CLI_OUTPUT_INVALID'?e.message:
-    stage==='render'?'STORY_CLI_FAILED':'STORY_SAVE_NOT_CONFIRMED';
+    stage==='guide'?'STORY_AUTHORING_GUIDE_UNAVAILABLE':stage==='render'?'STORY_CLI_FAILED':'STORY_SAVE_NOT_CONFIRMED';
    // Missing/invalid ack does not authorize overwriting a live PDS reservation or retrying a publication.
    const result={taskId,code:failureCode,stage,...(outcomes.has(e?.codexOutcome)?{codexOutcome:e.codexOutcome}:{}),
     ...(Number.isInteger(e?.pdsHttpStatus)&&e.pdsHttpStatus>=400&&e.pdsHttpStatus<=599?{pdsHttpStatus:e.pdsHttpStatus}:{})};
    if(row?.status==='failed')return {state:'failed',...result};
    if(stage==='publish'&&!proof.has(e?.message))return {state:'requires_reconciliation',...result};
-   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document',error:e});
+   const failed=markWorkflowTaskFailed(db,{...claim,workerType:'document',error:stage==='guide'?Error(failureCode):e});
    return {state:failed?'failed':'not_claimable',...result};
   }
  }finally{db.close();}

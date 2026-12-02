@@ -136,6 +136,9 @@ export function localPorts({transport=requestLocalJson}={}){
    return await transport({port:8030,path:presetPath,method:'POST',
     body:{claim:claimOf(command,claimStamp),artifact:JSON.parse(artifact),predecessorReceiptRef},deadline:120000,presetPublication:true});
   },
+  async readStoryGuide(claim,signal){
+   return await transport({port:8030,path:storyPds+'/guide',method:'POST',body:{claim},deadline:30000,responseLimit:32000,signal});
+  },
   async publishStory(claim,content,signal){
    return await transport({port:8030,path:storyPds,method:'POST',body:{claim,content},deadline:30000,signal});
   },

@@ -12,6 +12,8 @@ import {documentTick,executeOnce,parseArgs} from './runner.mjs';
 import {localPorts} from './local-ports.mjs';
 
 const hash=v=>createHash('sha256').update(v).digest('hex');
+const markdown='침묵은 무발화 지문으로 남긴다.',authoringGuide={markdown,sha256:hash(markdown)};
+const guidePath=storyPds+'/guide';
 const official=c=>'request.official.'+c.repeat(64);
 const oid=official('a'),existing=official('b'),previous=official('c');
 const taskId='workflow.task.'+hash(canonical([oid,storyStage]));
@@ -24,7 +26,7 @@ const generation={schemaVersion:'ngs.story-generate.v1',projectId:'binari',title
 const update={schemaVersion:'ngs.story-update.v1',projectId:'binari',storyId:existing,expectedRevision:2,
  expectedOfficialRequestId:previous,script,bindings:{actors:[{roleId:'traveler',actorId:official('d')}],
  cinematics:[{beatId:'opening',cinematicId:official('e')}],tts:[{beatId:'ask',voiceId:official('f'),sha256:'a'.repeat(64)}]}};
-function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false}={}){
+function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false}={}){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'story-worker-test-'))),dbPath=join(dir,'planner.sqlite');
  const db=new DatabaseSync(dbPath);chmodSync(dbPath,0o600);
  t.after(()=>{db.close();rmSync(dir,{force:true,recursive:true});});
@@ -45,10 +47,15 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  };
  const row=()=>db.prepare('SELECT status,result_ref,updated_at,save_started_at FROM workflow_tasks').get();
  const pds=localPorts({async transport({method,path,body,port}){
-  calls.push([method,path]);assert.equal(port,8030);assert.equal(path,storyPds);
+  calls.push([method,path]);assert.equal(port,8030);assert.ok([storyPds,guidePath].includes(path));
   if(method==='GET')return {enabled:!disabled,schemaVersion:storyCapability};
   assert.equal(row().status,'running');
-  assert.deepEqual(body,{claim:{taskId,officialRequestId:oid,projectId:'binari',claimStamp:row().updated_at,payloadSha256:digest},content:{script}});
+  const claim={taskId,officialRequestId:oid,projectId:'binari',claimStamp:row().updated_at,payloadSha256:digest};
+  if(path===guidePath){
+   assert.equal(generate,true);assert.deepEqual(body,{claim});
+   return badGuide?{...authoringGuide,sha256:'0'.repeat(64)}:authoringGuide;
+  }
+  assert.deepEqual(body,{claim,content:{script}});
   if(conflict)throw Error('STORY_REVISION_OR_PIN_CONFLICT');
   if(unverifiedAck)db.prepare("UPDATE workflow_tasks SET save_started_at=?").run(row().updated_at);
   else db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?").run(resultRef);
@@ -58,23 +65,30 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  const rendererFor=generate?()=>render:()=>assert.fail('Story update must not instantiate a renderer');
  return {dbPath,pds,operation,taskId,officialRequestId:oid,row,resultRef,calls,inputs,render,rendererFor};
 }
-test('resident story generation passes only the exact title and request intent to typed renderer',async t=>{
+test('resident story generation passes exact title, intent and verified published guide to typed renderer',async t=>{
  const f=fixture(t,'story.generate');
  assert.equal(parseArgs(['--run','--db',f.dbPath,'--operation',f.operation]).operation,f.operation);
  assert.deepEqual(await documentTick(f),{state:'completed',taskId,resultRef:f.resultRef,operation:f.operation});
- assert.deepEqual(f.inputs,[{title:generation.title,intent:generation.intent}]);
- assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
+ assert.deepEqual(f.inputs,[{title:generation.title,intent:generation.intent,authoringGuide}]);
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath],['POST',storyPds]]);
 });
 test('story update is deterministic and sends only the exact selected revision script',async t=>{
  const f=fixture(t,'story.update');
  assert.equal((await documentTick(f)).state,'completed');
  assert.deepEqual(f.inputs,[]);
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
 });
 test('Story AI cannot supply resource bindings',async t=>{
  const f=fixture(t,'story.generate',{invalidModel:true});
  assert.deepEqual(await executeOnce(f),{state:'failed',taskId,code:'STORY_CLI_OUTPUT_INVALID',stage:'render'});
- assert.deepEqual(f.calls,[['GET',storyPds]]);
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath]]);
  assert.equal(f.row().status,'failed');
+});
+test('mismatched master-concept bytes fail before Codex and before publication',async t=>{
+ const f=fixture(t,'story.generate',{badGuide:true});
+ assert.deepEqual(await executeOnce(f),{state:'failed',taskId,code:'STORY_AUTHORING_GUIDE_UNAVAILABLE',stage:'guide'});
+ assert.deepEqual(f.inputs,[]);
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath]]);
 });
 test('Story PDS preflight prevents a claim; exact task binding prevents render for corrupt rows',async t=>{
  const disabled=fixture(t,'story.generate',{disabled:true}),bad=fixture(t,'story.generate',{wrongLedger:true});
@@ -115,11 +129,12 @@ test('Story metadata update rejects duplicate, stale-kind or external-looking bi
 test('typed Story Codex schema cannot add unowned properties and prohibits external work',async()=>{
  const seen=[];
  const render=createStoryRenderer({execute:async args=>{seen.push(args);return {script};}});
- const input={title:generation.title,intent:generation.intent};
+ const input={title:generation.title,intent:generation.intent,authoringGuide};
  assert.deepEqual(await render(input),{script});
  const [{prompt,outputSchema}]=seen;
  assert.deepEqual(JSON.parse(prompt.split('\n\n').at(-1)),input);
  assert.match(prompt,/Never create any bindings/);
+ assert.match(prompt,/silent direction beats/);
  assert.deepEqual(Object.keys(outputSchema.properties),['script']);
  assert.equal(outputSchema.additionalProperties,false);
  assert.equal(outputSchema.properties.script.properties.beats.items.additionalProperties,false);
