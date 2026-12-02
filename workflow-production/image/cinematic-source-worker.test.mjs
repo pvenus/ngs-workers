@@ -538,6 +538,11 @@ class Runner:
   assert [r["kind"] for r in context["orderedImageRoles"]]==["background","character","character"]
   assert [r["image"] for r in context["orderedImageRoles"]]==[1,2,3]
   assert "Do not put any supplied words" in prompt and not any(pin["base64"] in prompt for pin in data["referenceContext"]["images"])
+  assert "only authority for visual treatment" in prompt
+  assert "Redraw the entire shot from scratch as one painting" in prompt
+  assert "lighting treatment and level of detail" in prompt and "Do not transfer those properties" in prompt
+  assert "supplies only spatial structure, layout and recognizable landmarks" in prompt
+  assert "identity, face, costume shapes, silhouette and form; not the source pose or rendering" in prompt
   raw=bytes.fromhex(fixture)
   return raw,{**claim,"sha256":hashlib.sha256(raw).hexdigest(),"actualToolOutput":True}
 def full(*a): raise AssertionError("reference branch required")
