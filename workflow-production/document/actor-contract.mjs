@@ -26,7 +26,10 @@ function validSettings(v){
  const keys=new Set();
  return v.motions.every(m=>{
   const slots=s=>exact(s,directions)&&directions.every(d=>s[d]===null||frameFolder(s[d],v.npcId));
-  if(!(exact(m,['key','slots'])&&slots(m.slots)||exact(m,['key','variants'])&&exact(m.variants,['pixel','quarter'])&&Object.values(m.variants).every(slots))||
+  const hasPercent=m!==null&&typeof m==='object'&&Object.hasOwn(m,'framePercent');
+  const extra=hasPercent?['framePercent']:[];
+  if(hasPercent&&(!Number.isSafeInteger(m.framePercent)||m.framePercent<0||m.framePercent>100))return false;
+  if(!(exact(m,['key','slots',...extra])&&slots(m.slots)||exact(m,['key','variants',...extra])&&exact(m.variants,['pixel','quarter'])&&Object.values(m.variants).every(slots))||
    typeof m.key!=='string'||!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u.test(m.key)||keys.has(m.key.toLowerCase()))return false;
   keys.add(m.key.toLowerCase());return true;
  });

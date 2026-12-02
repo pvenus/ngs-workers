@@ -16,7 +16,7 @@ const official=c=>'request.official.'+c.repeat(64);
 const oid=official('a'),existing=official('b'),previous=official('c');
 const taskId='workflow.task.'+hash(canonical([oid,actorStage]));
 const slots={nw:null,n:null,ne:null,w:{folderPath:'npcs/npc.seojin/spritesheets/'+previous+'/se/pixel/frames'},e:null,sw:null,s:null,se:null};
-const settings={name:'서진',npcId:'npc.seojin',tts:{id:official('d'),sha256:'e'.repeat(64)},motions:[{key:'walk',slots}]};
+const settings={name:'서진',npcId:'npc.seojin',tts:{id:official('d'),sha256:'e'.repeat(64)},motions:[{key:'walk',framePercent:30,slots}]};
 const generation={schemaVersion:'ngs.actor-generate.v1',projectId:'binari',settings,intent:'무당인 배우의 신중한 보행을 표현한다.'};
 function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,unexpectedAck=false,disabled=false,conflict=false}={}){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'actor-worker-test-'))),dbPath=join(dir,'planner.sqlite');
