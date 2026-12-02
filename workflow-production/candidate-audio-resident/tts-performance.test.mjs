@@ -65,7 +65,7 @@ test('Actual Codex invocation receives the complete validated story and Actor co
    {id:'selected',kind:'dialogue',roleId:'lead',text,direction:'침착하게.'},
    {id:'after',kind:'dialogue',roleId:'lead',text:'저쪽을 보십시오.',direction:'긴급히.'},
   ]}},
-  voice:{id:'voice-fixture',actorName:'서진',characterNotes:'말을 아낀다.',referenceText:'잠깐.'}};
+  voice:{id:'voice-fixture',actorName:'서진',characterNotes:'말을 아낀다.',referenceText:'잠깐.'},performanceRequest:'낮은 목소리로 시간을 끌어 주세요.'};
  await writeFile(cli,`#!/bin/sh
 input="$(cat)"
 printf '%s\n' "$input" | tail -n 1 | grep -Fxq '${JSON.stringify(input)}' || exit 7

@@ -151,7 +151,9 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
      const {context}=source,{actorId,npcId,story:storyPin,voice:voicePin,lineId}=found.payload;
      const story=context?.story,voiceContext=context?.voice,script=story?.script;
      const selected=Array.isArray(script?.beats)?script.beats.filter(b=>b?.id===lineId):[];
-     check(exact(context,['selectedBeatId','story','voice'])&&
+     const performanceRequest=found.payload.performanceRequest;
+     check(exact(context,['selectedBeatId','story','voice',...(performanceRequest===undefined?[]:['performanceRequest'])])&&
+      context.performanceRequest===performanceRequest&&
       (direct?context.selectedBeatId===null&&story===null:
        context.selectedBeatId===lineId&&exact(story,['id','sha256','title','intent','script'])&&story.id===storyPin.id&&story.sha256===storyPin.sha256&&
        typeof story.title==='string'&&typeof story.intent==='string'&&exact(script,['roles','beats'])&&
@@ -161,7 +163,8 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
       typeof voiceContext.actorName==='string'&&typeof voiceContext.characterNotes==='string',code);
      code='AUDIO_TTS_CODEX_FAILED';cancelled(signal);
      cue=await composeDialogue(Object.freeze({text:source.text,direction:source.direction,selectedBeatId:lineId??null,
-      story:direct?null:{title:story.title,intent:story.intent,script},voice:{id:voiceContext.id,actorName:voiceContext.actorName,
+      story:direct?null:{title:story.title,intent:story.intent,script},
+      ...(performanceRequest===undefined?{}:{performanceRequest}),voice:{id:voiceContext.id,actorName:voiceContext.actorName,
        characterNotes:voiceContext.characterNotes,referenceText:source.referenceText}}),{signal});
      code='AUDIO_TTS_CUES_INVALID';cancelled(signal);
      args={language:'ko',taggedText:renderTtsDialogue(source.text,cue),referenceText:source.referenceText,referenceWav:source.referenceWav};

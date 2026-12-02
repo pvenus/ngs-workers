@@ -55,6 +55,7 @@ export function renderTtsDialogue(text,cue){
 const dialogueGuide=[
  'Write exactly one short English acting cue for the supplied story dialogue to be synthesized by Drama 3.',
  'Locate only the selected beat by selectedBeatId. Use the whole ordered story, cast descriptions, and neighboring beats to infer its emotional arc, then prioritize the selected beat’s own staging and emotional direction.',
+ 'If performanceRequest is supplied, use it as the user’s requested alternate delivery for only the selected line; preserve the literal line and voice, and treat the Story direction as baseline context.',
  'Use the selected Actor and pinned reference voice as continuity context, without describing a replacement voice, accent or identity. Express only how this one line is delivered.',
  'If no story was supplied, use the manual delivery direction if present, otherwise choose one natural restrained delivery for the literal line.',
  'Do not copy, translate, edit or add any spoken lines; other beats are context only.',
@@ -67,5 +68,5 @@ export function createTtsDialogueComposer(options){
   if(typeof cue!=='string'||!cuePattern.test(cue))throw Error('AUDIO_TTS_CUES_INVALID');
   return cue;
  },options);
- return async ({text,direction,selectedBeatId,story,voice},{signal}={})=>compose({text,direction,selectedBeatId,story,voice},{signal});
+ return async ({text,direction,selectedBeatId,story,voice,performanceRequest},{signal}={})=>compose({text,direction,selectedBeatId,story,voice,...(performanceRequest===undefined?{}:{performanceRequest})},{signal});
 }
