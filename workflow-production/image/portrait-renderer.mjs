@@ -57,7 +57,11 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
   throw fail(error.message==='cancelled'?'WORKFLOW_IMAGE_CANCELLED':error.message==='timeout'
    ?'WORKFLOW_IMAGE_NATIVE_TIMEOUT':'WORKFLOW_IMAGE_NATIVE_UNCONFIRMED');
  }
- if(result?.code!==0)throw fail(nativePortraitExitCode(result?.code));
+ if(result?.code!==0){
+  const error=fail(nativePortraitExitCode(result?.code));
+  if(result?.code===25)error.blockReason=result.blockReason;
+  throw error;
+ }
  if(typeof result.base64!=='string')throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
  const raw=Buffer.from(result.base64,'base64');
  if(raw.length>(mode==='probe'?3:mode==='render-background-source'?backgroundQhdBytes:maxPNG))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');

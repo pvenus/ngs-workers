@@ -25,13 +25,14 @@ test('provider Blocked is recorded only for the exact failed attempt; retry beha
    updated_at INT,result_ref TEXT,retry_count INT,retry_limit INT,portrait_read_owner_pid INT)`);
   const now=Date.now();
   const claim={taskId:'portrait',officialRequestId:'request',claimStamp:now,workerType:'image'};
-  const error=Error('WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED');
+  const error=Object.assign(Error('WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED'),{blockReason:'tool_denied'});
   db.prepare("INSERT INTO workflow_tasks VALUES ('portrait','request','image','running',?,NULL,3,30,?)").run(now,process.pid);
   assert.equal(finishPortraitRead(db,{...claim,claimStamp:now-1},{failed:true,error}),false);
   assert.equal(finishPortraitRead(db,claim,{failed:true,error}),true);
   const read=()=>db.prepare('SELECT * FROM workflow_tasks').get();
   const first=read();
   assert.equal(first.status,'failed');assert.equal(first.blocked_at,first.updated_at);
+  assert.equal(first.blocked_detail,first.updated_at+':tool_denied');
   assert.equal(first.retry_count,3);assert.equal(first.portrait_read_owner_pid,null);
   db.prepare("UPDATE workflow_tasks SET status='running',updated_at=?,retry_count=4").run(first.updated_at+1);
   assert.equal(markWorkflowTaskFailed(db,{...claim,claimStamp:first.updated_at+1,error:Error('WORKFLOW_IMAGE_NATIVE_TIMEOUT')}),true);

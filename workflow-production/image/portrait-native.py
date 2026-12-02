@@ -181,6 +181,12 @@ class SessionImageCall:
             raise ValueError("IMAGE_CLI_CALL_INVALID")
         folder = self.folder / name
         folder.mkdir(mode=0o700)
+        prompt += ("\nIf blocked, report the observed reason in the existing error field using one code only: "
+                   "NODE_IMAGE_REQUEST_SOURCE_CONFLICT, IMAGE_TOOL_UNAVAILABLE, IMAGE_TOOL_DENIED, "
+                   "IMAGE_TOOL_OUTPUT_UNVERIFIED, IMAGE_POLICY_BLOCKED, or IMAGE_BLOCK_REASON_UNSPECIFIED. "
+                   "Do not guess or expose request content, traces, paths or provider internals. "
+                   "If you cannot determine the reason, use IMAGE_BLOCK_REASON_UNSPECIFIED. "
+                   "Do not retry or change the requested operation.")
         value, thread_id, receipts = self.session.run(str(self.binary), self.root, prompt, schema, min(timeout, 900), 60000)
         events = folder / "events.jsonl"
         # The verifier consumes a normalized start marker plus the actual
@@ -547,21 +553,40 @@ def background_source_prompt(data):
             +"\n[Scene request]\n"+json.dumps({"title":title,"prompt":prompt},ensure_ascii=False)+"\n"+art)
 
 
+_CLI_BLOCK_REASONS = {
+    "NODE_IMAGE_REQUEST_SOURCE_CONFLICT": "source_conflict",
+    "IMAGE_TOOL_UNAVAILABLE": "tool_unavailable",
+    "IMAGE_TOOL_DENIED": "tool_denied",
+    "IMAGE_TOOL_OUTPUT_UNVERIFIED": "output_unverified",
+    "IMAGE_POLICY_BLOCKED": "policy_blocked",
+}
+
+def cli_response(root):
+    jobs = list((root / "native-cli").glob("node.image.*"))
+    try:
+        if len(jobs) != 1 or jobs[0].is_symlink():
+            return {}
+        path = jobs[0] / "response.json"
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 360000:
+            return {}
+        value = json.loads(path.read_bytes())
+        return value if type(value) is dict else {}
+    except (ValueError, OSError, TypeError):
+        return {}
+
+def cli_block_reason(root):
+    value = cli_response(root)
+    error = value.get("error")
+    if value.get("state") != "blocked" or type(error) is not str:
+        return "unspecified"
+    return _CLI_BLOCK_REASONS.get(error, "unspecified")
+
 def cli_failure_status(root, settled):
     # Only classify a response once its exact turn completed and was detached.
     if not settled:
         return 22
-    jobs = list((root / "native-cli").glob("node.image.*"))
-    try:
-        if len(jobs) != 1 or jobs[0].is_symlink():
-            return 24
-        path = jobs[0] / "response.json"
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 360000:
-            return 24
-        value = json.loads(path.read_bytes())
-        return {"blocked": 25, "generated": 26}.get(value.get("state"), 24) if type(value) is dict else 24
-    except (ValueError, OSError, TypeError):
-        return 24
+    state = cli_response(root).get("state")
+    return {"blocked": 25, "generated": 26}.get(state, 24) if type(state) is str else 24
 
 
 def prepare_reference(data, pairs, root, *, green_prop=False, background=False):
@@ -794,7 +819,8 @@ def run(session, call, path, expected):
             if re.fullmatch(r'(?:NODE_IMAGE|BACKGROUND_NATIVE)_[A-Z0-9_]{1,100}', reason):
                 fields['evidenceCode']=reason
             diagnostic(**fields)
-            return {"code": code}
+            block_reason = cli_block_reason(root) if code == 25 else None
+            return {"code": code, **({"blockReason": block_reason} if block_reason else {})}
         if not isinstance(raw, bytes) or len(raw) > (_BACKGROUND_LIMIT if mode=="render-background-source" else _IMAGE_LIMIT) or type(proof) is not dict:
             return {"code": 26}
         actual = hashlib.sha256(raw).hexdigest()

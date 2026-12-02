@@ -81,7 +81,20 @@ export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,pre
 
 // Presentation-only evidence for the exact failed attempt. Older worker and
 // OPS builds can keep using the ledger without knowing about this column.
-export function blockedStampSql(db, error){
+const blockedReasons=new Set(['source_conflict','tool_unavailable','tool_denied','output_unverified','policy_blocked','unspecified']);
+export function blockedEvidence(db, error, stamp){
+ const sql=blockedStampSql(db,error);
+ if(!sql)return {sql:'',args:[]};
+ const exists=()=>db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='blocked_detail');
+ if(!exists()){
+  try{db.exec('ALTER TABLE workflow_tasks ADD COLUMN blocked_detail TEXT');}
+  catch(e){if(!exists())throw e;}
+ }
+ const reason=error?.message==='NODE_IMAGE_REQUEST_SOURCE_CONFLICT'?'source_conflict':
+  blockedReasons.has(error?.blockReason)?error.blockReason:'unspecified';
+ return {sql:sql+',blocked_detail=?',args:[stamp,stamp+':'+reason]};
+}
+function blockedStampSql(db, error){
  if(!['WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED','NODE_IMAGE_NATIVE_BLOCKED_RECOVER_ONLY',
       'NODE_IMAGE_REQUEST_SOURCE_CONFLICT','REPRESENTATIVE_CODEX_REPORTED_BLOCKED'].includes(error?.message))return '';
  const exists=()=>db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='blocked_at');
@@ -98,11 +111,11 @@ export function markWorkflowTaskFailed(db,{taskId,officialRequestId,claimStamp,w
     typeof workerType!=='string'||!workerType||!Number.isSafeInteger(claimStamp)||claimStamp<1||
     claimStamp>=Number.MAX_SAFE_INTEGER)throw Error('WORKFLOW_FAILURE_CLAIM_REQUIRED');
  const stamp=Math.max(Date.now(),claimStamp+1);
- const blocked=['document','image'].includes(workerType)?blockedStampSql(db,error):'';
- return db.prepare(`UPDATE workflow_tasks SET status='failed',updated_at=?${blocked}${saveReservationClearSql(db)}
+ const blocked=['document','image'].includes(workerType)?blockedEvidence(db,error,stamp):{sql:'',args:[]};
+ return db.prepare(`UPDATE workflow_tasks SET status='failed',updated_at=?${blocked.sql}${saveReservationClearSql(db)}
   WHERE task_id=? AND official_request_id=? AND worker_type=? AND status='running'
    AND updated_at=? AND result_ref IS NULL`)
-  .run(stamp,...(blocked?[stamp]:[]),taskId,officialRequestId,workerType,claimStamp).changes===1;
+  .run(stamp,...blocked.args,taskId,officialRequestId,workerType,claimStamp).changes===1;
 }
 
 // Merge the already-eligible head of each worker lane. Request registration
