@@ -1,5 +1,5 @@
 import {storyTypes} from './story-contract.mjs';
-import {createStoryRenderer} from './story-worker.mjs';
+import {createStoryRenderer,isStoryAuthoringOperation} from './story-worker.mjs';
 import {actorTypes} from './actor-contract.mjs';
 import {createActorRenderer} from './actor-worker.mjs';
 import {titleType} from './title-contract.mjs';
@@ -30,7 +30,7 @@ try{
  process.on('SIGINT',stopOrDrain);process.on('SIGTERM',stopOrDrain);
  const emit=x=>console.log(JSON.stringify({service:serverName,...x}));
  const validateDefinition=createAssemblyValidator();
- const rendererFor=operation=>operation===storyTypes[0]?createStoryRenderer():operation===actorTypes[0]?createActorRenderer():operation===assemblyTypes[0]?createAssemblyRenderer():mapTypes.includes(operation)?createMapRenderer():isPropDesignOperation(operation)?createPropDesignRenderer():createRepresentativeRenderer({auditDirectory:settings.auditDirectory,operation});
+ const rendererFor=operation=>isStoryAuthoringOperation(operation)?createStoryRenderer():operation===actorTypes[0]?createActorRenderer():operation===assemblyTypes[0]?createAssemblyRenderer():mapTypes.includes(operation)?createMapRenderer():isPropDesignOperation(operation)?createPropDesignRenderer():createRepresentativeRenderer({auditDirectory:settings.auditDirectory,operation});
  if(settings.mode==='execute'){
   const release=workspace.tryEnter();
   let result;

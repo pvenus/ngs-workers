@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {mapCanonical as canonical} from './map-contract.mjs';
 import {storyRef,storyStage,storyPds,storyCapability,validStoryScript,validStoryRequest} from './story-contract.mjs';
-import {createStoryRenderer} from './story-worker.mjs';
+import {createStoryRenderer,isStoryAuthoringOperation} from './story-worker.mjs';
 import {documentTick,executeOnce,parseArgs} from './runner.mjs';
 import {localPorts} from './local-ports.mjs';
 
@@ -156,4 +156,9 @@ test('typed Story Codex schema cannot add unowned properties and prohibits exter
  assert.deepEqual(Object.keys(outputSchema.properties),['script']);
  assert.equal(outputSchema.additionalProperties,false);
  assert.equal(outputSchema.properties.script.properties.beats.items.additionalProperties,false);
+});
+
+test('CLI renderer routing selects Codex authorship for Story generate and revise, not direct update',()=>{
+ for(const operation of ['story.generate','story.revise'])assert.equal(isStoryAuthoringOperation(operation),true);
+ for(const operation of ['story.update','npc.planning.update'])assert.equal(isStoryAuthoringOperation(operation),false);
 });

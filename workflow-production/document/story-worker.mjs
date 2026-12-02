@@ -15,6 +15,8 @@ const outputSchema=object({script:object({
 })});
 const outcomes=new Set(['cancelled','timeout','output_limit','invalid_output','invalid_event','start_failed','turn_failed','turn_interrupted','invalid_schema']);
 const proof=new Set(['STORY_REVISION_OR_PIN_CONFLICT','DOCUMENT_PDS_CONNECT_REFUSED_BEFORE_SEND']);
+export const isStoryAuthoringOperation=operation=>operation===storyTypes[0]||operation===storyTypes[2];
+
 export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath=REPRESENTATIVE_CODEX_PATH}={}){
  return async (input,{signal}={})=>{
   const guide=await readFile(new URL('./guides/story-script.md',import.meta.url),'utf8');
