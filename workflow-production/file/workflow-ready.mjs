@@ -1,4 +1,4 @@
-import {motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot} from './file-delete-envelope.mjs';
+import {actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot} from './file-delete-envelope.mjs';
 import {saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {lstatSync,realpathSync} from 'node:fs';
@@ -45,10 +45,12 @@ export function workflowTaskEligibleSql(db,alias=''){
 // SQLite SET expressions read the old state, and this assignment runs inside the exact claim UPDATE.
 export const workflowTaskRetrySetSql="retry_count=retry_count+CASE WHEN status='failed' THEN 1 ELSE 0 END";
 
+const fileDeleteRoots=Object.freeze(['canonical-files/binari/props','canonical-files/binari/npcs','canonical-files/binari/cinematics/backgrounds','canonical-files/binari/cinematics','canonical-files/binari/cinematics/maps','canonical-files/binari/cinematics/assemblies',actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot]);
+
 /** Candidate discovery is read only; the exact claim transaction is authoritative. */
 export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,predecessorKey,targetRoot=null}){
  const name=value=>typeof value==='string'&&/^[a-z][a-z0-9._-]*$/.test(value);
- if(targetRoot!==null&&(!['canonical-files/binari/props','canonical-files/binari/npcs','canonical-files/binari/cinematics/backgrounds','canonical-files/binari/cinematics','canonical-files/binari/cinematics/maps','canonical-files/binari/cinematics/assemblies',motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot].includes(targetRoot)||taskType!=='file.delete')||!name(workerType)||!name(taskType)||!name(taskKey)||(predecessorKey!==null&&!name(predecessorKey)))
+ if(targetRoot!==null&&(!fileDeleteRoots.includes(targetRoot)||taskType!=='file.delete')||!name(workerType)||!name(taskType)||!name(taskKey)||(predecessorKey!==null&&!name(predecessorKey)))
   throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath,{readOnly:true});
@@ -105,6 +107,6 @@ export function fileDeleteTargetRootFromPath(dbPath,officialRequestId,taskId){
    .get(taskId,officialRequestId);
   if(!row)return null;
   const root=JSON.parse(row.task_input)?.target?.root;
-  return ['canonical-files/binari/props','canonical-files/binari/npcs','canonical-files/binari/cinematics/backgrounds','canonical-files/binari/cinematics','canonical-files/binari/cinematics/maps','canonical-files/binari/cinematics/assemblies',motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot].includes(root)?root:null;
+  return fileDeleteRoots.includes(root)?root:null;
  }finally{db.close();}
 }

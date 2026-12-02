@@ -8,6 +8,8 @@ import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {PlannerStore} from './vendor/planner-f24d23a/planner.mjs';
 import {localPorts,deletePath,heartbeatPath,requestLocalJson} from './local-ports.mjs';
 import {executeOnce,parseArgs,watchOnce,pollOnce} from './runner.mjs';
+import {actorDeleteRoot} from './file-delete-envelope.mjs';
+import {fileDeleteTargetRootFromPath} from './workflow-ready.mjs';
 
 function setup(t){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'file-worker-runner-'))),dbPath=join(root,'workflow.sqlite');
@@ -173,4 +175,23 @@ test('closed delete retries only after ten minutes and increments only exact ret
  assert.equal((await executeOnce({...f,pds})).state,'not_claimable');
  assert.equal(f.task().retry_count,3);
  assert.equal(writes,1);
+});
+
+
+test('resident selects an exact Actor delete and uses scoped readiness without any other claims',async t=>{
+ const f=setup(t),operations=[];
+ const target={kind:'directory',root:actorDeleteRoot,path:'request.official.'+'b'.repeat(64)};
+ f.s.db.prepare("UPDATE workflow_tasks SET task_type='file.delete',task_key='file_delete',task_input=? WHERE task_id=?")
+  .run(JSON.stringify({target,expected:{officialRequestId:target.path,revision:1}}),f.taskId);
+ assert.equal(fileDeleteTargetRootFromPath(f.dbPath,f.officialRequestId,f.taskId),actorDeleteRoot);
+ const pds=localPorts({singleTarget:true,transport:async({method,path})=>{
+  operations.push([method,path]);
+  return {enabled:true,schemaVersion:'workflow.single-target-delete.v1',roots:[actorDeleteRoot]};
+ }});
+ const result=await pollOnce({...f,pds,run:async({officialRequestId,taskId,operation})=>{
+  assert.equal(officialRequestId,f.officialRequestId);assert.equal(taskId,f.taskId);assert.equal(operation,'file.delete');
+  return {state:'selected'};
+ }});
+ assert.deepEqual(result,{state:'selected'});
+ assert.deepEqual(operations,[['GET','/v1/storage/delete-target/actor']]);
 });
