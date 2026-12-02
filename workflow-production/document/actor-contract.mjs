@@ -25,9 +25,9 @@ function validSettings(v){
   (v.tts!==null&&!pin(v.tts))||!Array.isArray(v.motions)||v.motions.length>24)return false;
  const keys=new Set();
  return v.motions.every(m=>{
-  if(!exact(m,['key','slots'])||typeof m.key!=='string'||!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u.test(m.key)||
-   keys.has(m.key.toLowerCase())||!exact(m.slots,directions)||
-   !directions.every(d=>m.slots[d]===null||frameFolder(m.slots[d],v.npcId)))return false;
+  const slots=s=>exact(s,directions)&&directions.every(d=>s[d]===null||frameFolder(s[d],v.npcId));
+  if(!(exact(m,['key','slots'])&&slots(m.slots)||exact(m,['key','variants'])&&exact(m.variants,['pixel','quarter'])&&Object.values(m.variants).every(slots))||
+   typeof m.key!=='string'||!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u.test(m.key)||keys.has(m.key.toLowerCase()))return false;
   keys.add(m.key.toLowerCase());return true;
  });
 }

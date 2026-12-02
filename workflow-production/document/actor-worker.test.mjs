@@ -100,6 +100,15 @@ test('only same-NPC exact typed frame folders and distinct motion keys are admit
  }
  assert.equal(validActorRequest(changed({key:'walk',slots},[{key:'Walk',slots}]),'actor.generate'),false);
 });
+test('one motion accepts both independent frame lanes and rejects ambiguous motion structures',()=>{
+ const quarter=Object.fromEntries(Object.entries(slots).map(([d])=>[d,null]));
+ const v={key:'walk',variants:{pixel:slots,quarter}};
+ const check=motion=>validActorRequest({...generation,settings:{...settings,motions:[motion]}},'actor.generate');
+ assert.equal(check(v),true);
+ assert.equal(check({...v,slots}),false);
+ assert.equal(check({key:'walk',variants:{pixel:slots}}),false);
+ assert.equal(check({key:'walk',variants:{...v.variants,quarter:{...quarter,e:{folderPath:'npcs/npc.other/assets/animation-frames/idle/run/e'}}}}),false);
+});
 test('Actor uses typed Codex schema without adding writable settings or asset tools',async()=>{
  const results=[];
  const renderer=createActorRenderer({execute:async args=>{results.push(args);return {characterNotes:'배우 설정.'};}});
