@@ -7,6 +7,7 @@ export const validNpcAnimationItemDeletePath=value=>typeof value==='string'&&npc
 export const npcPortraitGroupDeleteRoot='canonical-files/binari/npcs/portrait-groups';
 export const validNpcPortraitGroupDeletePath=path=>typeof path==='string'&&path===path.trim()&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}\/(?:standard-(?:idle|combat)|named-(?!(?:representative|con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z0-9][a-z0-9_-]{0,47})$/u.test(path);
 export const npcDeleteRoot='canonical-files/binari/npcs';
+export const actorDeleteRoot='canonical-files/binari/cinematics/actors';
 export const assemblyDeleteRoot='canonical-files/binari/cinematics/assemblies';
 export const uiDeleteRoot='canonical-files/binari/ui/assets';
 export const titleDeleteRoot='canonical-files/binari/ui/titles';
@@ -75,7 +76,7 @@ export function validateFileDelete(value,projectId){
  if(common&&t.root===cinematicDeleteRoot&&exact(p,['sourceSha256','sequenceId'])&&typeof p.sourceSha256==='string'&&
     p.sourceSha256.length===64&&sha.test(p.sourceSha256)&&cinematicSequenceDeleteTarget(t.path,t.kind,p.sourceSha256,p.sequenceId))
   expected={sequenceId:p.sequenceId,sourceSha256:p.sourceSha256};
- if(common&&t.kind==='directory'&&[mapDeleteRoot,assemblyDeleteRoot].includes(t.root)&&source.test(t.path)&&
+ if(common&&t.kind==='directory'&&[mapDeleteRoot,assemblyDeleteRoot,actorDeleteRoot].includes(t.root)&&source.test(t.path)&&
     exact(p,['revision','officialRequestId'])&&Number.isSafeInteger(p.revision)&&p.revision>=1&&
     typeof p.officialRequestId==='string'&&source.test(p.officialRequestId))
   expected={officialRequestId:p.officialRequestId,revision:p.revision};
