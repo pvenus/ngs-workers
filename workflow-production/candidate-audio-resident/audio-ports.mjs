@@ -71,17 +71,17 @@ export function audioPorts({transport=requestLocalJson}={}){
     return status===200&&exact(value,['enabled','schemaVersion'])&&value.enabled===true&&value.schemaVersion===ttsDialogueCapability;
    }catch{return false;}
   },
-  async readTts(claim,{signal}={}){
-   const {status,value}=await call(ttsDialoguePath+'/read','POST',{deadline:30000,body:{claim},signal});
-   if(status!==200||!exact(value,['text','direction','referenceText','referenceBytes','context'])||
+  async readTts(claim,{signal,guide=false}={}){
+   const {status,value}=await call(ttsDialoguePath+'/read','POST',{deadline:30000,body:{claim,...(guide?{guide:true}:{})},signal});
+   if(status!==200||!exact(value,['text','direction','referenceText','referenceBytes','context',...(guide?['guide']:[])])||
       !Number.isSafeInteger(value.referenceBytes)||value.referenceBytes<46||value.referenceBytes>maxAudioBytes)
     throw Error('AUDIO_TTS_SOURCE_UNAVAILABLE');
    const asset=await call(ttsDialoguePath+'/asset','POST',{body:{claim},signal,binary:true,deadline:30000});
    if(asset.status!==200||!Buffer.isBuffer(asset.value)||asset.value.length!==value.referenceBytes)throw Error('AUDIO_TTS_SOURCE_UNAVAILABLE');
-   return {text:value.text,direction:value.direction,referenceText:value.referenceText,referenceWav:asset.value,context:value.context};
+   return {text:value.text,direction:value.direction,referenceText:value.referenceText,referenceWav:asset.value,context:value.context,...(guide?{guide:value.guide}:{})};
   },
   async publishTtsDialogue(claim,artifact,cue){
-   const {status,value}=await call(ttsDialoguePath,'POST',{deadline:120000,body:{claim,artifact,cue}});
+   const {status,value}=await call(ttsDialoguePath,'POST',{deadline:120000,body:{claim,artifact,...(typeof cue==='string'?{cue}:cue)}});
    if(status===422&&exact(value,['error'])&&value.error===rejectBeforeWrite)throw new AudioDefinitelyRejected(rejectBeforeWrite);
    if(status!==200)throw Error('AUDIO_PUBLICATION_UNCERTAIN');
    return value;

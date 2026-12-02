@@ -17,10 +17,10 @@ def main():
         raise ValueError('AUDIO_TTS_INPUT_INVALID')
     tagged=value['taggedText']
     cue=re.compile(r"\[[A-Za-z][A-Za-z ,.'-]{0,94}[A-Za-z.]\] ")
-    if type(tagged) is not str or not 0<len(tagged.encode('utf-8'))<=(3300 if dialogue else 1800) or not cue.match(tagged):
+    if type(tagged) is not str or not 0<len(tagged.encode('utf-8'))<=(3400 if dialogue else 1800) or not (cue.search(tagged) if dialogue else cue.match(tagged)):
         raise ValueError('AUDIO_TTS_INPUT_INVALID')
     spoken=cue.sub('',tagged)
-    if not spoken or (dialogue and (re.search(r'[\[\]\x00-\x1f\x7f]',spoken) or len(cue.findall(tagged))!=1)) or (not dialogue and (not re.fullmatch(r"[가-힣0-9 .,?!…·’'“”„「」]+",spoken) or not re.search(r'[가-힣]',spoken))):
+    if not spoken or (dialogue and (re.search(r'[\[\]\x00-\x1f\x7f]',spoken) or not 1<=len(cue.findall(tagged))<=4)) or (not dialogue and (not re.fullmatch(r"[가-힣0-9 .,?!…·’'“”„「」]+",spoken) or not re.search(r'[가-힣]',spoken))):
         raise ValueError('AUDIO_TTS_INPUT_INVALID')
     model_dir=root/'model'
     if model_dir.is_symlink() or not (model_dir/'config.json').is_file():

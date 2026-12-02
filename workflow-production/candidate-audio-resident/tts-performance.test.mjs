@@ -79,3 +79,12 @@ printf '%s\n' '${event({cue:'quiet contained urgency',text:'다른 말'})}' '${d
 `,{mode:0o700});
  await assert.rejects(compose(input),/AUDIO_CAPTION_OUTPUT_INVALID/);
 });
+
+test('guided tags preserve literal speech and put a short point tag at the requested word gap',async()=>{
+ const {validateTaggedDialogue}=await import('./tts-performance.mjs');
+ const text='아직 들려요.';
+ for(const tagged of ['아직 [long breath] 들려요.','[softly] 아직 [long breath] 들려요.'])
+  assert.equal(validateTaggedDialogue(text,tagged),tagged);
+ for(const bad of ['아직 [long breath] 들리나요.','[eyes on the yard waiting] 아직 들려요.','아직 [pause]들려요.','아직 들려요.'])
+  assert.throws(()=>validateTaggedDialogue(text,bad),/AUDIO_TTS_CUES_INVALID/);
+});
