@@ -13,7 +13,9 @@ def canonical(data): return json.dumps(data,ensure_ascii=False,sort_keys=True,se
 def field(key,text): return {'id':key,'text':text,'sha256':sha(text.encode())}
 master_fields=[field('visualStyle','{"schemaVersion":"ngs.character-style-contract.v1","styleBlock":"value"}'),
                field('visualProhibitions','{"schemaVersion":"ngs.character-style-constraints.v1","renderingExclusions":"value"}')]
-md='Approved subject and prop shape.'
+shape='Approved subject and prop shape.'
+delivery='배경이 투명한 에셋을 납품한다. 완성 알파와 밝고 어두운 배경 합성을 검수한다.'
+md='# 프랍 디자인 설계\n\n## 형태와 식별\n'+shape+'\n\n## 납품과 검수\n'+delivery+'\n'
 sources=[{'role':'master-design','categoryId':'expression','fields':master_fields,'sha256':sha(canonical(master_fields))},
          {'role':'prop-design','categoryId':'category.add.26710502f5713d99018b77a29384d5da','markdown':md,'sha256':sha(md.encode())}]
 context=sha(canonical([[r[k] for k in ('role','categoryId','sha256')] for r in sources]))
@@ -27,12 +29,19 @@ for phrase in phrases:
                {'background':'green-screen.v1','presentationProfile':'spirit-v2','lane':'pixel','reference':{}}]:
   green_request={**request,**extra}; original=copy.deepcopy(green_request)
   prompt=fn(green_request)
-  assert '#00FF00' in prompt and '1536×1024' in prompt and material in prompt and md in prompt
+  assert '#00FF00' in prompt and '1536×1024' in prompt and material in prompt and shape in prompt
+  assert delivery not in prompt and '## 납품과 검수' not in prompt
+  assert 'only to downstream postprocessing' in prompt and 'not requirements for this raw image' in prompt
+  tampered=copy.deepcopy(green_request)
+  tampered['sources'][1]['markdown']=tampered['sources'][1]['markdown'].replace(delivery,'changed')
+  try: fn(tampered)
+  except ValueError as exc: assert str(exc)=='PROP_IMAGE_NATIVE_DESIGN_INVALID'
+  else: raise AssertionError('The complete published source must still be verified')
   assert phrase not in prompt.split('[3 Exact request]')[-1]
   assert green_request==original
  original=copy.deepcopy(request)
  prompt=fn(request)
- assert phrase in prompt.split('[3 Exact request]')[-1] and material in prompt and '#00FF00' not in prompt
+ assert phrase in prompt.split('[3 Exact request]')[-1] and material in prompt and '#00FF00' not in prompt and md in prompt
  assert request==original
 print('ok')
 `,native],{encoding:'utf8'});
