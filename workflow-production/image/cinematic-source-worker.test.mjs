@@ -111,6 +111,9 @@ class Runner:
   assert prompt.index("마른 붓의 굵은 먹선과 큰 여백") < prompt.index("[2 Exact shot request]")
   assert json.loads(prompt.split("[2 Exact shot request]\n",1)[1])["prompt"] == "저녁의 마당, 바람에 흔들리는 한 점의 불빛."
   assert "exclude-this-other-section" not in prompt
+  assert "typography, or logos in ordinary scenes" in prompt
+  assert "standalone logo card" in prompt and "only the supplied logo wording, exactly as written" in prompt
+  assert "request title alone does not qualify" in prompt
   raw=bytes.fromhex(fixture)
   return raw,{**claim,"sha256":hashlib.sha256(raw).hexdigest(),"actualToolOutput":True}
  def execution_evidence(self): return {"outcome":"joined"}
