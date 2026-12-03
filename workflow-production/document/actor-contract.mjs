@@ -21,13 +21,21 @@ function frameFolder(v,npcId){
   ['idle','combat','representative'].includes(p[4])&&directions.includes(p[6]);
 }
 function validSettings(v){
- if(!exact(v,['name','npcId','tts','motions'])||!actorText(v.name,100)||!id(v.npcId)||
+ const hasMovement=v!==null&&typeof v==='object'&&Object.hasOwn(v,'movement');
+ const hasScale=v!==null&&typeof v==='object'&&Object.hasOwn(v,'displayScalePercent');
+ if(!exact(v,['name','npcId','tts','motions',...(hasMovement?['movement']:[]),...(hasScale?['displayScalePercent']:[])])||
+    hasScale&&(!Number.isSafeInteger(v.displayScalePercent)||v.displayScalePercent<1||v.displayScalePercent>400)||
+    hasMovement&&(!exact(v.movement,['walkSpeed','runSpeed'])||
+      !Object.values(v.movement).every(n=>Number.isSafeInteger(n)&&n>=1&&n<=2000)||
+      v.movement.runSpeed<v.movement.walkSpeed)||!actorText(v.name,100)||!id(v.npcId)||
   (v.tts!==null&&!pin(v.tts))||!Array.isArray(v.motions)||v.motions.length>24)return false;
  const keys=new Set();
  return v.motions.every(m=>{
   const slots=s=>exact(s,directions)&&directions.every(d=>s[d]===null||frameFolder(s[d],v.npcId));
   const hasPercent=m!==null&&typeof m==='object'&&Object.hasOwn(m,'framePercent');
-  const extra=hasPercent?['framePercent']:[];
+  const hasDuration=m!==null&&typeof m==='object'&&Object.hasOwn(m,'durationMs');
+  const extra=[...(hasPercent?['framePercent']:[]),...(hasDuration?['durationMs']:[])];
+  if(hasDuration&&(!Number.isSafeInteger(m.durationMs)||m.durationMs<100||m.durationMs>10000))return false;
   if(hasPercent&&(!Number.isSafeInteger(m.framePercent)||m.framePercent<0||m.framePercent>100))return false;
   if(!(exact(m,['key','slots',...extra])&&slots(m.slots)||exact(m,['key','variants',...extra])&&exact(m.variants,['pixel','quarter'])&&Object.values(m.variants).every(slots))||
    typeof m.key!=='string'||!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u.test(m.key)||keys.has(m.key.toLowerCase()))return false;

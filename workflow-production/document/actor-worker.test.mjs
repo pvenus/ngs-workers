@@ -28,7 +28,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  task_key TEXT,worker_type TEXT,depends_on_task_id TEXT,result_ref TEXT,status TEXT,updated_at INTEGER,retry_count INTEGER,save_started_at INTEGER)`);
  const generate=operation==='actor.generate';
  const payload=generate?generation:{schemaVersion:'ngs.actor-update.v1',projectId:'binari',actorId:existing,expectedRevision:2,
-  expectedOfficialRequestId:previous,settings,characterNotes:'대사를 짧게 한다.'};
+  expectedOfficialRequestId:previous,settings:{...settings,motions:[{...settings.motions[0],durationMs:1250}],movement:{walkSpeed:80,runSpeed:160}},characterNotes:'대사를 짧게 한다.'};
  const wire=canonical(payload),digest=hash(wire);
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',NULL,'binari',?,?,?,?,1)").run(oid,operation,payload.schemaVersion,wire,digest);
  db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,'document',NULL,NULL,'pending',1,0,NULL)").run(taskId,oid,wrongLedger?wire+' ':wire,operation,actorStage);
