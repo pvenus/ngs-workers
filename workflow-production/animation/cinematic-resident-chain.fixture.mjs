@@ -62,7 +62,7 @@ try{
   cameraCurve:[{frame:0,zoom:1,x:0.5,y:0.5},{frame:72,zoom:1.2,x:0.55,y:0.65}]};
  const hashes=[];
  const payload={schemaVersion:named?(custom?'ngs.cinematic-sequence-generate.v4':native81?'ngs.cinematic-sequence-generate.v3':'ngs.cinematic-sequence-generate.v2'):sequence?'ngs.cinematic-sequence-generate.v1':'ngs.cinematic-generate.v1',projectId:'binari',
-  sourceSha256,motionPrompt:'A slow reveal from the ritual room.',...(custom?{fps,steps:8,frameCount:count}:{}),...(named?{title:'처마 너머 먼 산'}:sequence?{playback}:{})};
+  sourceSha256,motionPrompt:'A slow reveal from the ritual room.',...(custom?{fps,steps:8,frameCount:count,seed:281474976710655}:{}),...(named?{title:'처마 너머 먼 산'}:sequence?{playback}:{})};
  const accepted=await rs.call('request_submit',{sourceId:'local',requestType:sequence?'cinematic.sequence.generate':'cinematic.generate',
   idempotencyKey:'fixture-cinematic',payload});
  const {officialRequestId}=accepted;
@@ -76,7 +76,7 @@ try{
  const slot=createAnimationModelSwitch({async shutdown(){unloaded=true;return true;}},{async render(job){
   assert.ok(unloaded);invocations++;assert.equal(sha(job.source),sourceSha256);assert.equal(job.motionPrompt,payload.motionPrompt);
   assert.equal(job.length,custom?21:native81?81:undefined);
-  assert.equal(job.fps,custom?24:undefined);assert.equal(job.steps,custom?8:undefined);
+  assert.equal(job.fps,custom?24:undefined);assert.equal(job.steps,custom?8:undefined);assert.equal(job.seed,payload.seed);
   const frames=Array.from({length:count},(_,i)=>rgbFrame(i));
   hashes.push(...frames.map(sha));
   assert.equal(job.framing,sequence?'cinematic-wide-2x1':undefined);
@@ -90,6 +90,7 @@ try{
  const proof=await readCinematicPublication({officialRequestId});
  assert.equal(proof.manifest.sourceSha256,sourceSha256);
  if(sequence)assert.deepEqual([proof.manifest.frameCount,proof.manifest.masterFps],[count,fps]);
+ if(custom)assert.deepEqual(proof.manifest.generation,{steps:8,seed:payload.seed,motionPrompt:payload.motionPrompt});
  if(named)assert.equal(proof.manifest.title,'처마 너머 먼 산');
  assert.equal(proof.resultRef,worker.resultRef);
  let upscale;

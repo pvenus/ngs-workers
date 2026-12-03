@@ -143,12 +143,14 @@ function candidate(db,t,stamp){
   }
   require(selected);return selected;
  }
- const named=namedSchemas.includes(p.schemaVersion),custom=p.schemaVersion===settingsSchema;
- require(exact(p,['schemaVersion','projectId',...(named?['sourceSha256','motionPrompt','title',...(custom?['fps','steps','frameCount']:[])]:inputKeys)])&&
+ const named=namedSchemas.includes(p.schemaVersion),custom=p.schemaVersion===settingsSchema,seeded=Object.hasOwn(p,'seed');
+ require(!seeded||custom&&Number.isSafeInteger(p.seed)&&p.seed>=0&&p.seed<2**48);
+ require(exact(p,['schemaVersion','projectId',...(named?['sourceSha256','motionPrompt','title',...(custom?['fps','steps','frameCount',...(seeded?['seed']:[])]:[])]:inputKeys)])&&
    (named||p.schemaVersion===sequenceSchema)&&p.schemaVersion===row.schema_version&&hash(p.sourceSha256));
  const input={sourceSha256:p.sourceSha256,motionPrompt:p.motionPrompt,playback:named?nativePlayback(p.schemaVersion):p.playback,...(named?{title:p.title}:{})};
  if(custom){
   require(validSettings(p));
+  if(seeded)input.seed=p.seed;
   Object.assign(input,{fps:p.fps,steps:p.steps,frameCount:p.frameCount,playback:{...input.playback,durationFrames:p.frameCount}});
  }
  require(canonical(input)===row.task_input&&only.length===1&&only[0].task_id===taskIdFor(t.officialRequestId,sequenceKey));
@@ -219,7 +221,7 @@ function nativeManifest(output,id,input,upscale,frameCount=WAN_I2V_LENGTH,backgr
   return {index,sha256:sha(buffer),bytes:buffer.length};
  });
  return {schemaVersion:'ngs.cinematic-sequence-result.v1',projectId,officialRequestId:id,sourceSha256:input.sourceSha256,
-  width:output.width,height:output.height,masterFps:fps,frameCount:frames.length,frames,playback:input.playback,...(input.title===undefined?{}:{title:input.title}),...(upscale?{upscale}:{})};
+  width:output.width,height:output.height,masterFps:fps,frameCount:frames.length,frames,playback:input.playback,...(input.title===undefined?{}:{title:input.title}),...(input.seed===undefined?{}:{generation:{motionPrompt:input.motionPrompt,seed:input.seed,steps:input.steps}}),...(upscale?{upscale}:{})};
 }
 
 /** The resident owns both models. Only a verified final passes to publication. */
@@ -246,7 +248,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
  let dir,result,stage='read',unknownStop=false,written=false;
  try{
   const r=await ports.read(claim,signal);
-  if(!derive)require(exact(r,[...inputKeys,...(input.title===undefined?[]:['title']),...(input.frameCount===undefined?[]:['fps','steps','frameCount'])])&&canonical(r)===canonical(input),'CINEMATIC_SEQUENCE_SOURCE_BINDING');
+  if(!derive)require(exact(r,[...inputKeys,...(input.title===undefined?[]:['title']),...(input.frameCount===undefined?[]:['fps','steps','frameCount']),...(input.seed===undefined?[]:['seed'])])&&canonical(r)===canonical(input),'CINEMATIC_SEQUENCE_SOURCE_BINDING');
   let output,manifest;
   if(derive){
    const source=r?.original;
@@ -368,7 +370,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
   signal.throwIfAborted();tx(db,current);
   stage='render';
   try{output=await runI2V({dir,source,motionPrompt:input.motionPrompt,signal,
-   ...(!group?{framing:WAN_I2V_CINEMATIC_FRAMING}:{}),...(input.frameCount!==undefined?{length:input.frameCount,steps:input.steps,fps:input.fps}:row.schema_version===native81Schema?{length:WAN_CINEMATIC_LENGTH}:{})});}
+   ...(!group?{framing:WAN_I2V_CINEMATIC_FRAMING}:{}),...(input.frameCount!==undefined?{length:input.frameCount,steps:input.steps,fps:input.fps,...(input.seed===undefined?{}:{seed:input.seed})}:row.schema_version===native81Schema?{length:WAN_CINEMATIC_LENGTH}:{})});}
   catch(e){unknownStop=e?.rendererJoined!==true;throw e;}
   stage='validate';
   if(!group)require(output?.width===WAN_I2V_CINEMATIC_SIZE.width&&output?.height===WAN_I2V_CINEMATIC_SIZE.height,
