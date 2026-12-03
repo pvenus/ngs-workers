@@ -88,6 +88,7 @@ test('strict transport capability; exact binary/stdout upload wire and mutation 
  const pds=propStagePorts({transport(path,opts){
   calls.push({path,opts});
   if(path.endsWith('/asset'))return png;
+  if(path.endsWith('/receipt'))return Buffer.from('{"status":"absent"}');
   return Buffer.from(JSON.stringify(path===stagePath&&!opts.body?{enabled:true,schemaVersion:'workflow.prop-stage.v1'}:
    path===packagePath&&!opts.body?{enabled:true,schemaVersion:'workflow.prop-package-write.v1',modes}:{ok:true}));
  }});
@@ -99,6 +100,11 @@ test('strict transport capability; exact binary/stdout upload wire and mutation 
  await pds.stagePropDerivation({claim},{media:expected,bytes:png},{signal});
  assert.deepEqual(calls.at(-1).opts.body,{claim,artifact:{media:expected,base64:'AQID'}});
  assert.equal(calls.at(-1).opts.signal,undefined);
+ assert.equal(calls.at(-1).opts.retainFailure,true);
+ assert.deepEqual(await pds.reconcilePropDerivation({claim},'receipt-ref'),{status:'absent'});
+ assert.equal(calls.at(-1).path,stagePath+'/receipt');
+ assert.deepEqual(calls.at(-1).opts.body,{claim,resultRef:'receipt-ref'});
+ assert.equal(calls.at(-1).opts.retainFailure,true);
  await pds.derivePropScale(claim);
  assert.deepEqual(calls.at(-1).opts.body,{claim});
  assert.equal(calls.at(-1).path,packagePath+'/derive-scale');

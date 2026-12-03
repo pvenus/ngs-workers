@@ -180,6 +180,36 @@ export function nextPropDerivationFromPath(dbPath,{stillOnly=false,appendEnabled
  }finally{db.close();}
 }
 
+const cleanDiagnostic=value=>typeof value==='string'&&/^[A-Z0-9_]{1,96}$/u.test(value)?value:undefined;
+function publicationDiagnostic(error){
+ const status=Number.isInteger(error?.httpStatus)&&error.httpStatus>=400&&error.httpStatus<=599?error.httpStatus:undefined;
+ return {cause:cleanDiagnostic(error?.pdsCode)??cleanDiagnostic(error?.code)??cleanDiagnostic(error?.message)??'PROP_STAGE_RESPONSE_UNCONFIRMED',
+  ...(status===undefined?{}:{httpStatus:status})};
+}
+const noStageSideEffect=new Set(['WORKFLOW_PROP_STAGE_BAD_BODY','WORKFLOW_PROP_STAGE_INTERNAL_ONLY',
+ 'WORKFLOW_PROP_STAGE_DENIED','WORKFLOW_PROP_STAGE_SOURCE_CHANGED','WORKFLOW_PROP_STAGE_INPUT_PENDING','WORKFLOW_PROP_REFERENCE_CHANGED']);
+async function stageReceipt(pds,binding,resultRef){
+ if(typeof pds.reconcilePropDerivation!=='function')return 'unknown';
+ try{
+  const record=await pds.reconcilePropDerivation(binding,resultRef);
+  if(exactProp(record,['status','resultRef'])&&record.status==='committed'&&record.resultRef===resultRef)return 'committed';
+  if(exactProp(record,['status'])&&record.status==='absent')return 'absent';
+ }catch{}
+ return 'unknown';
+}
+function closeUnreserved(db,binding,diag,{retryable}){
+ const columns=new Set(db.prepare('PRAGMA table_info(workflow_tasks)').all().map(c=>c.name));
+ const stamp=Math.max(Date.now(),binding.claim.claimStamp+1);
+ const details=columns.has('blocked_at')&&columns.has('blocked_detail')?',blocked_at=?,blocked_detail=?':'';
+ const description=stamp+':'+[retryable?'prop-stage-not-saved':'prop-stage-reconciliation-required',diag.httpStatus??0,diag.cause].join(':');
+ const retry=retryable?'':columns.has('retry_limit')?',retry_count=retry_limit':',retry_count=3';
+ const fence=columns.has('save_started_at')?' AND save_started_at IS NULL':'';
+ return db.prepare(`UPDATE workflow_tasks SET status='failed',updated_at=?${retry}${details}
+   WHERE task_id=? AND official_request_id=? AND updated_at=? AND status='running'
+   AND worker_type='postprocess' AND result_ref IS NULL${fence}`)
+  .run(stamp,...(details?[stamp,description]:[]),binding.claim.taskId,binding.claim.officialRequestId,binding.claim.claimStamp).changes===1;
+}
+
 export async function runPropDerivationFromPath({dbPath,officialRequestId,taskId,pds,render,signal,stillOnly=false,appendEnabled=false}){
  check(typeof officialRequestId==='string'&&officialRequestId.length===81&&/^request\.official\.[a-f0-9]{64}$/u.test(officialRequestId)&&
        typeof taskId==='string'&&taskId.length===78&&/^workflow\.task\.[a-f0-9]{64}$/u.test(taskId));
@@ -212,7 +242,15 @@ export async function runPropDerivationFromPath({dbPath,officialRequestId,taskId
    const current=selected(db,taskId,officialRequestId,'running',stamp);
    check(current&&['row','source','geometry'].every(k=>canonical(current[k])===canonical(x[k])),'PROP_DERIVATION_STALE');
   };
-  let sent=false,phase='read';
+  let sent=false,phase='read',settled='unknown',firstFailure=null,retryFailure=null;
+  const complete=resultRef=>retrySqliteBusy(()=>{
+   tx(db,()=>{
+    exactCurrent();
+    check(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}
+     WHERE task_id=? AND official_request_id=? AND status='running' AND updated_at=? AND result_ref IS NULL`)
+     .run(resultRef,Math.max(Date.now(),stamp+1),taskId,officialRequestId,stamp).changes===1);
+   });
+  },taskId);
   try{
    const job=await preparePropDerivation(pds,binding,{signal});
    phase='render';
@@ -224,31 +262,53 @@ export async function runPropDerivationFromPath({dbPath,officialRequestId,taskId
      mediaType:binding.animated?'image/apng':'image/png',frameDurationsMs:job.frameDurationsMs};
    await verifyPropMedia(raw,media);
    signal?.throwIfAborted();
-   // Recheck the live claim and prerequisite proofs before any stage write;
-   // the PDS port repeats this authorization independently when committing.
    tx(db,exactCurrent);
    phase='publish';sent=true;
-   const reply=await pds.stagePropDerivation(binding,{source:job.source,geometry:job.geometry,media,bytes:raw},{signal});
-   const resultRef=propRef(binding.key,hash);
-   check(exactProp(reply,['ok','resultRef'])&&reply.ok===true&&reply.resultRef===resultRef,'PROP_DERIVATION_ACK');
-   await retrySqliteBusy(()=>{
-    tx(db,()=>{
-     exactCurrent();
-     check(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}
-      WHERE task_id=? AND official_request_id=? AND status='running' AND updated_at=? AND result_ref IS NULL`)
-      .run(resultRef,Math.max(Date.now(),stamp+1),taskId,officialRequestId,stamp).changes===1);
-    });
-   },taskId);
-   return {state:'completed',taskId,resultRef};
+   const resultRef=propRef(binding.key,hash),artifact={source:job.source,geometry:job.geometry,media,bytes:raw};
+   const attempt=async()=>{
+    const reply=await pds.stagePropDerivation(binding,artifact);
+    check(exactProp(reply,['ok','resultRef'])&&reply.ok===true&&reply.resultRef===resultRef,'PROP_DERIVATION_ACK');
+   };
+   try{
+    await attempt();
+    settled='committed';
+   }catch(error){
+    firstFailure=publicationDiagnostic(error);
+    settled=await stageReceipt(pds,binding,resultRef);
+    if(settled==='absent'&&!noStageSideEffect.has(firstFailure.cause)&&!signal?.aborted){
+     // Replay the same authorized bytes, never rerender. PDS checks the same claim again.
+     tx(db,exactCurrent);
+     settled='unknown';
+     try{await attempt();settled='committed';}
+     catch(error){retryFailure=publicationDiagnostic(error);settled=await stageReceipt(pds,binding,resultRef);}
+    }
+    if(settled!=='committed')throw error;
+   }
+   phase='record_completion';
+   await complete(resultRef);
+   return {state:'completed',taskId,resultRef,...(firstFailure?{reconciled:true,...firstFailure}:{})};
   }catch(error){
-   if(!sent)try{
-    tx(db,()=>{exactCurrent();check(markWorkflowTaskFailed(db,{...binding.claim,workerType:'postprocess'}));});
-    const code=propRenderDiagnostic(error)??{
-     read:'PROP_DERIVATION_READ_FAILED',render:'PROP_DERIVATION_RENDER_FAILED',validate:'PROP_DERIVATION_OUTPUT_VERIFICATION_FAILED',
-    }[phase];
-    return {state:'failed',taskId,phase,code};
+   if(!sent){
+    try{
+     tx(db,()=>{exactCurrent();check(markWorkflowTaskFailed(db,{...binding.claim,workerType:'postprocess'}));});
+     const code=propRenderDiagnostic(error)??{
+      read:'PROP_DERIVATION_READ_FAILED',render:'PROP_DERIVATION_RENDER_FAILED',validate:'PROP_DERIVATION_OUTPUT_VERIFICATION_FAILED',
+     }[phase];
+     return {state:'failed',taskId,phase,code};
+    }catch{}
+    return {state:'requires_reconciliation',taskId,phase,code:'PROP_DERIVATION_CLAIM_CHANGED'};
+   }
+   const diag=retryFailure??firstFailure??publicationDiagnostic(error);
+   const first=retryFailure&&firstFailure?(firstFailure.httpStatus!==undefined?{firstHttpStatus:firstFailure.httpStatus,firstCause:firstFailure.cause}:{firstCause:firstFailure.cause}):{};
+   const retryable=settled==='absent'||settled!=='committed'&&noStageSideEffect.has(diag.cause);
+   const code=retryable?'PROP_DERIVATION_NOT_SAVED':'PROP_DERIVATION_PUBLICATION_UNCERTAIN';
+   // No reservation is forcibly cleared here; PDS owns active saves and their existing expiry.
+   // An exact unreserved but unknown outcome is terminal until an operator reconciles it.
+   try{
+    const closed=await retrySqliteBusy(()=>tx(db,()=>{exactCurrent();return closeUnreserved(db,binding,diag,{retryable});}),taskId);
+    if(closed)return {state:'failed',taskId,phase,code,...diag,...first};
    }catch{}
-   return {state:'requires_reconciliation',taskId,code:'PROP_DERIVATION_PUBLICATION_UNCERTAIN'};
+   return {state:'requires_reconciliation',taskId,phase,code,...diag,...first};
   }
  }finally{db.close();}
 }

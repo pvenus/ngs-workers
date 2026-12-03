@@ -7,8 +7,8 @@ export const stagePath='/v1/props/ownership/workflow-stage';
 export const packagePath='/v1/props/ownership/workflow-package';
 const decoder=new TextDecoder('utf-8',{fatal:true});
 export function propStagePorts({transport=fixedMotionHttp}={}){
- const json=async(path,{body,signal,timeout=5000,limit=1024}={})=>
-  JSON.parse(decoder.decode(await transport(path,{body,signal,timeout,limit,type:'application/json'})));
+ const json=async(path,{body,signal,timeout=5000,limit=1024,retainFailure=false}={})=>
+  JSON.parse(decoder.decode(await transport(path,{body,signal,timeout,limit,retainFailure,type:'application/json'})));
  const capabilities=async(signal)=>{
    try{
     const [stage,pack]=await Promise.all([json(stagePath,{signal}),json(packagePath,{signal})]);
@@ -32,7 +32,10 @@ export function propStagePorts({transport=fixedMotionHttp}={}){
   stagePropDerivation({claim},{media,bytes}){
    // After dispatch, drain this bounded write independent of shutdown; a
    // missing ACK cannot establish that the stage did not durably commit.
-   return json(stagePath,{body:{claim,artifact:{media,base64:bytes.toString('base64')}},timeout:180000});
+   return json(stagePath,{body:{claim,artifact:{media,base64:bytes.toString('base64')}},timeout:180000,retainFailure:true});
+  },
+  reconcilePropDerivation({claim},resultRef,{signal}={}){
+   return json(stagePath+'/receipt',{body:{claim,resultRef},signal,timeout:5000,retainFailure:true});
   },
   derivePropScale(claim){
    return json(packagePath+'/derive-scale',{body:{claim},timeout:180000});

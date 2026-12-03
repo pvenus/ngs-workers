@@ -164,7 +164,7 @@ test('changed source and wrong geometry pin do not publish (not merely correct-l
   assert.equal(staged.has(propKeys.pixel),false);
 });
 
-test('changed claim before stage prevents stale artifact write; uncertain ACK never auto repeats',
+test('changed claim before stage prevents stale write; unconfirmed receipt does not rerender',
  {skip:!hasPillow},async t=>{
   const f=fixture(t,'prop.generate',{motion:'still'}),{pds,staged}=setup(f);
   const failed=await f.run(propKeys.detail,pds,async(...args)=>{
@@ -177,10 +177,67 @@ test('changed claim before stage prevents stale artifact write; uncertain ACK ne
   f.db.prepare("UPDATE workflow_tasks SET status='pending' WHERE task_id=?").run(f.by[propKeys.detail].id);
   const stage=pds.stagePropDerivation;
   pds.stagePropDerivation=async(...args)=>{await stage(...args);throw Error('lost response');};
-  assert.equal((await f.run(propKeys.detail,pds)).state,'requires_reconciliation');
+  const result=await f.run(propKeys.detail,pds);
+  assert.equal(result.state,'failed');
+  assert.equal(result.code,'PROP_DERIVATION_PUBLICATION_UNCERTAIN');
+  assert.equal(f.state(propKeys.detail).status,'failed');
+  assert.equal(f.state(propKeys.detail).retry_count,3);
   assert.equal(staged.size,1);
   assert.equal((await f.run(propKeys.detail,pds)).state,'not_claimable');
 });
+
+for(const mode of ['committed','absent-replay','absent-retry','typed-denial','active-reservation'])
+ test('prop publication receipt disposition: '+mode,{skip:!hasPillow},async t=>{
+  const f=fixture(t,'prop.generate',{motion:'still'}),{pds}=setup(f);
+  f.db.exec(`ALTER TABLE workflow_tasks ADD COLUMN retry_limit INTEGER DEFAULT 3;
+   ALTER TABLE workflow_tasks ADD COLUMN save_started_at INTEGER;
+   ALTER TABLE workflow_tasks ADD COLUMN blocked_at INTEGER;
+   ALTER TABLE workflow_tasks ADD COLUMN blocked_detail TEXT;`);
+  const base=pds.stagePropDerivation;
+  let sends=0,reads=0,saved,first;
+  pds.stagePropDerivation=async(b,artifact)=>{
+   sends++;
+   if(!first)first=artifact;
+   else assert.deepEqual(artifact,first,'must replay the same bytes, not re-render');
+   if(mode==='committed'||mode==='absent-replay'&&sends===2){
+    saved=await base(b,artifact);
+    if(mode==='absent-replay')return saved;
+   }
+   if(mode==='active-reservation')f.db.prepare("UPDATE workflow_tasks SET save_started_at=? WHERE task_id=?").run(Date.now(),b.claim.taskId);
+   if(mode==='typed-denial')throw Object.assign(Error('PDS_HTTP_403'),{httpStatus:403,pdsCode:'WORKFLOW_PROP_STAGE_DENIED'});
+   throw Object.assign(Error('PDS_TRANSPORT'),{code:'PDS_TRANSPORT'});
+  };
+  pds.reconcilePropDerivation=async(b,resultRef)=>{
+   reads++;
+   if(saved){assert.equal(resultRef,saved.resultRef);return {status:'committed',resultRef};}
+   if(mode==='active-reservation'||mode==='typed-denial')throw Error('UNAVAILABLE');
+   return {status:'absent'};
+  };
+  const r=await f.run(propKeys.detail,pds),row=f.db.prepare("SELECT * FROM workflow_tasks WHERE task_id=?").get(f.by[propKeys.detail].id);
+  switch(mode){
+   case 'committed':
+    assert.equal(sends,1);assert.equal(reads,1);
+    assert.equal(r.reconciled,true);assert.equal(r.state,'completed');assert.equal(row.status,'completed');
+    break;
+   case 'absent-replay':
+    assert.equal(sends,2);assert.equal(reads,1);
+    assert.equal(r.reconciled,true);assert.equal(row.status,'completed');
+    break;
+   case 'absent-retry':
+    assert.equal(sends,2);assert.equal(reads,2);assert.equal(r.code,'PROP_DERIVATION_NOT_SAVED');
+    assert.equal(row.status,'failed');assert.equal(row.retry_count,0);
+    assert.match(row.blocked_detail,/prop-stage-not-saved:0:PDS_TRANSPORT/);
+    break;
+   case 'typed-denial':
+    assert.equal(sends,1);assert.equal(r.httpStatus,403);assert.equal(r.cause,'WORKFLOW_PROP_STAGE_DENIED');
+    assert.equal(row.status,'failed');assert.equal(row.retry_count,0);
+    assert.match(row.blocked_detail,/prop-stage-not-saved:403:WORKFLOW_PROP_STAGE_DENIED/);
+    break;
+   default:
+    assert.equal(sends,1);assert.equal(r.state,'requires_reconciliation');assert.equal(row.status,'running');
+    assert.ok(row.save_started_at,'never clear an active PDS reservation from worker');
+  }
+ });
 
 test('append reads prior package geometry without creating replacement stills',
  {skip:!hasPillow},async t=>{
