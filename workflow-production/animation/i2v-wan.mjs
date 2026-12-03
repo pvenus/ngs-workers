@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {buildWanI2VGraph,WAN_I2V_MODEL_ID,WAN_I2V_QUANTIZATION,WAN_I2V_HIGH,WAN_I2V_LOW,
  WAN_I2V_HIGH_SHA256,WAN_I2V_LOW_SHA256,WAN_I2V_ENCODER,WAN_I2V_VAE,WAN_I2V_VAE_SHA256,
- WAN_I2V_INPUT_IMAGE,WAN_I2V_SAVE_NODE,WAN_I2V_SAVE_PREFIX,WAN_I2V_FPS,WAN_I2V_LENGTH,WAN_CINEMATIC_FPS,WAN_CINEMATIC_LENGTH,WAN_I2V_CINEMATIC_FRAMING,WAN_I2V_CINEMATIC_SIZE} from './i2v-wan-graph.mjs';
+ WAN_I2V_INPUT_IMAGE,WAN_I2V_SAVE_NODE,WAN_I2V_SAVE_PREFIX,WAN_I2V_FPS,WAN_I2V_LENGTH,WAN_I2V_SHORT_LENGTH,WAN_CINEMATIC_FPS,WAN_CINEMATIC_LENGTH,WAN_I2V_CINEMATIC_FRAMING,WAN_I2V_CINEMATIC_SIZE} from './i2v-wan-graph.mjs';
 import {png,maxBundleBytes,maxFrameBytes,maxImageBytes} from './i2v-worker.mjs';
 
 export const wanI2VBindingSchema='ngs.animation-i2v-a14b-q4km-binding.v1';
@@ -186,6 +186,10 @@ export function createWanI2V({binding,ports={}}){
     const sourceShape=png(source,framing===WAN_I2V_CINEMATIC_FRAMING?maxImageBytes:backgroundQhdBytes);
     need(source.length<=maxImageBytes||isBackgroundQhd(sourceShape.width,sourceShape.height),'I2V_BACKGROUND_QHD_SOURCE_BYTES');
     need(framing===undefined||framing===WAN_I2V_CINEMATIC_FRAMING,'I2V_FRAMING_INVALID');
+    // Frames are raw PNGs. FPS is presentation metadata, not a Wan graph node.
+    const backgroundNative=framing===undefined&&profile===undefined&&length===WAN_I2V_SHORT_LENGTH&&
+     fps===WAN_CINEMATIC_FPS&&isBackgroundQhd(sourceShape.width,sourceShape.height);
+    need(fps===undefined||backgroundNative||framing===WAN_I2V_CINEMATIC_FRAMING&&[16,24].includes(fps),'I2V_FPS_INVALID');
     const shape=profile===NPC_I2V_DRAFT?{width:NPC_I2V_CANVAS.width,height:NPC_I2V_CANVAS.height}:framing===WAN_I2V_CINEMATIC_FRAMING?WAN_I2V_CINEMATIC_SIZE:isBackgroundQhd(sourceShape.width,sourceShape.height)?backgroundQhdWan:resolution(sourceShape);
     await verify(binding,cache);
     const scratch=await realpath(dir);
@@ -238,7 +242,7 @@ export function createWanI2V({binding,ports={}}){
      need(width===shape.width&&height===shape.height,'I2V_COMFY_FRAME_SHAPE');
      output.push(b);total+=b.length;
     }
-    return {frames:output,fps:framing===WAN_I2V_CINEMATIC_FRAMING?(fps??(length===WAN_CINEMATIC_LENGTH?WAN_CINEMATIC_FPS:i2vWanFps)):i2vWanFps,...shape};
+    return {frames:output,fps:backgroundNative?fps:framing===WAN_I2V_CINEMATIC_FRAMING?(fps??(length===WAN_CINEMATIC_LENGTH?WAN_CINEMATIC_FPS:i2vWanFps)):i2vWanFps,...shape};
    }catch(e){
     if(!unsafe&&!await stopI2VGroup(state,send,pause))unsafe=true;
     if(unsafe)throw error('I2V_COMFY_STOP_UNCONFIRMED',false);

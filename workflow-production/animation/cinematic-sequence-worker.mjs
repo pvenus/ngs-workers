@@ -203,6 +203,11 @@ async function sameClaimPublication(attempt,{current,signal}){
  }
 }
 const compactPlayback=p=>p.durationFrames===84&&p.speedCurve.length===1&&p.speedCurve[0].rate===1/6;
+const nativeBackgroundFps=16;
+function nativeBackgroundPlayback(p){
+ return p.durationFrames===WAN_I2V_SHORT_LENGTH&&p.speedCurve.length===1&&p.speedCurve[0].rate===1&&
+  p.cameraCurve.length===1&&p.cameraCurve[0].zoom===1&&p.cameraCurve[0].x===.5&&p.cameraCurve[0].y===.5;
+}
 export function sampleCompactAnimation(output){
  require(output?.frames.length===WAN_I2V_SHORT_LENGTH,'CINEMATIC_SEQUENCE_COMPACT_INPUT');
  return {...output,frames:output.frames.slice(0,16).filter((_,i)=>i%2===0)};
@@ -212,7 +217,7 @@ function nativeManifest(output,id,input,upscale,frameCount=WAN_I2V_LENGTH,backgr
  const fps=expectedFps??(frameCount===WAN_CINEMATIC_LENGTH?WAN_CINEMATIC_FPS:WAN_I2V_FPS);
  const outputGrid=upscale?n=>grid(n*(upscale.pixelCorrection?.downscale??1)/backgroundUpscaleScale):grid;
  const budget=upscale?backgroundUpscaleMaxBytes:maxBundleBytes;
- require(exact(output,['frames','width','height','fps'])&&output.fps===fps&&(backgroundDerivative?output.width<=5120&&output.width*9===output.height*16:qhd?frameCount===8&&isBackgroundQhd(output.width,output.height):outputGrid(output.width)&&outputGrid(output.height))&&
+ require(exact(output,['frames','width','height','fps'])&&output.fps===fps&&(backgroundDerivative?output.width<=5120&&output.width*9===output.height*16:qhd?(frameCount===8&&fps===WAN_I2V_FPS||frameCount===WAN_I2V_SHORT_LENGTH&&fps===nativeBackgroundFps&&nativeBackgroundPlayback(input.playback))&&isBackgroundQhd(output.width,output.height):outputGrid(output.width)&&outputGrid(output.height))&&
   Array.isArray(output.frames)&&output.frames.length===frameCount,'CINEMATIC_SEQUENCE_RENDER_SHAPE');
  let total=0;
  const frames=Array.from(output.frames,(buffer,index)=>{
@@ -241,7 +246,11 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
    WHERE task_id=? AND official_request_id=? AND status='running' AND result_ref IS NULL AND updated_at=?`)
    .run(expected,Math.max(Date.now(),claim.claimStamp+1),t.taskId,t.officialRequestId,claim.claimStamp).changes===1,'CINEMATIC_SEQUENCE_COMPLETION_CHANGED');
  });
- const short=!!phase&&compactPlayback(input.playback),frameCount=short?8:WAN_I2V_LENGTH;
+ const short=!!phase&&compactPlayback(input.playback);
+ const nativeLoop=!!phase&&row.schema_version===spiritualStageSchema&&nativeBackgroundPlayback(input.playback);
+ const frameCount=short?8:nativeLoop?WAN_I2V_SHORT_LENGTH:WAN_I2V_LENGTH;
+ const stagedFps=nativeLoop?nativeBackgroundFps:WAN_I2V_FPS;
+ const stagedManifest=(output,upscale)=>nativeManifest(output,resultId,input,upscale,frameCount,false,stagedFps);
  const store=phase&&checkpointRoot?sequenceCheckpoints(checkpointRoot):null;
  const bind=phase?{requestId:t.officialRequestId,variant:group.variant,payloadSha256:claim.payloadSha256}:null;
  const releasePrevious=async()=>{if(store&&prior)try{await store.release({...bind,stage:prior.stage});}catch{return false;}return true;};
@@ -251,12 +260,15 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
   if(!derive)require(exact(r,[...inputKeys,...(input.title===undefined?[]:['title']),...(input.frameCount===undefined?[]:['fps','steps','frameCount']),...(input.seed===undefined?[]:['seed'])])&&canonical(r)===canonical(input),'CINEMATIC_SEQUENCE_SOURCE_BINDING');
   let output,manifest;
   if(derive){
-   const source=r?.original;
+   const source=r?.original, nativeDerivative=backgroundDerivative&&nativeBackgroundPlayback(input.playback);
+   const derivativeFrames=nativeDerivative?WAN_I2V_SHORT_LENGTH:compactPlayback(input.playback)?8:WAN_I2V_LENGTH;
+   const expectedDerivativeFps=nativeDerivative?nativeBackgroundFps:WAN_I2V_FPS;
+   const nativeSource=backgroundDerivative?source?.masterFps===expectedDerivativeFps&&source?.frameCount===derivativeFrames:
+    [16,24].includes(source?.masterFps)&&Number.isInteger(source?.frameCount)&&source.frameCount>=17&&source.frameCount<=81&&(source.frameCount-1)%4===0;
    require(exact(r,['input','original'])&&canonical(r.input)===canonical(input)&&
     source?.schemaVersion==='ngs.cinematic-sequence-result.v1'&&(backgroundDerivative?source.group&&!source.upscale?.sourceSequenceId:!source.group&&!source.upscale)&&
     source.officialRequestId===input.sequenceId&&source.sourceSha256===input.sourceSha256&&
-    ((source.masterFps===WAN_I2V_FPS&&source.frameCount===(backgroundDerivative&&compactPlayback(input.playback)?8:WAN_I2V_LENGTH))||
-    (!backgroundDerivative&&[16,24].includes(source.masterFps)&&Number.isInteger(source.frameCount)&&source.frameCount>=17&&source.frameCount<=81&&(source.frameCount-1)%4===0))&&source.frames?.length===source.frameCount&&
+    nativeSource&&source.frames?.length===source.frameCount&&
     (backgroundDerivative?source.width*9===source.height*16&&source.width<=2560:grid(source.width)&&grid(source.height)),'CINEMATIC_UPSCALE_SOURCE');
    const sourceFrameLimit=backgroundDerivative?backgroundQhdBytes:maxFrameBytes;
    require(typeof runUpscale==='function','CINEMATIC_UPSCALE_MODEL_UNAVAILABLE');
@@ -281,7 +293,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
    stage='validate_upscale';
    require(output?.width===source.width*2&&output?.height===source.height*2,'CINEMATIC_UPSCALE_OUTPUT_GEOMETRY');
    const upscale={model:backgroundUpscaleModel,scale:2,sourceWidth:source.width,sourceHeight:source.height,sourceSequenceId:input.sequenceId};
-   manifest=backgroundDerivative?{...nativeManifest(output,resultId,input,upscale,source.frameCount,true),group:{...source.group,requestId:resultId}}:
+   manifest=backgroundDerivative?{...nativeManifest(output,resultId,input,upscale,source.frameCount,true,source.masterFps),group:{...source.group,requestId:resultId}}:
     nativeManifest(output,resultId,{...input,title:cinematicUpscaleTitle(source)},upscale,source.frameCount,false,source.masterFps);
   }else{
   const pinned=async()=>{
@@ -294,25 +306,30 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
    const own={...bind,taskId:t.taskId,stage:phase};
    const recorded=phase==='publish'?null:await store.read({...own,optional:true});
    if(recorded){
-    manifest=nativeManifest(recorded.output,resultId,input,recorded.manifest.upscale,frameCount);
+    manifest=stagedManifest(recorded.output,recorded.manifest.upscale);
     require(canonical(manifest)===canonical(recorded.manifest),'SEQUENCE_CHECKPOINT_BINDING');
     await retrySqliteBusy(()=>commit(recorded.reference),t.taskId);const released=await releasePrevious();
     return {state:'completed',taskId:t.taskId,resultRef:recorded.reference,frameCount:manifest.frameCount,...(released?{}:{cleanup:'pending'})};
    }
    const prev=prior?await store.read({...bind,...prior}):null;
-   if(prev)require(canonical(nativeManifest(prev.output,resultId,input,prev.manifest.upscale,frameCount))===canonical(prev.manifest),'SEQUENCE_CHECKPOINT_BINDING');
+   if(prev)require(canonical(stagedManifest(prev.output,prev.manifest.upscale))===canonical(prev.manifest),'SEQUENCE_CHECKPOINT_BINDING');
    signal.throwIfAborted();tx(db,current);
    if(phase==='wan'||phase==='upscale'||phase==='pixel_correct')dir=await makeDir();
    if(phase==='wan'){
     stage='render';
     const source=await pinned();
-    try{output=await runI2V({dir,source,motionPrompt:input.motionPrompt,signal,...(short?{length:WAN_I2V_SHORT_LENGTH}:{})});}
+    if(nativeLoop){
+     const shape=png(source,backgroundQhdBytes);
+     require(isBackgroundQhd(shape.width,shape.height),'BACKGROUND_ANIMATION_16_9_REQUIRED');
+    }
+    try{output=await runI2V({dir,source,motionPrompt:input.motionPrompt,signal,
+     ...(short||nativeLoop?{length:WAN_I2V_SHORT_LENGTH}:{}),...(nativeLoop?{fps:nativeBackgroundFps}:{})});}
     catch(e){unknownStop=e?.rendererJoined!==true;throw e;}
     if(short){
      nativeManifest(output,resultId,input,undefined,WAN_I2V_SHORT_LENGTH);
      output=sampleCompactAnimation(output);
     }
-    manifest=nativeManifest(output,resultId,input,undefined,frameCount);
+    manifest=stagedManifest(output);
    }else if(phase==='upscale'){
     stage='upscale';
     require(typeof runUpscale==='function','BACKGROUND_SEEDVR2_UNAVAILABLE');
@@ -322,21 +339,21 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
     catch(e){unknownStop=e?.rendererJoined!==true;throw e;}
     stage='validate_upscale';
     require(output?.width===upscale.sourceWidth*2&&output?.height===upscale.sourceHeight*2,'BACKGROUND_SEEDVR2_OUTPUT_SHAPE');
-    manifest=nativeManifest(output,resultId,input,upscale,frameCount);
+    manifest=stagedManifest(output,upscale);
    }else if(phase==='pixel_correct'){
     stage='pixel_correction';
     require(typeof runPixelCorrection==='function'&&prev.manifest.upscale,'BACKGROUND_ANIMATION_PIXEL_UNAVAILABLE');
     const reference=await pinned(),upscaledFramesSha256=sha(canonical(prev.manifest.frames.map(f=>f.sha256)));
-    const downscale=short?2:1;
+    const downscale=short||nativeLoop?2:1;
     output=await runPixelCorrection({dir,reference,output:prev.output,signal,downscale});
     require(output?.width===prev.output.width/downscale&&output?.height===prev.output.height/downscale,'BACKGROUND_ANIMATION_PIXEL_FRAME_SHAPE');
-    manifest=nativeManifest(output,resultId,input,{...prev.manifest.upscale,pixelCorrection:{method:backgroundAnimationPixelMethod,upscaledFramesSha256,
-     ...(short?{downscale}:{})}},frameCount);
+    manifest=stagedManifest(output,{...prev.manifest.upscale,pixelCorrection:{method:backgroundAnimationPixelMethod,upscaledFramesSha256,
+     ...(short||nativeLoop?{downscale}:{})}});
    }else{
     stage='verify_publish_input';output=prev.output;manifest={...prev.manifest,group};
     require(manifest.upscale&&(group.variant!=='pixel'||manifest.upscale.pixelCorrection),'CINEMATIC_SEQUENCE_PUBLICATION_INPUT');
     if(row.schema_version===spiritualStageSchema)require(output.width*9===output.height*16,'BACKGROUND_ANIMATION_16_9_REQUIRED');
-    if(short&&manifest.upscale.sourceWidth===backgroundQhdWan.width&&manifest.upscale.sourceHeight===backgroundQhdWan.height){
+    if((short||nativeLoop)&&manifest.upscale.sourceWidth===backgroundQhdWan.width&&manifest.upscale.sourceHeight===backgroundQhdWan.height){
      stage='finalize_qhd';
      const frames=[];
      for(const frame of output.frames){
@@ -344,7 +361,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
       frames.push(await runQhdResize(frame,{pixel:group.variant==='pixel',signal}));
      }
      output={...output,width:backgroundQhdProof.width,height:backgroundQhdProof.height,frames};
-     manifest={...nativeManifest(output,resultId,input,{...manifest.upscale,finalGeometry:backgroundQhdProof},frameCount),group};
+     manifest={...stagedManifest(output,{...manifest.upscale,finalGeometry:backgroundQhdProof}),group};
     }
    }
    if(phase!=='publish'){
