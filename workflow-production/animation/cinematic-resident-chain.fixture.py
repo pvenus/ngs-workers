@@ -49,6 +49,9 @@ class CinematicChain(unittest.TestCase):
     def test_cinematic_81_frames_at_16fps_through_generation_and_upscale(self):
         self.exercise('native81')
 
+    def test_cinematic_custom_frames_fps_steps_through_generation_and_upscale(self):
+        self.exercise('custom')
+
     def exercise(self,kind):
         f=self.fixture
         services=Path(os.environ['NGS_CINEMATIC_SERVICES_ROOT']).resolve(strict=True)
@@ -64,7 +67,7 @@ new PlannerStore(process.argv[1],{cinematicEnabled:true,readCinematicPublication
         self.assertEqual(init.returncode,0,init.stderr)
         db.chmod(0o600); identity=db.stat()
         impl,schema,at,marker_name=WorkflowCinematic,READY_SCHEMA,'workflow_cinematic','cinematic-animation-ready.json'
-        if kind in ('sequence','named','upscale','native81'):
+        if kind in ('sequence','named','upscale','native81','custom'):
             from project_data_service.workflow_cinematic_sequence import WorkflowCinematicSequence,READY_SCHEMA as sequence_schema
             impl,schema,at,marker_name=WorkflowCinematicSequence,sequence_schema,'workflow_cinematic_sequence','cinematic-sequence-animation-ready.json'
         marker=f.root/marker_name
@@ -74,7 +77,7 @@ new PlannerStore(process.argv[1],{cinematicEnabled:true,readCinematicPublication
         config={'schemaVersion':'pds-filex-cas.v1','projectId':'binari','enabled':True,'endpoint':f.origin,
                 'tokenFile':str(f.secret/'media'/'writer_token'),'writerScope':'cinematics'}
         ready_options={}
-        if kind in ('upscale','native81'):
+        if kind in ('upscale','native81','custom'):
             from project_data_service.workflow_cinematic_sequence import UPSCALE_READY_SCHEMA,UPSCALE_PROVIDER
             seedvr_marker=f.root/'cinematic-sequence-upscale-animation-ready.json'
             seedvr_marker.write_text(json.dumps({'schemaVersion':UPSCALE_READY_SCHEMA,'provider':UPSCALE_PROVIDER,
@@ -95,16 +98,16 @@ new PlannerStore(process.argv[1],{cinematicEnabled:true,readCinematicPublication
         proof=json.loads(child.stdout); rn=proof['officialRequestId']
         self.assertEqual((sources/(source+'.png')).read_bytes(),still)
         self.assertFalse(list((f.data/'props').iterdir()))
-        if kind in ('sequence','named','upscale','native81'):
+        if kind in ('sequence','named','upscale','native81','custom'):
             path=root/'sequences'/rn
             manifest=json.loads((path/'manifest.json').read_bytes())
-            self.assertEqual((manifest['frameCount'],manifest['masterFps']),(81,16) if kind=='native81' else (45,24))
+            self.assertEqual((manifest['frameCount'],manifest['masterFps']),(21,24) if kind=='custom' else (81,16) if kind=='native81' else (45,24))
             self.assertEqual((manifest['width'],manifest['height']),(512,256))
             self.assertEqual(manifest['playback'],proof['playback'])
             for i,digest in enumerate(proof['hashes']):
                 self.assertEqual(sha256((path/'frames'/f'{i:04d}.png').read_bytes()).hexdigest(),digest)
             self.assertFalse(list(path.glob('*.mp4')))
-            if kind in ('upscale','native81'):
+            if kind in ('upscale','native81','custom'):
                 derived=root/'sequences'/proof['upscale']['id']
                 dm=json.loads((derived/'manifest.json').read_bytes())
                 self.assertEqual((dm['width'],dm['height']),(1024,512))
@@ -121,7 +124,7 @@ new PlannerStore(process.argv[1],{cinematicEnabled:true,readCinematicPublication
         with sqlite3.connect(db) as conn:
             self.assertEqual(conn.execute('SELECT task_key,status,result_ref,depends_on_task_id FROM workflow_tasks').fetchall(),
                              [(task,'completed',ref,None)]+([('cinematic_sequence_upscale','completed',
-                              f"binari/cinematics/sequences/{proof['upscale']['id']}/manifest.json",None)] if kind in ('upscale','native81') else []))
+                              f"binari/cinematics/sequences/{proof['upscale']['id']}/manifest.json",None)] if kind in ('upscale','native81','custom') else []))
             self.assertEqual(conn.execute('SELECT reason FROM workflow_runs').fetchone()[0],'RS_COMPLETED')
 
 

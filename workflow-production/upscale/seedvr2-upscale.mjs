@@ -27,8 +27,9 @@ const need=(ok,code)=>{if(!ok)throw failure(code);};
 const largeFrameBytes=16*1024*1024;
 const grid=(n,max=512)=>Number.isSafeInteger(n)&&128<=n&&n<=max&&n%32===0;
 
-export function buildBackgroundSeedVR2Graph(frameCount=WAN_I2V_LENGTH,{npc=false}={}){
- need(npc?Number.isSafeInteger(frameCount)&&frameCount>=8&&frameCount<=32:[8,WAN_I2V_LENGTH,WAN_CINEMATIC_LENGTH].includes(frameCount),'BACKGROUND_SEEDVR2_INPUT_SHAPE');
+const cinematicFrames=n=>Number.isInteger(n)&&n>=17&&n<=81&&(n-1)%4===0;
+export function buildBackgroundSeedVR2Graph(frameCount=WAN_I2V_LENGTH,{npc=false,cinematic=false}={}){
+ need(npc?Number.isSafeInteger(frameCount)&&frameCount>=8&&frameCount<=32:cinematic?cinematicFrames(frameCount):[8,WAN_I2V_LENGTH,WAN_CINEMATIC_LENGTH].includes(frameCount),'BACKGROUND_SEEDVR2_INPUT_SHAPE');
  const prompt={};
  const node=(class_type,inputs)=>{
   const id=String(Object.keys(prompt).length+1);prompt[id]={class_type,inputs};return [id,0];
@@ -83,10 +84,10 @@ export function createSeedVR2Upscaler({binding,ports={}}){
     const timeout=AbortSignal.any([signal,AbortSignal.timeout(30*60_000)]);
     timeout.throwIfAborted();
     const npc=profile==='npc-scale',max=npc?2048:512,limit=backgroundDerivative?largeFrameBytes:npc?8*1024*1024:maxFrameBytes;
-    need((profile===undefined||npc)&&!(npc&&backgroundDerivative)&&(output?.fps===WAN_I2V_FPS?output?.frames?.length!==WAN_CINEMATIC_LENGTH:!npc&&!backgroundDerivative&&output?.fps===WAN_CINEMATIC_FPS&&output?.frames?.length===WAN_CINEMATIC_LENGTH)&&
+    need((profile===undefined||npc)&&!(npc&&backgroundDerivative)&&(output?.fps===WAN_I2V_FPS||!npc&&!backgroundDerivative&&output?.fps===WAN_CINEMATIC_FPS&&cinematicFrames(output?.frames?.length))&&
      (backgroundDerivative?Number.isSafeInteger(output.width)&&Number.isSafeInteger(output.height)&&output.width>=128&&output.height>=128&&output.width<=2560&&output.width*9===output.height*16:grid(output.width,max)&&grid(output.height,max))&&Array.isArray(output.frames),
      'BACKGROUND_SEEDVR2_INPUT_SHAPE');
-    const frameCount=output.frames.length,{prompt,saveId}=buildBackgroundSeedVR2Graph(frameCount,{npc});
+    const frameCount=output.frames.length,{prompt,saveId}=buildBackgroundSeedVR2Graph(frameCount,{npc,cinematic:!npc&&!backgroundDerivative&&cinematicFrames(frameCount)});
     await inspect(binding,cache);
     const engine=join(await realpath(dir),'background-seedvr2'),models=join(engine,'models');
     const input=join(engine,'input'),out=join(engine,'output');

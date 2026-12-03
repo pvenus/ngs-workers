@@ -82,3 +82,11 @@ test('cinematic 81-frame preset is passed to Wan generation, not applied by inte
  assert.equal(graph['8'].inputs.length,81);
  assert.equal(graph['8'].inputs.width,512);
 });
+
+test('short cinematic uses requested step count while keeping cinematic conditioning',()=>{
+ const g=buildWanI2VGraph({width:512,height:256,length:21,steps:8,cinematic:true,motionPrompt:'Repeat gently.'});
+ assert.equal(g['8'].inputs.length,21);
+ assert.deepEqual([g['9'].inputs.steps,g['9'].inputs.end_at_step,g['14'].inputs.start_at_step,g['14'].inputs.end_at_step],[8,4,4,8]);
+ assert.equal(g['7'].inputs.shift,5);
+ assert.throws(()=>buildWanI2VGraph({width:512,height:256,length:22,steps:8,cinematic:true,motionPrompt:'Repeat gently.'}));
+});

@@ -15,7 +15,8 @@ import {WAN_I2V_FPS,WAN_I2V_LENGTH,WAN_CINEMATIC_FPS,WAN_CINEMATIC_LENGTH,WAN_I2
 
 export const sequenceType='cinematic.sequence.generate',sequenceSchema='ngs.cinematic-sequence-generate.v1';
 const namedSchema='ngs.cinematic-sequence-generate.v2',native81Schema='ngs.cinematic-sequence-generate.v3';
-const namedSchemas=[namedSchema,native81Schema];
+const settingsSchema='ngs.cinematic-sequence-generate.v4',namedSchemas=[namedSchema,native81Schema,settingsSchema];
+const validSettings=v=>[16,24].includes(v?.fps)&&[4,8,12,16,20].includes(v?.steps)&&Number.isInteger(v?.frameCount)&&v.frameCount>=17&&v.frameCount<=81&&(v.frameCount-1)%4===0;
 const nativePlayback=(schema)=>({durationFrames:schema===native81Schema?WAN_CINEMATIC_LENGTH:WAN_I2V_LENGTH,speedCurve:[{frame:0,rate:1}],cameraCurve:[{frame:0,zoom:1,x:.5,y:.5}]});
 const validTitle=t=>typeof t==='string'&&t.isWellFormed()&&t===t.trim()&&[...t].length>=1&&[...t].length<=120&&Buffer.byteLength(t)<=480&&!/[\x00-\x1F\x7F]/u.test(t);
 export function cinematicUpscaleTitle(original,now=Date.now()){
@@ -58,7 +59,7 @@ const links=`(t.depends_on_task_id IS NULL OR EXISTS (SELECT 1 FROM workflow_tas
  WHERE p.task_id=t.depends_on_task_id AND p.official_request_id=t.official_request_id AND p.status='completed' AND p.result_ref IS NOT NULL))`;
 const scope=`r.state='planned' AND r.reason IS NULL AND r.project_id=?
  AND t.worker_type=? AND t.result_ref IS NULL AND ${links}`+
- ` AND ((r.request_type=? AND r.schema_version IN (?,?,?) AND t.task_type=? AND t.task_key=? AND t.depends_on_task_id IS NULL)
+ ` AND ((r.request_type=? AND r.schema_version IN (?,?,?,?) AND t.task_type=? AND t.task_key=? AND t.depends_on_task_id IS NULL)
   OR (r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.task_key IN (?,?) AND t.depends_on_task_id IS NULL)
   OR (r.request_type=? AND r.schema_version IN (?,?) AND t.task_key IN (${stagedKeys.map(()=>'?').join(',')}))
   OR (r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.task_key=? AND t.depends_on_task_id IS NULL)
@@ -142,10 +143,14 @@ function candidate(db,t,stamp){
   }
   require(selected);return selected;
  }
- const named=namedSchemas.includes(p.schemaVersion);
- require(exact(p,['schemaVersion','projectId',...(named?['sourceSha256','motionPrompt','title']:inputKeys)])&&
+ const named=namedSchemas.includes(p.schemaVersion),custom=p.schemaVersion===settingsSchema;
+ require(exact(p,['schemaVersion','projectId',...(named?['sourceSha256','motionPrompt','title',...(custom?['fps','steps','frameCount']:[])]:inputKeys)])&&
    (named||p.schemaVersion===sequenceSchema)&&p.schemaVersion===row.schema_version&&hash(p.sourceSha256));
  const input={sourceSha256:p.sourceSha256,motionPrompt:p.motionPrompt,playback:named?nativePlayback(p.schemaVersion):p.playback,...(named?{title:p.title}:{})};
+ if(custom){
+  require(validSettings(p));
+  Object.assign(input,{fps:p.fps,steps:p.steps,frameCount:p.frameCount,playback:{...input.playback,durationFrames:p.frameCount}});
+ }
  require(canonical(input)===row.task_input&&only.length===1&&only[0].task_id===taskIdFor(t.officialRequestId,sequenceKey));
  return {input,row,resultId:t.officialRequestId};
 }
@@ -200,9 +205,9 @@ export function sampleCompactAnimation(output){
  require(output?.frames.length===WAN_I2V_SHORT_LENGTH,'CINEMATIC_SEQUENCE_COMPACT_INPUT');
  return {...output,frames:output.frames.slice(0,16).filter((_,i)=>i%2===0)};
 }
-function nativeManifest(output,id,input,upscale,frameCount=WAN_I2V_LENGTH,backgroundDerivative=false){
+function nativeManifest(output,id,input,upscale,frameCount=WAN_I2V_LENGTH,backgroundDerivative=false,expectedFps){
  const qhd=Boolean(upscale?.finalGeometry);
- const fps=frameCount===WAN_CINEMATIC_LENGTH?WAN_CINEMATIC_FPS:WAN_I2V_FPS;
+ const fps=expectedFps??(frameCount===WAN_CINEMATIC_LENGTH?WAN_CINEMATIC_FPS:WAN_I2V_FPS);
  const outputGrid=upscale?n=>grid(n*(upscale.pixelCorrection?.downscale??1)/backgroundUpscaleScale):grid;
  const budget=upscale?backgroundUpscaleMaxBytes:maxBundleBytes;
  require(exact(output,['frames','width','height','fps'])&&output.fps===fps&&(backgroundDerivative?output.width<=5120&&output.width*9===output.height*16:qhd?frameCount===8&&isBackgroundQhd(output.width,output.height):outputGrid(output.width)&&outputGrid(output.height))&&
@@ -241,7 +246,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
  let dir,result,stage='read',unknownStop=false,written=false;
  try{
   const r=await ports.read(claim,signal);
-  if(!derive)require(exact(r,[...inputKeys,...(input.title===undefined?[]:['title'])])&&canonical(r)===canonical(input),'CINEMATIC_SEQUENCE_SOURCE_BINDING');
+  if(!derive)require(exact(r,[...inputKeys,...(input.title===undefined?[]:['title']),...(input.frameCount===undefined?[]:['fps','steps','frameCount'])])&&canonical(r)===canonical(input),'CINEMATIC_SEQUENCE_SOURCE_BINDING');
   let output,manifest;
   if(derive){
    const source=r?.original;
@@ -249,7 +254,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
     source?.schemaVersion==='ngs.cinematic-sequence-result.v1'&&(backgroundDerivative?source.group&&!source.upscale?.sourceSequenceId:!source.group&&!source.upscale)&&
     source.officialRequestId===input.sequenceId&&source.sourceSha256===input.sourceSha256&&
     ((source.masterFps===WAN_I2V_FPS&&source.frameCount===(backgroundDerivative&&compactPlayback(input.playback)?8:WAN_I2V_LENGTH))||
-    (!backgroundDerivative&&source.masterFps===WAN_CINEMATIC_FPS&&source.frameCount===WAN_CINEMATIC_LENGTH))&&source.frames?.length===source.frameCount&&
+    (!backgroundDerivative&&[16,24].includes(source.masterFps)&&Number.isInteger(source.frameCount)&&source.frameCount>=17&&source.frameCount<=81&&(source.frameCount-1)%4===0))&&source.frames?.length===source.frameCount&&
     (backgroundDerivative?source.width*9===source.height*16&&source.width<=2560:grid(source.width)&&grid(source.height)),'CINEMATIC_UPSCALE_SOURCE');
    const sourceFrameLimit=backgroundDerivative?backgroundQhdBytes:maxFrameBytes;
    require(typeof runUpscale==='function','CINEMATIC_UPSCALE_MODEL_UNAVAILABLE');
@@ -275,7 +280,7 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
    require(output?.width===source.width*2&&output?.height===source.height*2,'CINEMATIC_UPSCALE_OUTPUT_GEOMETRY');
    const upscale={model:backgroundUpscaleModel,scale:2,sourceWidth:source.width,sourceHeight:source.height,sourceSequenceId:input.sequenceId};
    manifest=backgroundDerivative?{...nativeManifest(output,resultId,input,upscale,source.frameCount,true),group:{...source.group,requestId:resultId}}:
-    nativeManifest(output,resultId,{...input,title:cinematicUpscaleTitle(source)},upscale,source.frameCount);
+    nativeManifest(output,resultId,{...input,title:cinematicUpscaleTitle(source)},upscale,source.frameCount,false,source.masterFps);
   }else{
   const pinned=async()=>{
    const source=await ports.asset(claim,signal),shape=png(source,backgroundQhdBytes);
@@ -363,12 +368,12 @@ export async function executeCinematicSequence(db,t,signal,{ports,runI2V,runUpsc
   signal.throwIfAborted();tx(db,current);
   stage='render';
   try{output=await runI2V({dir,source,motionPrompt:input.motionPrompt,signal,
-   ...(!group?{framing:WAN_I2V_CINEMATIC_FRAMING}:{}),...(row.schema_version===native81Schema?{length:WAN_CINEMATIC_LENGTH}:{})});}
+   ...(!group?{framing:WAN_I2V_CINEMATIC_FRAMING}:{}),...(input.frameCount!==undefined?{length:input.frameCount,steps:input.steps,fps:input.fps}:row.schema_version===native81Schema?{length:WAN_CINEMATIC_LENGTH}:{})});}
   catch(e){unknownStop=e?.rendererJoined!==true;throw e;}
   stage='validate';
   if(!group)require(output?.width===WAN_I2V_CINEMATIC_SIZE.width&&output?.height===WAN_I2V_CINEMATIC_SIZE.height,
    'CINEMATIC_SEQUENCE_WIDE_SHAPE');
-  manifest=nativeManifest(output,resultId,input,undefined,row.schema_version===native81Schema?WAN_CINEMATIC_LENGTH:WAN_I2V_LENGTH);
+  manifest=nativeManifest(output,resultId,input,undefined,input.frameCount??(row.schema_version===native81Schema?WAN_CINEMATIC_LENGTH:WAN_I2V_LENGTH),false,input.fps);
   if(group){
    const upscale={model:backgroundUpscaleModel,scale:backgroundUpscaleScale,sourceWidth:manifest.width,sourceHeight:manifest.height};
    stage='upscale';

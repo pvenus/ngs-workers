@@ -27,12 +27,13 @@ const CFG=3.5;
 export const NPC_I2V_DRAFT='npc-i2v-draft-q4-v1';
 export const NPC_I2V_CANVAS=Object.freeze({width:480,height:480});
 
-export function buildWanI2VGraph({width,height,motionPrompt,seed=417,length=WAN_I2V_LENGTH,profile,steps}={}){
+export function buildWanI2VGraph({width,height,motionPrompt,seed=417,length=WAN_I2V_LENGTH,profile,steps,cinematic=false}={}){
  const draft=profile===NPC_I2V_DRAFT;
  if(profile!==undefined&&(!draft||width!==NPC_I2V_CANVAS.width||height!==NPC_I2V_CANVAS.height||!npcI2vFrameCounts.includes(length)||!npcI2vSteps.includes(steps??4)))throw Error('I2V_WAN_PROFILE_INVALID');
- const STEPS=draft?(steps??4):20,SPLIT=STEPS/2,SHIFT=draft?7:5;
+ if(cinematic&&(draft||!npcI2vFrameCounts.includes(length)||!npcI2vSteps.includes(steps??20)))throw Error('I2V_CINEMATIC_SETTINGS_INVALID');
+ const STEPS=draft?(steps??4):cinematic?(steps??20):20,SPLIT=STEPS/2,SHIFT=draft?7:5;
  const dimension=v=>Number.isInteger(v)&&v>=128&&v<=512&&v%32===0;
- if((!draft&&![WAN_I2V_LENGTH,WAN_I2V_SHORT_LENGTH,WAN_CINEMATIC_LENGTH].includes(length))||!dimension(width)||!dimension(height)||!Number.isSafeInteger(seed)||seed<0||
+ if((!draft&&!cinematic&&![WAN_I2V_LENGTH,WAN_I2V_SHORT_LENGTH,WAN_CINEMATIC_LENGTH].includes(length))||!dimension(width)||!dimension(height)||!Number.isSafeInteger(seed)||seed<0||
     typeof motionPrompt!=='string'||!motionPrompt.isWellFormed()||!motionPrompt.trim()||Buffer.byteLength(motionPrompt)>4096||
     /\bembedding:|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/iu.test(motionPrompt))
   throw Object.assign(Error('I2V_WAN_GRAPH_INPUT_INVALID'),{code:'I2V_WAN_GRAPH_INPUT_INVALID'});

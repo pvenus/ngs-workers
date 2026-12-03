@@ -176,7 +176,7 @@ export function createWanI2V({binding,ports={}}){
    await verify(binding,cache); // Local file/header/digest verification only, no inference.
    return {ready:true,model:WAN_I2V_MODEL_ID,quantization:WAN_I2V_QUANTIZATION,fps:i2vWanFps,frames:i2vWanFrames};
   },
-  async render({dir,source,motionPrompt,signal,length=i2vWanFrames,framing,profile,steps,seed=417}){
+  async render({dir,source,motionPrompt,signal,length=i2vWanFrames,framing,profile,steps,fps,seed=417}){
    if(busy||unsafe)throw error('I2V_MODEL_OWNERSHIP_UNKNOWN',false);
    busy=true;
    let state;
@@ -197,7 +197,7 @@ export function createWanI2V({binding,ports={}}){
     }
     await symlink(binding.ggufNodesRoot,join(custom,'ComfyUI-GGUF'));
     await writeFile(join(input,WAN_I2V_INPUT_IMAGE),source,{mode:0o600,flag:'wx'});
-    const token=randomBytes(32).toString('hex'), prompt=buildWanI2VGraph({...shape,motionPrompt,seed,length,profile,steps});
+    const token=randomBytes(32).toString('hex'), prompt=buildWanI2VGraph({...shape,motionPrompt,seed,length,profile,steps,cinematic:framing===WAN_I2V_CINEMATIC_FRAMING&&fps!==undefined});
     timeout.throwIfAborted();
     // -c sets sys.path[0] to cwd, the pinned Comfy root; user source is file bytes only.
     state=launch(binding.python,['-B','-c','import runpy,sys;p=sys.argv.pop(1);runpy.run_path(p,run_name="__main__")',boot,
@@ -238,7 +238,7 @@ export function createWanI2V({binding,ports={}}){
      need(width===shape.width&&height===shape.height,'I2V_COMFY_FRAME_SHAPE');
      output.push(b);total+=b.length;
     }
-    return {frames:output,fps:framing===WAN_I2V_CINEMATIC_FRAMING&&length===WAN_CINEMATIC_LENGTH?WAN_CINEMATIC_FPS:i2vWanFps,...shape};
+    return {frames:output,fps:framing===WAN_I2V_CINEMATIC_FRAMING?(fps??(length===WAN_CINEMATIC_LENGTH?WAN_CINEMATIC_FPS:i2vWanFps)):i2vWanFps,...shape};
    }catch(e){
     if(!unsafe&&!await stopI2VGroup(state,send,pause))unsafe=true;
     if(unsafe)throw error('I2V_COMFY_STOP_UNCONFIRMED',false);
