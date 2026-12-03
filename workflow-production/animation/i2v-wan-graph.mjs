@@ -19,6 +19,7 @@ export const WAN_I2V_CINEMATIC_FRAMING='cinematic-wide-2x1';
 export const WAN_I2V_CINEMATIC_SIZE=Object.freeze({width:512,height:256});
 export const WAN_I2V_FPS=24; // Existing NGS artifact playback, not a model input.
 export const WAN_I2V_SHORT_LENGTH=17;
+export const WAN_CINEMATIC_LENGTH=81, WAN_CINEMATIC_FPS=16;
 export const WAN_I2V_LENGTH=45; // 4k+1.
 import {npcI2vFrameCounts,npcI2vSteps} from './npc-i2v-contract.mjs';
 const NEGATIVE='flicker, abrupt cuts, extra limbs, duplicate characters, text, watermark';
@@ -31,7 +32,7 @@ export function buildWanI2VGraph({width,height,motionPrompt,seed=417,length=WAN_
  if(profile!==undefined&&(!draft||width!==NPC_I2V_CANVAS.width||height!==NPC_I2V_CANVAS.height||!npcI2vFrameCounts.includes(length)||!npcI2vSteps.includes(steps??4)))throw Error('I2V_WAN_PROFILE_INVALID');
  const STEPS=draft?(steps??4):20,SPLIT=STEPS/2,SHIFT=draft?7:5;
  const dimension=v=>Number.isInteger(v)&&v>=128&&v<=512&&v%32===0;
- if((!draft&&![WAN_I2V_LENGTH,WAN_I2V_SHORT_LENGTH].includes(length))||!dimension(width)||!dimension(height)||!Number.isSafeInteger(seed)||seed<0||
+ if((!draft&&![WAN_I2V_LENGTH,WAN_I2V_SHORT_LENGTH,WAN_CINEMATIC_LENGTH].includes(length))||!dimension(width)||!dimension(height)||!Number.isSafeInteger(seed)||seed<0||
     typeof motionPrompt!=='string'||!motionPrompt.isWellFormed()||!motionPrompt.trim()||Buffer.byteLength(motionPrompt)>4096||
     /\bembedding:|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/iu.test(motionPrompt))
   throw Object.assign(Error('I2V_WAN_GRAPH_INPUT_INVALID'),{code:'I2V_WAN_GRAPH_INPUT_INVALID'});

@@ -9,7 +9,8 @@ import {cinematicPorts,chooseCinematic,executeCinematic} from './cinematic-worke
 import {cinematicSequencePorts,chooseCinematicSequence,executeCinematicSequence} from './cinematic-sequence-worker.mjs';
 import {createAnimationModelSwitch} from './i2v-model-switch.mjs';
 const [services,dbPath,inboxDir,origin,sourceSha256,kind='mp4']=process.argv.slice(2);
-const derive=kind==='upscale';
+const native81=kind==='native81',count=native81?81:45,fps=native81?16:24;
+const derive=kind==='upscale'||native81;
 const named=kind==='named'||derive;
 const sequence=kind==='sequence'||named;
 assert.ok(sequence||kind==='mp4');
@@ -57,10 +58,10 @@ function rgbFrame(index,w=sequence?512:128,h=sequence?256:128){
 }
 
 try{
- const playback=named?{durationFrames:45,speedCurve:[{frame:0,rate:1}],cameraCurve:[{frame:0,zoom:1,x:.5,y:.5}]}:{durationFrames:75,speedCurve:[{frame:0,rate:0},{frame:64,rate:1.35}],
+ const playback=named?{durationFrames:count,speedCurve:[{frame:0,rate:1}],cameraCurve:[{frame:0,zoom:1,x:.5,y:.5}]}:{durationFrames:75,speedCurve:[{frame:0,rate:0},{frame:64,rate:1.35}],
   cameraCurve:[{frame:0,zoom:1,x:0.5,y:0.5},{frame:72,zoom:1.2,x:0.55,y:0.65}]};
  const hashes=[];
- const payload={schemaVersion:named?'ngs.cinematic-sequence-generate.v2':sequence?'ngs.cinematic-sequence-generate.v1':'ngs.cinematic-generate.v1',projectId:'binari',
+ const payload={schemaVersion:named?(native81?'ngs.cinematic-sequence-generate.v3':'ngs.cinematic-sequence-generate.v2'):sequence?'ngs.cinematic-sequence-generate.v1':'ngs.cinematic-generate.v1',projectId:'binari',
   sourceSha256,motionPrompt:'A slow reveal from the ritual room.',...(named?{title:'처마 너머 먼 산'}:sequence?{playback}:{})};
  const accepted=await rs.call('request_submit',{sourceId:'local',requestType:sequence?'cinematic.sequence.generate':'cinematic.generate',
   idempotencyKey:'fixture-cinematic',payload});
@@ -74,18 +75,20 @@ try{
  let unloaded=false,invocations=0;
  const slot=createAnimationModelSwitch({async shutdown(){unloaded=true;return true;}},{async render(job){
   assert.ok(unloaded);invocations++;assert.equal(sha(job.source),sourceSha256);assert.equal(job.motionPrompt,payload.motionPrompt);
-  const frames=Array.from({length:45},(_,i)=>rgbFrame(i));
+  assert.equal(job.length,native81?81:undefined);
+  const frames=Array.from({length:count},(_,i)=>rgbFrame(i));
   hashes.push(...frames.map(sha));
   assert.equal(job.framing,sequence?'cinematic-wide-2x1':undefined);
-  return {width:sequence?512:128,height:sequence?256:128,fps:24,frames};
+  return {width:sequence?512:128,height:sequence?256:128,fps,frames};
  }});
  assert.equal(await ports.ready(signal),true);
  const worker=await execute(db,task,signal,{ports,runI2V:job=>slot.runI2V(job)});
- assert.equal(worker.state,'completed');assert.equal(invocations,1);
+ assert.equal(worker.state,'completed',JSON.stringify(worker));assert.equal(invocations,1);
  assert.equal(select(dbPath),null);
  const completed=await pollOnce(planner,rs);assert.equal(completed.completed,1);
  const proof=await readCinematicPublication({officialRequestId});
  assert.equal(proof.manifest.sourceSha256,sourceSha256);
+ if(sequence)assert.deepEqual([proof.manifest.frameCount,proof.manifest.masterFps],[count,fps]);
  if(named)assert.equal(proof.manifest.title,'처마 너머 먼 산');
  assert.equal(proof.resultRef,worker.resultRef);
  let upscale;
@@ -105,14 +108,15 @@ try{
    runI2V:()=>assert.fail('upscale must not rerun Wan'),
    async runUpscale({output}){
     invoked++;assert.deepEqual([output.width,output.height],[512,256]);
-    assert.deepEqual(output.frames.map(sha),hashes);
-    return {width:1024,height:512,fps:24,frames:Array.from({length:45},(_,i)=>rgbFrame(i,1024,512))};
+    assert.deepEqual(output.frames.map(sha),hashes);assert.equal(output.fps,fps);
+    return {width:1024,height:512,fps,frames:Array.from({length:count},(_,i)=>rgbFrame(i,1024,512))};
    }});
   assert.equal(invoked,1);
   assert.equal(worker.state,'handed_off',JSON.stringify(worker));
   const completion=await pollOnce(planner,rs);assert.equal(completion.completed,1);
   const derived=await readCinematicPublication({officialRequestId:task.officialRequestId,family:requestType});
   assert.equal(derived.manifest.upscale.sourceSequenceId,officialRequestId);
+  assert.deepEqual([derived.manifest.frameCount,derived.manifest.masterFps],[count,fps]);
   assert.match(derived.manifest.title,/^처마 너머 먼 산 · 업스케일링 · \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} KST$/u);
   assert.deepEqual([derived.manifest.width,derived.manifest.height],[1024,512]);
   assert.notEqual(worker.resultRef,proof.resultRef);

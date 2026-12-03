@@ -76,3 +76,9 @@ test('NPC I2V supports 17–81 frames in increments of 4 and each sampling step 
  assert.throws(()=>buildWanI2VGraph({...args,length:24,steps:4}));
  assert.throws(()=>buildWanI2VGraph({...args,length:17,steps:7}));
 });
+
+test('cinematic 81-frame preset is passed to Wan generation, not applied by interpolation',()=>{
+ const graph=buildWanI2VGraph({width:512,height:256,length:81,motionPrompt:'The sleeve settles.'});
+ assert.equal(graph['8'].inputs.length,81);
+ assert.equal(graph['8'].inputs.width,512);
+});

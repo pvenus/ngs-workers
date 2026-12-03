@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {buildWanI2VGraph,WAN_I2V_MODEL_ID,WAN_I2V_QUANTIZATION,WAN_I2V_HIGH,WAN_I2V_LOW,
  WAN_I2V_HIGH_SHA256,WAN_I2V_LOW_SHA256,WAN_I2V_ENCODER,WAN_I2V_VAE,WAN_I2V_VAE_SHA256,
- WAN_I2V_INPUT_IMAGE,WAN_I2V_SAVE_NODE,WAN_I2V_SAVE_PREFIX,WAN_I2V_FPS,WAN_I2V_LENGTH,WAN_I2V_CINEMATIC_FRAMING,WAN_I2V_CINEMATIC_SIZE} from './i2v-wan-graph.mjs';
+ WAN_I2V_INPUT_IMAGE,WAN_I2V_SAVE_NODE,WAN_I2V_SAVE_PREFIX,WAN_I2V_FPS,WAN_I2V_LENGTH,WAN_CINEMATIC_FPS,WAN_CINEMATIC_LENGTH,WAN_I2V_CINEMATIC_FRAMING,WAN_I2V_CINEMATIC_SIZE} from './i2v-wan-graph.mjs';
 import {png,maxBundleBytes,maxFrameBytes,maxImageBytes} from './i2v-worker.mjs';
 
 export const wanI2VBindingSchema='ngs.animation-i2v-a14b-q4km-binding.v1';
@@ -238,7 +238,7 @@ export function createWanI2V({binding,ports={}}){
      need(width===shape.width&&height===shape.height,'I2V_COMFY_FRAME_SHAPE');
      output.push(b);total+=b.length;
     }
-    return {frames:output,fps:i2vWanFps,...shape};
+    return {frames:output,fps:framing===WAN_I2V_CINEMATIC_FRAMING&&length===WAN_CINEMATIC_LENGTH?WAN_CINEMATIC_FPS:i2vWanFps,...shape};
    }catch(e){
     if(!unsafe&&!await stopI2VGroup(state,send,pause))unsafe=true;
     if(unsafe)throw error('I2V_COMFY_STOP_UNCONFIRMED',false);

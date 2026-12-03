@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {launch,request,stopI2VGroup,verifyI2VFile,waitReady} from '../animation/i2v-wan.mjs';
 import {png,maxFrameBytes} from '../animation/i2v-worker.mjs';
-import {WAN_I2V_FPS,WAN_I2V_LENGTH} from '../animation/i2v-wan-graph.mjs';
+import {WAN_I2V_FPS,WAN_I2V_LENGTH,WAN_CINEMATIC_FPS,WAN_CINEMATIC_LENGTH} from '../animation/i2v-wan-graph.mjs';
 
 import {backgroundUpscaleModel,backgroundUpscaleScale,backgroundUpscaleMaxBytes} from '../animation/upscale-contract.mjs';
 export {backgroundUpscaleModel,backgroundUpscaleScale,backgroundUpscaleMaxBytes};
@@ -28,7 +28,7 @@ const largeFrameBytes=16*1024*1024;
 const grid=(n,max=512)=>Number.isSafeInteger(n)&&128<=n&&n<=max&&n%32===0;
 
 export function buildBackgroundSeedVR2Graph(frameCount=WAN_I2V_LENGTH,{npc=false}={}){
- need(npc?Number.isSafeInteger(frameCount)&&frameCount>=8&&frameCount<=32:[8,WAN_I2V_LENGTH].includes(frameCount),'BACKGROUND_SEEDVR2_INPUT_SHAPE');
+ need(npc?Number.isSafeInteger(frameCount)&&frameCount>=8&&frameCount<=32:[8,WAN_I2V_LENGTH,WAN_CINEMATIC_LENGTH].includes(frameCount),'BACKGROUND_SEEDVR2_INPUT_SHAPE');
  const prompt={};
  const node=(class_type,inputs)=>{
   const id=String(Object.keys(prompt).length+1);prompt[id]={class_type,inputs};return [id,0];
@@ -83,7 +83,7 @@ export function createSeedVR2Upscaler({binding,ports={}}){
     const timeout=AbortSignal.any([signal,AbortSignal.timeout(30*60_000)]);
     timeout.throwIfAborted();
     const npc=profile==='npc-scale',max=npc?2048:512,limit=backgroundDerivative?largeFrameBytes:npc?8*1024*1024:maxFrameBytes;
-    need((profile===undefined||npc)&&!(npc&&backgroundDerivative)&&output?.fps===WAN_I2V_FPS&&
+    need((profile===undefined||npc)&&!(npc&&backgroundDerivative)&&(output?.fps===WAN_I2V_FPS?output?.frames?.length!==WAN_CINEMATIC_LENGTH:!npc&&!backgroundDerivative&&output?.fps===WAN_CINEMATIC_FPS&&output?.frames?.length===WAN_CINEMATIC_LENGTH)&&
      (backgroundDerivative?Number.isSafeInteger(output.width)&&Number.isSafeInteger(output.height)&&output.width>=128&&output.height>=128&&output.width<=2560&&output.width*9===output.height*16:grid(output.width,max)&&grid(output.height,max))&&Array.isArray(output.frames),
      'BACKGROUND_SEEDVR2_INPUT_SHAPE');
     const frameCount=output.frames.length,{prompt,saveId}=buildBackgroundSeedVR2Graph(frameCount,{npc});
@@ -139,7 +139,7 @@ export function createSeedVR2Upscaler({binding,ports={}}){
      need(b.length===stat.size&&shape.width===width&&shape.height===height,'BACKGROUND_SEEDVR2_OUTPUT_SHAPE');
      frames.push(b);bytes+=b.length;
     }
-    return {frames,fps:WAN_I2V_FPS,width,height};
+    return {frames,fps:output.fps,width,height};
    }catch(e){
     if(!unsafe&&!await stopI2VGroup(state,send,pause))unsafe=true;
     if(unsafe)throw failure('BACKGROUND_SEEDVR2_STOP_UNCONFIRMED',false);
