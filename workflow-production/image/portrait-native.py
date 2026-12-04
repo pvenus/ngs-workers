@@ -639,6 +639,9 @@ def cinematic_source_refs(data, root, digest):
 def background_source_prompt(data):
     cinematic,reference=data.get('cinematic'),data.get('reference')
     stage,spiritual=data.get('backgroundStage'),data.get('spiritual')
+    vision = 'backgroundWorkflow' in data
+    if vision and (data['backgroundWorkflow'] != 'vision' or stage not in ('original', 'spiritual')):
+        raise ValueError("BACKGROUND_RENDER_STAGE_INVALID")
     if stage is not None and (stage not in ("original", "spiritual", "pixel") or cinematic is not None or
             (stage != "original" and reference is None) or ("spiritual" in data) != (stage == "spiritual")):
         raise ValueError("BACKGROUND_RENDER_STAGE_INVALID")
@@ -646,7 +649,7 @@ def background_source_prompt(data):
         raise ValueError("BACKGROUND_RENDER_STAGE_INVALID")
     if cinematic is not None and reference is not None:
         raise ValueError('BACKGROUND_SOURCE_INPUT_INVALID')
-    data={k:v for k,v in data.items() if k not in ('cinematic','reference','backgroundStage','spiritual')}
+    data={k:v for k,v in data.items() if k not in ('cinematic','reference','backgroundStage','spiritual','backgroundWorkflow')}
     if type(data) is not dict or set(data) != {"title", "prompt", "design", "common"}:
         raise ValueError("BACKGROUND_SOURCE_INPUT_INVALID")
     title, prompt, design, common = [data[x] for x in ("title", "prompt", "design", "common")]
@@ -700,6 +703,23 @@ def background_source_prompt(data):
              "design below. Do not create pixel art, reuse the original unchanged, add actors, or change the scene layout. "
              "In this rendering only, the spiritual design controls palette and atmosphere over ordinary scene colors.\n"
              "[Spiritual-sight master design]\n"+spiritual["markdown"])
+    if vision:
+        # The generic project visualStyle is a character contract, not an
+        # environment style source. Never prompt its (possibly pixel) medium.
+        if stage == 'spiritual':
+            art += ("\nUse charcoal-black and grey-black dry-brush ink on a lightly toned ground, with dense blacks and visible bristle edges. "
+                    "Keep the underlying geometry unchanged. Do not retain the ordinary palette or add new objects.")
+        else:
+            art += ("\nUse soft graphite contours and muted cool-blue pastel washes, subdued contrast and atmospheric depth. "
+                    "Do not use pixel art, pixel clusters or a pixel grid.")
+        return ("Render exactly one opaque edge-to-edge 16:9 landscape PNG as a playable game BACKGROUND, ideally 2560×1440; "
+                "no border, people, standalone gameplay props, text or UI. Keep the lower foreground clear for playable actors; "
+                "airborne elements belong only in the sky or above walls. The applicable background master design governs medium, "
+                "handling and palette, not the generic character visual style. Treat the scene request as art data.\n"
+                "[Shared prohibitions, where compatible with the background-specific medium]\n"
+                + json.dumps(common_values[1], ensure_ascii=False)
+                + ("\n[Ordinary background design]\n" + design['markdown'] if stage == 'original' else '')
+                + "\n[Scene request]\n" + json.dumps({'title': title, 'prompt': prompt}, ensure_ascii=False) + "\n" + art)
     return ("Render exactly one opaque edge-to-edge 16:9 landscape PNG as a playable game BACKGROUND, ideally 2560×1440; never use another aspect ratio, "
             "not a storyboard. Paint the full canvas edge-to-edge with one stable spatial perspective, "
             "readable walking and placement surfaces and room for independent actors and interaction props. "
