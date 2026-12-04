@@ -105,8 +105,11 @@ export async function runProduction({dbPath,taskId,officialRequestId,lane,pds,re
    b.reference.assetId===b.reference.sha256+'.png'&&typeof b.reference.base64==='string'&&b.reference.base64.length<=Math.ceil(8*1024*1024/3)*4&&
    [b.width,b.height].every(x=>Number.isSafeInteger(x)&&x>0&&x<=4096));
   const sprite=spritePortraitStages.includes(input.stage);
-  if(sprite)need(b.width===448&&b.height===352,'PORTRAIT_PRODUCTION_SPRITE_CANVAS');
-  const reference=Buffer.from(b.reference.base64,'base64');dimensions(reference);need(hash(reference)===b.reference.sha256);
+  const reference=Buffer.from(b.reference.base64,'base64');
+  const [sourceWidth,sourceHeight]=dimensions(reference);need(hash(reference)===b.reference.sha256);
+  if(sprite)need(
+   (b.width===Math.floor((sourceWidth+2)/4)&&b.height===Math.floor((sourceHeight+2)/4))||
+   (b.width===448&&b.height===352),'PORTRAIT_PRODUCTION_SPRITE_CANVAS');
   phase='render';const png=await render(b,reference,officialRequestId,signal);
   const [w,h]=dimensions(png);
   need(input.stage==='pixel-source'||w===b.width&&h===b.height,'PORTRAIT_PRODUCTION_RESULT_SIZE');

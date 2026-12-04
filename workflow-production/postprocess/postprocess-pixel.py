@@ -121,7 +121,7 @@ def process_background(raw,source_sha):
     return stream.getvalue()
 
 
-def sprite_portrait(source,stage,w,h):
+def legacy_sprite_portrait(source,stage,w,h):
     # This small game render lane uses each actual directional original, not
     # the general 1/4 presentation or an AI-generated pixel-source derivative.
     size=(448,352)
@@ -162,7 +162,22 @@ def process_production(raw,stage,w,h):
             raise ValueError('PORTRAIT_PRODUCTION_SOURCE')
         source=png.convert('RGBA')
     if stage in ('portrait-sprite-quarter','portrait-sprite-pixel'):
-        output=sprite_portrait(source,stage,w,h)
+        expected=tuple((x+2)//4 for x in source.size)
+        if (w,h)==expected:
+            low,high=source.getchannel('A').getextrema()
+            if low!=0 or high<ALPHA:
+                raise ValueError('PORTRAIT_PRODUCTION_SPRITE_ALPHA')
+            style=Image.Resampling.LANCZOS if stage=='portrait-sprite-quarter' else Image.Resampling.NEAREST
+            output=source.resize(expected,style)
+            if stage=='portrait-sprite-pixel':
+                output.putdata(correct_pixels([(*p[:3],255) if p[3]>=ALPHA else (0,0,0,0) for p in output.getdata()]))
+            if output.getchannel('A').getbbox() is None:
+                raise ValueError('PORTRAIT_PRODUCTION_SPRITE_EMPTY')
+        elif (w,h)==(448,352):
+            # Compatibility while the old Filex writer is still serving this canvas.
+            output=legacy_sprite_portrait(source,stage,w,h)
+        else:
+            raise ValueError('PORTRAIT_PRODUCTION_SPRITE_CANVAS')
     elif stage=='portrait-quarter':
         if (w,h)!=tuple((x+2)//4 for x in source.size):raise ValueError('PORTRAIT_PRODUCTION_QUARTER')
         output=source.resize((w,h),Image.Resampling.LANCZOS)

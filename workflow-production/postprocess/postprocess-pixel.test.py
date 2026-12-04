@@ -73,6 +73,21 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'SPRITE_CANVAS'):
             m.process_production(raw,'portrait-sprite-pixel',449,352)
 
+    def test_new_sprite_lanes_use_source_quarter_and_keep_full_layout(self):
+        image=Image.new('RGBA',(1842,854))
+        image.paste((10,100,90,255),(40,220,1810,650))
+        raw=png(image)
+        for stage in ('portrait-sprite-quarter','portrait-sprite-pixel'):
+            with self.subTest(stage=stage):
+                result=Image.open(io.BytesIO(m.process_production(raw,stage,461,214)))
+                self.assertEqual(result.size,(461,214))
+                self.assertEqual(result.getpixel((0,0)),(0,0,0,0))
+                x0,y0,x1,y1=result.getchannel('A').point(lambda a:255 if a>=128 else 0).getbbox()
+                self.assertTrue(x0>=7 and x1>=449 and x1<=455)
+                self.assertTrue(y0>=52 and y1<=165)
+                with self.assertRaisesRegex(ValueError,'SPRITE_CANVAS'):
+                    m.process_production(raw,stage,461,215)
+
     def test_animated_png_and_non_png_rejected(self):
         im=Image.new('RGBA',(256,256));buf=io.BytesIO()
         im.save(buf,format='PNG',save_all=True,append_images=[Image.new('RGBA',im.size,(223,0,23,255))],duration=100,loop=0)
