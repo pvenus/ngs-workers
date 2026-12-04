@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import test from 'node:test';
 import {authoringPrinciples,buildAuthoringPrompt} from './authoring-prompt.mjs';
+import {readNpcPlanningGuide} from './planning-guides.mjs';
 import {planningHeadings} from './planning-markdown.mjs';
 import {createRepresentativeRenderer} from './representative-renderer.mjs';
 import {canonical,sha} from './vendor/planner-89c7568/envelope.mjs';
@@ -73,6 +74,7 @@ test('runs Codex once in private scratch with the approved scope and validates s
  assert.equal(argv.some(value=>value.includes(input.intent)),false);
  assert.equal(schema.additionalProperties,false);
  assert.match(prompt,/대표|representative/);
+ assert.match(prompt,/Mandatory representative portrait framing: show the entire intended subject/);
  assert.match(prompt,/치마가 무릎과 종아리를 덮고 신만 보인다/);
  assert.doesNotMatch(prompt,/should not be transmitted/);
  assert.match(prompt,/절제된 색/);assert.doesNotMatch(prompt,/이번 프리셋/);assert.match(prompt,/fresh preset metadata/);
@@ -178,7 +180,7 @@ test('fresh portrait-art renderer receives exact overview and proposal status an
  assert.equal(await render(options),content);
  const {prompt}=await read(),data=JSON.parse(prompt.split('\n').at(-2));
  for(const h of headings)assert(prompt.includes('## '+h));
- assert.match(prompt,/isolated full-body game character on transparent background/);
+ assert.match(prompt,/entire intended subject in one uncropped frame.*on a transparent background/);
  assert.equal(data.overviewContent,options.overviewContent);
  assert.equal(JSON.parse(data.sources.files.find(f=>f.path.endsWith('identity.json')).normalizedText).status,'proposal');
  assert.doesNotMatch(prompt,/DO-NOT-TRANSMIT/);
@@ -317,4 +319,19 @@ test('combat-only requirements reach exactly the combat CLI input',async t=>{
  const {prompt}=await read();
  assert.equal(JSON.parse(prompt.trimEnd().split('\n').at(-1)).combatRequirements,combatRequirements);
  await assert.rejects(createRepresentativeRenderer({codexPath:binary,operation:'npc.plan-idle'})(roleInput,{fourDoc:true}),/WORKFLOW_PLAN_COMBAT_INPUT_INVALID/);
+});
+
+test('full-form framing applies to overview, visual brief and signature pose without forcing human anatomy',async()=>{
+ for(const op of ['npc.plan-overview','npc.plan-portrait-art','npc.plan-representative']){
+  const guide=await readNpcPlanningGuide(op);
+  assert.match(guide,/head through both feet or footwear/);
+  assert.match(guide,/animal.*paws, hooves, wings and tail as applicable/);
+  assert.match(guide,/whole visible outline without inventing anatomy/);
+  assert.match(guide,/overrides a cropped composition proposed in upstream material/);
+  assert.match(guide,/margin around the whole silhouette/);
+  if(op!=='npc.plan-overview')assert.match(guide,/first image or pose direction block in Korean/);
+ }
+ for(const op of ['npc.plan-idle','npc.plan-combat']){
+  assert.doesNotMatch(await readNpcPlanningGuide(op),/Mandatory representative portrait framing/);
+ }
 });

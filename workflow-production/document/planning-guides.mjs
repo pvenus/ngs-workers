@@ -2,6 +2,13 @@
 import {readFile} from 'node:fs/promises';
 import {planningHeadings} from './planning-markdown.mjs';
 
+export const representativeFullFormRule=[
+ 'Mandatory representative portrait framing: show the entire intended subject in one uncropped frame, with clear margin around the whole silhouette and all extremities on a transparent background.',
+ 'For a human or humanoid, include the head through both feet or footwear. For an animal, include the head, body and every present extremity (paws, hooves, wings and tail as applicable). For other forms, include the whole visible outline without inventing anatomy.',
+ 'Do not propose a bust, upper-body, waist-up, knee-up or close-up crop. If the brief or a supplied document emphasizes the face, hands, clothing or tools, preserve that emphasis with pose and composition inside the full-form shot. This framing rule overrides a cropped composition proposed in upstream material; it does not change identity, anatomy, garment coverage or approved equipment.',
+].join(' ');
+const representativePlanning=new Set(['npc.plan-overview','npc.plan-portrait-art','npc.plan-representative']);
+
 export async function readNpcPlanningGuide(operation){
  if(!Object.hasOwn(planningHeadings,operation))throw Error('WORKFLOW_PLAN_GUIDE_UNKNOWN');
  let guide;
@@ -11,7 +18,11 @@ export async function readNpcPlanningGuide(operation){
   guide=new TextDecoder('utf-8',{fatal:true}).decode(bytes).trim();
  }catch{throw Error('WORKFLOW_PLAN_GUIDE_UNAVAILABLE');}
  if(!guide.startsWith('# ')||!guide.includes('\n- '))throw Error('WORKFLOW_PLAN_GUIDE_INVALID');
- return guide;
+ if(!representativePlanning.has(operation))return guide;
+ const framing=operation==='npc.plan-overview'
+  ? 'If you propose a representative portrait composition, explicitly describe its full-form framing.'
+  : 'Explicitly write the applicable full-form and margin requirements into the first image or pose direction block in Korean, not just into supporting notes.';
+ return guide+'\n- '+representativeFullFormRule+' '+framing;
 }
 
 export function requireCombatWeapon(sections){
