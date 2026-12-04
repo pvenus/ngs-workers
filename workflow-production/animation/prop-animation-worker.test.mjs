@@ -24,7 +24,7 @@ function png(c,w=16,h=16){
   chunk('IDAT',deflateSync(Buffer.concat(Array(h).fill(row)))),chunk('IEND',Buffer.alloc(0))]);
 }
 function fixture(t,{profile}={}){
- const intent=profile?{...payload,propId:candleChromaPropId,renderProfile:profile}:payload;
+ const intent=profile?{...payload,propId:profile===candleChromaProfile?candleChromaPropId:payload.propId,renderProfile:profile}:payload;
  const [w,h]=[512,352];
  const root=realpathSync(mkdtempSync(join(tmpdir(),'prop-motion-stage-')));
  const dbPath=join(root,'plan.sqlite');writeFileSync(dbPath,'',{mode:0o600});
@@ -134,4 +134,29 @@ test('generic append rejects a missing framer or off-canvas output before public
  const result=await changed.run();
  assert.deepEqual([result.state,result.stage,result.code],['failed','validate','PROP_I2V_FRAMING_GEOMETRY']);
  assert.equal(changed.events.includes('write'),false);
+});
+
+test('short loop requests 17 model frames and persists 17 intervals at 16 fps',async t=>{
+ const f=fixture(t,{profile:'prop-loop-17-v1'});
+ f.renderer.render=async job=>{
+  assert.equal(job.length,17);assert.match(job.motionPrompt,/seamless cyclic/);
+  return {width:512,height:352,fps:24,frames:Array.from({length:17},(_,i)=>png(i+3,512,352))};
+ };
+ f.ports.write=async (_claim,artifact)=>{
+  assert.equal(artifact.manifest.frames.length,17);
+  assert.deepEqual(artifact.manifest.frameDurationsMs,Array.from({length:17},(_,i)=>Math.round((i+1)*62.5)-Math.round(i*62.5)));
+  return {ok:true,resultRef:'prop.i2v-rgb.'+sha(canonical(artifact.manifest))};
+ };
+ const r=await f.run(undefined,async job=>{
+  assert.equal(job.renderProfile,defaultPropFramingProfile);return png(28,512,352);
+ });
+ assert.equal(r.state,'completed');assert.equal(r.frameCount,17);assert.equal(r.renderedFrameCount,17);
+});
+
+test('short loop fails closed without staging when the renderer returns a different frame count',async t=>{
+ const f=fixture(t,{profile:'prop-loop-17-v1'});
+ f.renderer.render=async ()=>({width:512,height:352,fps:24,frames:[png(3,512,352),png(4,512,352)]});
+ const r=await f.run(undefined,async()=>png(28,512,352));
+ assert.equal(r.code,'PROP_LOOP_FRAME_COUNT');
+ assert.equal(f.events.includes('write'),false);
 });

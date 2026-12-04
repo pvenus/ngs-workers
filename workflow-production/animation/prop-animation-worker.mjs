@@ -5,7 +5,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {propAnimationType,propAnimationSchema,validatePropAnimation,exactProp,propHash} from './vendor/prop-composite/prop-generate-envelope.mjs';
+import {propAnimationType,propAnimationSchema,validatePropAnimation,exactProp,propHash,shortPropLoopProfile,candleChromaProfile} from './vendor/prop-composite/prop-generate-envelope.mjs';
 import {buildPropGeneratePlan,exactPropTask,propKeys,propTaskId} from './vendor/prop-composite/prop-generate-plan.mjs';
 import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql,markWorkflowTaskFailed} from './workflow-ready.mjs';
 import {png,maxImageBytes} from './i2v-worker.mjs';
@@ -94,6 +94,7 @@ export async function executePropAnimation(db,t,signal,{ports,renderer,prepareIn
  try{
   const r=await ports.read(claim,signal),media=r?.media;
   const profile=Object.hasOwn(p,'renderProfile')?p.renderProfile:null;
+  const shortLoop=profile===shortPropLoopProfile;
   require(exactProp(r,['package','media','motionPrompt',...(profile?['renderProfile']:[])])&&
    (!profile||r.renderProfile===profile)&&canonical(r.package)===canonical(p.source)&&r.motionPrompt===p.prompt&&
    exactProp(media,['assetId','sha256','bytes','width','height','mediaType','frameDurationsMs'])&&propHash(media.sha256)&&
@@ -106,15 +107,19 @@ export async function executePropAnimation(db,t,signal,{ports,renderer,prepareIn
   signal.throwIfAborted();tx(db,current);
   stage='prepare';
   require(typeof prepareInput==='function','PROP_I2V_FRAMING_UNAVAILABLE');
-  const prepared=await prepareInput({dir,source,renderProfile:profile??defaultPropFramingProfile,signal});
+  const prepared=await prepareInput({dir,source,renderProfile:profile===candleChromaProfile?profile:defaultPropFramingProfile,signal});
   require(exactCanvas(png(prepared,maxImageBytes,{rgb:true})),'PROP_I2V_FRAMING_GEOMETRY');
   signal.throwIfAborted();tx(db,current);
   stage='render';
-  const motionPrompt=profile?p.prompt:`${directGreenMotionPrompt} Requested prop motion: ${p.prompt}`;
-  const output=await renderer.render({dir,source:prepared,motionPrompt,signal});
+  const motionPrompt=profile===candleChromaProfile?p.prompt:`${directGreenMotionPrompt} Requested prop motion: ${p.prompt}`;
+  const loopPrompt=shortLoop?motionPrompt+' Make one seamless cyclic motion; finish on the starting composition and intensity.':motionPrompt;
+  const output=await renderer.render({dir,source:prepared,motionPrompt:loopPrompt,signal,...(shortLoop?{length:17}:{})});
+  if(shortLoop)require(output?.frames?.length===17,'PROP_LOOP_FRAME_COUNT');
+  const timeline=shortLoop?{...output,fps:16}:output;
   stage='validate';
   require(exactCanvas(output),'PROP_I2V_FRAMING_GEOMETRY');
-  const {artifact,resultRef}=propI2VRGBStage(output,{...t,propId:p.propId,sourceSha256:media.sha256,detailCanvas:shape});
+  const {artifact,resultRef}=propI2VRGBStage(timeline,{...t,propId:p.propId,sourceSha256:media.sha256,detailCanvas:shape});
+  if(shortLoop)require(artifact.manifest.frames.length===17,'PROP_LOOP_CANVAS_BUDGET');
   signal.throwIfAborted();tx(db,current);
   stage='write';
   const ack=await ports.write(claim,artifact);

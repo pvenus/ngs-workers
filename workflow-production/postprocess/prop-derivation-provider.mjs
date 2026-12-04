@@ -110,7 +110,7 @@ export async function createPropDerivationRenderer({configPath,modelPinsPath,wor
 export async function renderPropInScratch(job,binding,{root,signal,execute}){
  const {source,canvas,buffers,frames,media,frameDurationsMs,renderProfile}=job;
  const spec={kind:binding.role,canvas,frameDurationsMs,sourceHash:source.resultRef.slice(-64),
-  ...(renderProfile?{renderProfile}:{})};
+  ...(renderProfile&&renderProfile!=='prop-loop-17-v1'?{renderProfile}:{})};
  if(binding.role==='pixel'||binding.role==='spirit'){
   spec.media=media;
   await writeFile(join(root,'source.png'),buffers[0],{mode:0o600,flag:'wx'});
