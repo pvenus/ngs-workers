@@ -53,6 +53,10 @@ for bad in [{**environment,'lane':'pixel'},{k:v for k,v in environment.items() i
  try: fn(bad)
  except ValueError: pass
  else: raise AssertionError('invalid environment binding')
+paired={**standard} if isinstance(standard,dict) else {k:v for k,v in environment.items() if k!='referenceKind'}
+paired['environmentReference']={}
+assert 'IMAGE 1 is the existing prop geometry reference' in fn(paired) and 'IMAGE 2' in fn(paired)
+assert 'exact visual basis of this variant' not in fn(paired)
 print('ok')
 `,native],{encoding:'utf8'});
  assert.equal(output.trim(),'ok');

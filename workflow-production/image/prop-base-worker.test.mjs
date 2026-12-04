@@ -38,7 +38,9 @@ function fixture(t,operation='prop.generate',mode='valid'){
  db.exec('ALTER TABLE workflow_tasks ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0 CHECK(retry_count BETWEEN 0 AND 3)');
  t.after(()=>{store.close();rmSync(root,{recursive:true,force:true});});
  const officialRequestId='request.official.'+sha(operation),schemaVersion='ngs.'+operation.replace('.','-')+'.v1';
- const reference=mode.startsWith('reference')?{propId:'original-prop',revision:1,sha256:'c'.repeat(64)}:null;
+ const environmentPng=basePng({width:52,height:30});
+ const linkedProp=mode.startsWith('reference')?{propId:'original-prop',revision:1,sha256:'c'.repeat(64)}:null;
+ const reference=mode.startsWith('reference dual')?{backgroundSha256:sha(environmentPng),prop:linkedProp}:linkedProp;
  const payload={schemaVersion,projectId:'binari',propId:'12.candle',designContextSha256:contextSha256,
   intent:'raw request should not be model input',...(mode==='spirit'?{presentationProfile:'spirit-v1'}:mode.startsWith('pixel-v2')?{presentationProfile:'spirit-v2'}:{}),...(reference?{reference}:{}),...(operation==='prop.regenerate'?{source:{revision:3,sha256:'a'.repeat(64)}}:{})};
  const payloadSha256=sha(canonical(payload));
@@ -83,8 +85,14 @@ function fixture(t,operation='prop.generate',mode='valid'){
     if(mode==='failed read')throw Error('DOCUMENT_WORKER_LOCAL_TRANSPORT');
     if(mode==='reference stale')throw Error('WORKFLOW_PROP_REFERENCE_CHANGED');
     const asset=basePng({width:48,height:32,alpha:true}),hash=sha(asset);
-    const actualRef=reference&&mode!=='reference missing'?{pin:reference,assetId:hash+'.png',
+    let actualRef=reference&&mode!=='reference missing'?{pin:reference,assetId:hash+'.png',
      sha256:hash,base64:(mode==='reference corrupt'?Buffer.from('bad'):asset).toString('base64')}:null;
+    if(reference?.prop){
+     const bgHash=sha(environmentPng);
+     actualRef={pin:reference,prop:{...actualRef,pin:reference.prop},
+      background:{pin:{backgroundSha256:reference.backgroundSha256},assetId:bgHash+'.png',sha256:bgHash,
+       base64:(mode==='reference dual corrupt'?Buffer.from('corrupt'):environmentPng).toString('base64')}};
+    }
     return {design:{officialRequestId,taskId:design.id,key:design.key,resultRef:designRef,
      artifact:mode==='wrong design'?{...artifact,appearancePrompt:'tampered'}:artifact,lineage:null},context,...(actualRef?{reference:actualRef}:{}),
      ...(pixel?{source:{taskId:detail.id,resultRef:prior.get(detail)},media:{sha256:sha(detailPng),bytes:detailPng.length,width:1536,height:1024,mediaType:'image/png'},
@@ -223,4 +231,20 @@ test('retired full prop regeneration is neither selected nor directly rendered',
   await assert.rejects(runPropBaseFromPath(f.options),/BINDING_INVALID/);
   assert.equal(f.calls.some(c=>c[0]==='render'),false);
  }
+});
+
+test('paired reference forwards the exact well and location image as separate attachments',async t=>{
+ const f=fixture(t,'prop.generate','reference dual');
+ const result=await imageTick(f.options);
+ assert.equal(result.state,'completed');
+ const input=f.calls.find(c=>c[0]==='render')[1];
+ assert.ok(input.reference&&input.environmentReference);
+ assert.notEqual(input.reference.sha256,input.environmentReference.sha256);
+ assert.equal(input.referenceKind,undefined);
+});
+test('one corrupt image in a pair never degrades to a one-reference render',async t=>{
+ const f=fixture(t,'prop.generate','reference dual corrupt');
+ const result=await imageTick(f.options);
+ assert.equal(result.code,'WORKFLOW_PROP_BASE_REFERENCE_INVALID');
+ assert(!f.calls.some(c=>c[0]==='render'));
 });

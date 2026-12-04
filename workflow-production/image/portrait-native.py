@@ -384,11 +384,13 @@ def prop_image_prompt(data):
     has_reference = type(data) is dict and "reference" in data
     has_profile = type(data) is dict and "presentationProfile" in data
     environment = type(data) is dict and "referenceKind" in data
+    paired = type(data) is dict and "environmentReference" in data
     pixel_source = green and has_reference and data.get("presentationProfile") == "spirit-v2" and data.get("lane") == "pixel"
     if (type(data) is not dict or set(data) !=
             ({"projectId", "propId", "state", "lane", "intent", "sources", "contextSha256"} |
              ({"background"} if green else set()) | ({"reference"} if has_reference else set()) |
-             ({"presentationProfile"} if has_profile else set()) | ({"referenceKind"} if environment else set())) or
+             ({"presentationProfile"} if has_profile else set()) | ({"referenceKind"} if environment else set()) | ({"environmentReference"} if paired else set())) or
+            (paired and (not has_reference or not green or environment or data["lane"] != "detail")) or
             (environment and (not has_reference or data["referenceKind"] != "environment" or data["lane"] != "detail")) or
             (has_profile and (not green or data["presentationProfile"] not in ("spirit-v1", "spirit-v2"))) or
             (has_reference and not green) or
@@ -450,12 +452,22 @@ def prop_image_prompt(data):
             "preserve the approved visual design on the prop itself. "
         )
     preserve = (
-        "The supplied prop image is the exact visual basis of this variant. Keep its fixed body, viewpoint, framing, "
-        "materials, wear, palette, proportions and all unrequested parts. Apply only the requested changes to the "
-        "specified parts and counts. If the request adds or removes bells, do not redesign the body or remaining bells. "
-        "Replace the reference background with the required flat green, without retaining its transparency or background. "
+        "The supplied prop image is the exact visual basis of this variant where the approved request says to preserve it. "
+        "Use the referenced prop's relevant shape, proportion, material and surface cues. "
+        "Follow the approved request to distinguish features to keep from features to change. "
+        "If it asks for a separate object, render only the requested object. Replace any reference background with the required flat green. "
     ) if has_reference else ""
-    if environment:
+    if paired:
+        preserve = (
+            "IMAGE 1 is the existing prop geometry reference. Borrow only the relevant form, proportions, material cues "
+            "and any requested fit relationship from it. It does not decide what object to make. "
+            "IMAGE 2 is the environment and lighting reference. Match the location's camera angle, palette, lighting "
+            "and level of wear and detail so the requested prop belongs in that place. "
+            "Apply the approved detailed request to decide the subject, the parts to keep, and what should change. "
+            "Render only the requested standalone object; do not copy scenery, floor or neighboring objects. "
+            "Use the required chroma canvas. "
+        )
+    elif environment:
         preserve = (
             "The attached image is an ENVIRONMENT / LOCATION reference, not a source prop or a composition to copy. "
             "Match the camera pitch and perspective, local materials, weathering, restrained value palette, and lighting of that place. "
@@ -735,6 +747,27 @@ def cli_failure_status(root, settled):
     return {"blocked": 25, "generated": 26}.get(state, 24) if type(state) is str else 24
 
 
+def prop_pair_reference(data, root, digest):
+    directory = root / "references"
+    directory.mkdir(exist_ok=True, mode=0o700)
+    entries, total = [], 0
+    for role, ref in (("prop-geometry", data["reference"]), ("environment", data["environmentReference"])):
+        if type(ref) is not dict or set(ref) != {"assetId", "sha256", "base64"} or type(ref["base64"]) is not str or len(ref["base64"]) > 4*((_IMAGE_LIMIT+2)//3):
+            raise ValueError("IMAGE_NATIVE_REFERENCE_INVALID")
+        raw = base64.b64decode(ref["base64"], validate=True)
+        checksum = hashlib.sha256(raw).hexdigest()
+        total += len(raw)
+        if total > _IMAGE_LIMIT or not 33 <= len(raw) or not raw.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") or ref["sha256"] != checksum or ref["assetId"] != checksum+".png":
+            raise ValueError("IMAGE_NATIVE_REFERENCE_INVALID")
+        dest = directory/(checksum+".png")
+        if not dest.exists():
+            with dest.open("xb") as out:
+                out.write(raw)
+        entries.append({"localPath":str(dest), "npcId":role, "mainPortraitAssetId":dest.name,
+                        "portraitEntryHash":digest([role, checksum]), "sha256":checksum})
+    manifest = {"references":entries}
+    return {**manifest,"manifestHash":digest(manifest)}
+
 def prepare_reference(data, pairs, root, *, green_prop=False, background=False):
     if "reference" not in data:
         return None
@@ -943,6 +976,8 @@ def run(session, call, path, expected):
                            if mode == "render-npc-spritesheet" else data)
         if mode == "render-npc-spritesheet-frame-redraw":
             manifest = npc_sprite_frame_redraw_refs(data, root, digest)
+        elif green_prop and "environmentReference" in data:
+            manifest = prop_pair_reference(data, root, digest)
         elif mode == "render-cinematic-source" and data.get("referenceContext", {}).get("images"):
             manifest = cinematic_source_refs(data, root, digest)
         else:
