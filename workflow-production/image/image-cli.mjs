@@ -7,7 +7,7 @@ import {createImageSlot,imageSlotIdentity} from './image-slot.mjs';
 import {detectLostPortraitReadsFromPath} from './portrait-read-owner.mjs';
 import {imageOperations} from './worker.mjs';
 import {propBaseOperations} from './prop-base-worker.mjs';
-import {sourceType,backgroundSourceType,uiOperations} from './cinematic-source-worker.mjs';
+import {sourceType,uiOperations} from './cinematic-source-worker.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {localPorts} from './local-ports.mjs';
 import {imageTick,parseImageArgs,startImageHeartbeat,imageHealth} from './image-runner.mjs';
@@ -51,7 +51,7 @@ try{
     result={state:health.ready?'draining':'not_ready',...(health.code?{code:health.code}:{})};
    }else{
    if(settings.mode==='run'&&!admissionSignal.aborted)recoverProductionReads(settings.dbPath,'image');
-   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcSpritesheetOperation,spriteRedrawOperation,sourceType,backgroundSourceType,...Object.keys(propBaseOperations),...uiOperations]))
+   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcSpritesheetOperation,spriteRedrawOperation,sourceType,...Object.keys(propBaseOperations),...uiOperations]))
     console.log(JSON.stringify({service:serverName,...failure}));
    result=await imageTick({...settings,pds,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderUiAsset,renderSpriteSheet,renderSpriteFrame,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
    }

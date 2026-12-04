@@ -27,7 +27,6 @@ const uiRoutes=Object.freeze({'npc.portrait.eight-way':{path:'/v1/npcs/ownership
 const routes={...uiRoutes,
  'npc.animation.spritesheet.frame.redraw.render':{path:spriteRedrawPath,schema:'workflow.npc-spritesheet-frame-redraw.v1'},
  'npc.animation.spritesheet.render':{path:npcSpritesheetPath,schema:'workflow.npc-spritesheet-write.v1'},...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),
- 'background.source.generate':{path:backgroundSourcePath,schema:'workflow.background-source-write.v1'},
  'cinematic.source.generate':{path:cinematicSourcePath,schema:'workflow.cinematic-source-write.v1'},
  'prop.generate.base':{path:propBasePath,schema:'workflow.prop-stage.v1'},
  'prop.generate.pixel-source':{path:propBasePath,schema:'workflow.prop-stage.v1'},
@@ -119,9 +118,6 @@ export function localPorts({transport=requestLocalJson}={}){
   async readCinematicSource(claim,signal){
    return await transport({port:8030,path:cinematicSourcePath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:31*1024*1024});
   },
-  async readBackgroundSource(claim,signal){
-   return await transport({port:8030,path:backgroundSourcePath+'/read',method:'POST',body:{claim},deadline:5000,signal});
-  },
   readBackgroundChain(operation,claim,signal){
    return transport({port:8030,path:chainPath[operation]+'/read',method:'POST',body:{claim},deadline:20000,signal,responseLimit:24*1024*1024});
   },
@@ -139,14 +135,8 @@ export function localPorts({transport=requestLocalJson}={}){
   async publishCinematicSource(claim,artifact){
    return await transport({port:8030,path:cinematicSourcePath,method:'POST',body:{claim,artifact},deadline:120000});
   },
-  async publishBackgroundSource(claim,artifact){
-   return await transport({port:8030,path:backgroundSourcePath,method:'POST',body:{claim,artifact},deadline:120000});
-  },
   async reconcileCinematicSource(claim,signal){
    return await transport({port:8030,path:cinematicSourcePath+'/reconcile',method:'POST',body:{claim},deadline:10000,signal});
-  },
-  async reconcileBackgroundSource(claim,signal){
-   return await transport({port:8030,path:backgroundSourcePath+'/reconcile',method:'POST',body:{claim},deadline:10000,signal});
   },
   async readPropBase(claim,signal,withReference=false){
    return transport({port:8030,path:propBasePath+'/read',method:'POST',body:{claim},deadline:withReference?20000:5000,signal,responseLimit:withReference?12*1024*1024:128*1024,propBaseReference:withReference});

@@ -16,7 +16,6 @@ import {nextWorkflowTaskFromPath,markWorkflowTaskFailed} from './workflow-ready.
 export const sourceType='cinematic.source.generate',sourceSchema='ngs.cinematic-source-generate.v1';
 export const sourceKey='cinematic_source_generate';
 const projectId='binari',workerType='image',inputKeys=['title','prompt'];
-export const backgroundSourceType='background.source.generate';
 export const backgroundCineOperation='background.pixel.workflow.cinematic';
 export const backgroundOriginalOperation='background.pixel.workflow.original';
 export const backgroundSpiritualOperation='background.pixel.workflow.spiritual';
@@ -55,7 +54,6 @@ const sourceProfiles=Object.freeze({
  [backgroundOriginalOperation]:{type:backgroundChainType,schema:chainV2Schema,key:chainV2Keys[0],collection:'backgrounds',v2:'original'},
  [backgroundSpiritualOperation]:{type:backgroundChainType,schema:chainV2Schema,key:chainV2Keys[1],collection:'backgrounds',v2:'spiritual'},
  [backgroundDraftOperation]:{type:backgroundChainType,schema:backgroundChainSchema,key:chainKeys[1],collection:'backgrounds',chain:2},
- [backgroundSourceType]:{type:backgroundSourceType,schema:'ngs.background-source-generate.v1',key:'background_source_generate',collection:'backgrounds'}
 });
 const backgroundLims={title:120,timeOfDay:80,season:80,mood:160,color:120,location:160,requirements:900,additionalNotes:900};
 const backgroundLabels={timeOfDay:'시간대',season:'계절',mood:'분위기',color:'주조색',location:'장소',requirements:'필수 요청 사항',additionalNotes:'추가 요청 사항'};
@@ -263,7 +261,7 @@ function candidate(db,t,stamp){
   AND t.task_id=? AND t.official_request_id=? AND ${running?"t.status='running' AND t.updated_at=?":workflowTaskEligibleSql(db,'t')}`)
   .get(...(t.profile.named?[projectId,t.profile.type,t.profile.schema,productionSchema,namedPortraitDirectSchema,workerType,t.profile.type,t.profile.key]:t.profile.chain===2?[projectId,t.profile.type,t.profile.schema,chainV2Schema,workerType,t.profile.type,t.profile.key]:args(t.profile)),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
  if(!row)return null;
- const p=JSON.parse(row.payload),background=t.profile.type===backgroundSourceType||Boolean(t.profile.chain||t.profile.v2);
+ const p=JSON.parse(row.payload),background=Boolean(t.profile.chain||t.profile.v2);
  if(t.profile.eight){
   const wire=validateEight(p,projectId),expected=eightInputs(p).find(x=>x.key===t.profile.key);
   require(wire===row.payload&&sha(wire)===row.payload_sha256&&expected&&
@@ -365,13 +363,12 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
  reconcileDelays=[0,1000,2000,4000,8000,10000,15000,20000]}){
  const profile=Object.hasOwn(sourceProfiles,operation)?sourceProfiles[operation]:null;
  require(profile!==null);
- const background=operation===backgroundSourceType||Boolean(profile.chain||profile.v2);
+ const background=Boolean(profile.chain||profile.v2);
  if(profile.chain||profile.v2){
   const originalPds=pds;
   pds={readCinematicSource:(...a)=>originalPds.readBackgroundChain(operation,...a),readCinematicConcept:originalPds.readCinematicConcept,
    publishCinematicSource:(...a)=>originalPds.publishBackgroundChain(operation,...a),reconcileCinematicSource:(...a)=>originalPds.reconcileBackgroundChain(operation,...a)};
- }else if(background)pds={readCinematicSource:pds.readBackgroundSource,readCinematicConcept:pds.readCinematicConcept,
-  publishCinematicSource:pds.publishBackgroundSource,reconcileCinematicSource:pds.reconcileBackgroundSource};
+ }
  require(typeof pds?.readCinematicSource==='function'&&typeof pds?.readCinematicConcept==='function'&&typeof pds?.publishCinematicSource==='function'&&typeof renderCinematicSource==='function','CINEMATIC_SOURCE_PORT_REQUIRED');
  if(signal?.aborted)return {state:'not_claimable',taskId};
  assertDatabasePath(dbPath);
