@@ -510,6 +510,19 @@ test('vision workflow does not fall back to pixel or infer an alternate spiritua
  assert.equal(result.diagnostic.reason,'BACKGROUND_SOURCE_PIN_MISMATCH');
 });
 
+test('vision edit never publishes if the completed original reference changes during rendering',async t=>{
+ const f=visionFixture(t);
+ assert.equal((await f.run('original',async()=>f.original)).state,'completed');
+ f.pds.publishBackgroundChain=async()=>assert.fail('publication attempted after reference changed');
+ const result=await f.run('spiritual',async()=>{
+  f.db.prepare('UPDATE workflow_tasks SET result_ref=? WHERE task_id=?')
+   .run(f.resultRef(f.spiritual),f.taskFor('background_original'));
+  return f.spiritual;
+ });
+ assert.equal(result.state,'failed');
+ assert.equal(result.diagnostic.reason,'CINEMATIC_SOURCE_CLAIM_CHANGED');
+});
+
 const cinematicRefFixture=()=>{
  const characters=[{npcId:'npc.gyeol-r2-human',portraitSha256:sha(png)},
    {npcId:'npc.gyeol-r2-weasel',portraitSha256:sha(image(760))}];
