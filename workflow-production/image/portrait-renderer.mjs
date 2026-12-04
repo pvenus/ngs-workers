@@ -92,14 +92,16 @@ export function createPropImageRenderer(config){
   const hasReference=input!=null&&Object.hasOwn(input,'reference');
   const hasProfile=input!=null&&Object.hasOwn(input,'presentationProfile');
   const ref=input?.reference;
+  const environment=Object.hasOwn(input??{},'referenceKind');
   const pixelSource=green&&input?.presentationProfile==='spirit-v2'&&input.lane==='pixel'&&hasReference;
-  if(!exact(input,['projectId','propId','state','lane','intent','sources','contextSha256',...(green?['background']:[]),...(hasReference?['reference']:[]),...(hasProfile?['presentationProfile']:[])])||
+  if(!exact(input,['projectId','propId','state','lane','intent','sources','contextSha256',...(green?['background']:[]),...(hasReference?['reference']:[]),...(hasProfile?['presentationProfile']:[]),...(environment?['referenceKind']:[])])||
+     (environment&&(!hasReference||input.referenceKind!=='environment'||input.lane!=='detail'))||
      (hasProfile&&(!green||!['spirit-v1','spirit-v2'].includes(input.presentationProfile)))||
      (hasReference&&(!green||!exact(ref,['assetId','sha256','base64'])||
       typeof ref.sha256!=='string'||!/^[a-f0-9]{64}$/u.test(ref.sha256)||ref.assetId!==ref.sha256+'.png'||
       typeof ref.base64!=='string'||!ref.base64.length||ref.base64.length>Math.ceil(8*1024*1024/3)*4))||
      (green&&(input.background!=='green-screen.v1'||input.state!=='base'||input.lane!=='detail'&&!pixelSource)))throw fail('PROP_IMAGE_INPUT_INVALID');
-  const {sources,contextSha256,background,reference,presentationProfile,...request}=input;
+  const {sources,contextSha256,background,reference,presentationProfile,referenceKind,...request}=input;
   preparePropImageInput({...request,schemaVersion:propImageRequestSchema,designContextSha256:contextSha256},
    {schemaVersion:propDesignContextSchema,projectId:input.projectId,sources,contextSha256},
    {formalBase:input.state==='base'&&(input.lane==='detail'||pixelSource)});

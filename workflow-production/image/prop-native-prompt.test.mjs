@@ -43,6 +43,16 @@ for phrase in phrases:
  prompt=fn(request)
  assert phrase in prompt.split('[3 Exact request]')[-1] and material in prompt and '#00FF00' not in prompt and md in prompt
  assert request==original
+environment={**request,'background':'green-screen.v1','reference':{},'referenceKind':'environment'}
+prompt=fn(environment)
+assert 'ENVIRONMENT / LOCATION' in prompt and 'Omit the rest of the scene' in prompt
+assert 'exact visual basis of this variant' not in prompt and '#00FF00' in prompt
+standard=fn({k:v for k,v in environment.items() if k!='referenceKind'})
+assert 'exact visual basis of this variant' in standard and 'ENVIRONMENT / LOCATION' not in standard
+for bad in [{**environment,'lane':'pixel'},{k:v for k,v in environment.items() if k!='reference'}]:
+ try: fn(bad)
+ except ValueError: pass
+ else: raise AssertionError('invalid environment binding')
 print('ok')
 `,native],{encoding:'utf8'});
  assert.equal(output.trim(),'ok');

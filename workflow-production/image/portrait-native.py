@@ -383,11 +383,13 @@ def prop_image_prompt(data):
     green = type(data) is dict and "background" in data
     has_reference = type(data) is dict and "reference" in data
     has_profile = type(data) is dict and "presentationProfile" in data
+    environment = type(data) is dict and "referenceKind" in data
     pixel_source = green and has_reference and data.get("presentationProfile") == "spirit-v2" and data.get("lane") == "pixel"
     if (type(data) is not dict or set(data) !=
             ({"projectId", "propId", "state", "lane", "intent", "sources", "contextSha256"} |
              ({"background"} if green else set()) | ({"reference"} if has_reference else set()) |
-             ({"presentationProfile"} if has_profile else set())) or
+             ({"presentationProfile"} if has_profile else set()) | ({"referenceKind"} if environment else set())) or
+            (environment and (not has_reference or data["referenceKind"] != "environment" or data["lane"] != "detail")) or
             (has_profile and (not green or data["presentationProfile"] not in ("spirit-v1", "spirit-v2"))) or
             (has_reference and not green) or
             (green and (data["background"], data["state"], data["lane"]) != ("green-screen.v1", "base", "pixel" if pixel_source else "detail")) or
@@ -453,6 +455,14 @@ def prop_image_prompt(data):
         "specified parts and counts. If the request adds or removes bells, do not redesign the body or remaining bells. "
         "Replace the reference background with the required flat green, without retaining its transparency or background. "
     ) if has_reference else ""
+    if environment:
+        preserve = (
+            "The attached image is an ENVIRONMENT / LOCATION reference, not a source prop or a composition to copy. "
+            "Match the camera pitch and perspective, local materials, weathering, restrained value palette, and lighting of that place. "
+            "Invent only the requested standalone object as if it belongs there. If the desired prop already appears in the scene, "
+            "use it for proportion and fit but still isolate only the requested object. Omit the rest of the scene and all neighboring objects. "
+            "Place it on the required production chroma canvas, not inside the reference scene. "
+        )
     if pixel_source:
         subject = (
             "Redraw one isolated prop on an opaque 1536×1024 landscape RGB PNG. "
