@@ -26,7 +26,7 @@ export function sequenceCheckpoints(root,{npc=false}={}){
   (npc?Number.isSafeInteger(n)&&n>=2&&n<=96:[8,45].includes(n)||n===17&&m.masterFps===16);
  const encodedRef=c=>(npc?'npc':'background')+'.transient.'+sha(canonical(c));
  const checked=async (requestId,variant,create=false)=>{
-  need(identity.test(requestId)&&(npc?/^motion_[a-f0-9]{16}_(?:n|ne|e|se|s|sw|w|nw)$/u.test(variant):['cinematic','pixel','spiritual'].includes(variant)));
+  need(identity.test(requestId)&&(npc?/^motion_[a-f0-9]{16}_(?:n|ne|e|se|s|sw|w|nw)$/u.test(variant):['normal','cinematic','pixel','spiritual'].includes(variant)));
   const parent=join(root,requestId), branch=join(parent,variant);
   for(const path of [root,parent,branch]){
    if(create)try{await mkdir(path,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}

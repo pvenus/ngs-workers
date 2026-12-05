@@ -192,9 +192,12 @@ export function createNpcSpriteFrameRenderer(config){
 export function createCinematicSourceRenderer(config){
  const pinned=options(config);
  return async (input,{signal}={})=>{
-  const {reference,cinematic,backgroundStage,spiritual,...scene}=input??{};
+  const {reference,cinematic,backgroundStage,spiritual,backgroundWorkflow,...scene}=input??{};
   const background=validBackgroundRenderInput(scene);
   const staged=Object.hasOwn(input??{},'backgroundStage');
+  if(Object.hasOwn(input??{},'backgroundWorkflow')&&
+    (backgroundWorkflow!=='vision'||!['original','spiritual'].includes(backgroundStage)))
+   throw fail('BACKGROUND_RENDER_STAGE_INVALID');
   if(staged&&(!background||!['original','spiritual','pixel'].includes(backgroundStage)||cinematic||
     (backgroundStage==='spiritual'?!validSpiritualDesign(spiritual):spiritual!==undefined)||
     (backgroundStage!=='original'&&!reference))||!staged&&spiritual!==undefined)throw fail('BACKGROUND_RENDER_STAGE_INVALID');

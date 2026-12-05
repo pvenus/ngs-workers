@@ -8,8 +8,8 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {crc32,deflateSync} from 'node:zlib';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {imageTick,parseImageArgs} from './image-runner.mjs';
-import {sourceType,sourceSchema,sourceKey,cinematicDesignId,selectCinematicDesign,backgroundDesignId,validBackgroundRenderInput,runUiAssetFromPath} from './cinematic-source-worker.mjs';
+import {imageTick,parseImageArgs,selectImageTasks} from './image-runner.mjs';
+import {sourceType,sourceSchema,sourceKey,cinematicDesignId,selectCinematicDesign,backgroundDesignId,validBackgroundRenderInput,runUiAssetFromPath,runCinematicSourceFromPath} from './cinematic-source-worker.mjs';
 
 const input={title:'빈 마루',prompt:'저녁의 마당, 바람에 흔들리는 한 점의 불빛.'};
 const title='시네마틱 영상 디자인',markdown='# '+title+'\n\n## 먹선과 형태\n\n마른 붓의 굵은 먹선과 큰 여백.\n';
@@ -378,6 +378,7 @@ test('v2 pins the selected scene and gives spiritual and pixel independent copie
  });
  const operations=['original','spiritual','draft'],assets=[original,spiritual,draft];
  const rendered=[];
+ assert.deepEqual(selectImageTasks(f.dbPath),[],'retired pixel workflow is not dispatched');
  const pds={readCinematicConcept:async()=>snapshot,
   readBackgroundChain:async operation=>{
    if(operation.endsWith('.original'))return {...taskInput,sceneReference:{sha256:sourceSceneSha256,base64:backgroundPng.toString('base64')}};
@@ -390,8 +391,8 @@ test('v2 pins the selected scene and gives spiritual and pixel independent copie
  };
  // Verify pixel + polish don't wait for the other rendering branch.
  for(const idx of [0,2]){
-  const result=await imageTick({...f,mode:'execute',operation:type+'.'+operations[idx],officialRequestId,taskId:taskFor(keys[idx]),
-   pds,renderCinematicSource},{check:safeCheck});
+  const result=await runCinematicSourceFromPath({...f,operation:type+'.'+operations[idx],officialRequestId,taskId:taskFor(keys[idx]),
+   pds,renderCinematicSource});
   assert.equal(result.state,'completed',JSON.stringify(result));assert.equal(result.resultRef,resultRef(assets[idx]));
  }
  const failed=await runBackgroundPixel({...f,officialRequestId,taskId:taskFor(keys[3]),pds:{
@@ -406,7 +407,7 @@ test('v2 pins the selected scene and gives spiritual and pixel independent copie
   read:async()=>({...taskInput,sourceSha256:sha(draft)}),asset:async()=>draft,
   publish:async()=>({ok:true,resultRef:resultRef(final)})},render:async (bytes,_sha,_signal,options)=>{assert.deepEqual(bytes,draft);assert.equal(options.normalize,true);return final;}});
  assert.equal(polished.state,'completed',JSON.stringify(polished));
- const spirit=await imageTick({...f,mode:'execute',operation:type+'.spiritual',officialRequestId,taskId:taskFor(keys[1]),pds,renderCinematicSource},{check:safeCheck});
+ const spirit=await runCinematicSourceFromPath({...f,operation:type+'.spiritual',officialRequestId,taskId:taskFor(keys[1]),pds,renderCinematicSource});
  assert.equal(spirit.state,'completed',JSON.stringify(spirit));
  assert.deepEqual(rendered.map(c=>[c.backgroundStage,c.reference.sha256]),[['original',sourceSceneSha256],['pixel',sha(original)],['spiritual',sha(original)]]);
  assert.match(rendered[0].prompt,/물웅덩이/);assert.doesNotMatch(rendered[0].prompt,/붉은 안개/);
@@ -430,6 +431,96 @@ print(json.dumps([p.background_source_prompt(x) for x in json.load(sys.stdin)],e
  assert.match(pixelPrompt,/640×360 logical grid/);
  assert.match(spiritPrompt,/Change the palette, lighting and atmosphere/);
  assert.ok(spiritPrompt.includes(spiritMarkdown));
+});
+
+function visionFixture(t,{extra=false,omitSpiritual=false,sourceSceneSha256=null}={}){
+ const type='background.vision.workflow',schema='ngs.background-vision-workflow.v1';
+ const opts={title:'폐가 V1',timeOfDay:'저녁',season:'가을',mood:'적막',color:'흑청색',location:'한옥',
+  requirements:'비워 둔 낮은 동선',additionalNotes:'',...(omitSpiritual?{}:{spiritualRequirements:'마른 먹의 기척'})};
+ const f=fixture(t,opts,true);
+ const taskInput={...opts,sourceSceneSha256};
+ const payload=canonical({schemaVersion:schema,projectId:'binari',...opts,...(sourceSceneSha256?{sourceSceneSha256}:{})});
+ const taskFor=key=>'workflow.task.'+sha(canonical([officialRequestId,key]));
+ const resultRef=bytes=>'binari/cinematics/backgrounds/'+sha(bytes)+'.json';
+ f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(type,schema,payload,sha(payload));
+ f.db.prepare('DELETE FROM workflow_tasks').run();
+ const operation=variant=>type+'.'+variant;
+ const keys=['background_original','background_spiritual',...(extra?['background_pixel_generate']:[])];
+ for(const [i,key] of keys.entries())f.db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,?,NULL,2,?,'pending',0,NULL,NULL)")
+  .run(taskFor(key),officialRequestId,key,type,'image',canonical(taskInput),i?taskFor(keys[0]):null);
+ const snapshot=concept(),spiritMarkdown='# 영적 시야 배경 디자인\n\n검은 건필 먹선';
+ snapshot.document.hierarchy.groups[0].categoryIds.push(backgroundDesignId,'category.add.a0e8220bcf67b2be3252ecd122ec299b');
+ snapshot.document.sections.push({id:backgroundDesignId,title:'배경 디자인 설계',fields:[{id:'content',value:'# 배경 디자인 설계\n\n흑연과 푸른 파스텔'}]},
+  {id:'category.add.a0e8220bcf67b2be3252ecd122ec299b',title:'영적 시야 배경 디자인',fields:[{id:'content',value:spiritMarkdown}]},
+  {id:'expression',fields:[{id:'visualStyle',value:{schemaVersion:'ngs.character-style-contract.v1',style:'unwanted generic pixel style'}},
+    {id:'visualProhibitions',value:{schemaVersion:'ngs.character-style-constraints.v1'}}]});
+ const original=backgroundPng,rows=Buffer.alloc(1024*(1536*3+1));rows[1]=43;
+ const spiritual=image(1024,rows);
+ const pds={capability:async()=>true,readCinematicConcept:async()=>snapshot,
+  readBackgroundChain:async op=>op.endsWith('.original')?taskInput:{...taskInput,sourceSha256:sha(original),base64:original.toString('base64')},
+  publishBackgroundChain:async(_,__,artifact)=>({ok:true,resultRef:'binari/cinematics/backgrounds/'+artifact.sha256+'.json'})};
+ const run=(variant,renderCinematicSource)=>imageTick({...f,mode:'execute',operation:operation(variant),officialRequestId,
+  taskId:taskFor('background_'+variant),pds,renderCinematicSource},{check:safeCheck});
+ return {...f,keys,pds,run,taskFor,resultRef,operation,original,spiritual};
+}
+
+test('vision workflow accepts exactly two image stages, then renders from the exact completed nonvision result',async t=>{
+ const f=visionFixture(t), rendered=[];
+ const render=async data=>{rendered.push(data);return data.backgroundStage==='original'?f.original:f.spiritual;};
+ assert.deepEqual(selectImageTasks(f.dbPath).map(x=>x.operation),[f.operation('original')]);
+ assert.equal((await f.run('spiritual',render)).state,'not_claimable');
+ assert.equal((await f.run('original',render)).resultRef,f.resultRef(f.original));
+ assert.deepEqual(selectImageTasks(f.dbPath).map(x=>x.operation),[f.operation('spiritual')]);
+ assert.equal((await f.run('spiritual',render)).resultRef,f.resultRef(f.spiritual));
+ assert.deepEqual(selectImageTasks(f.dbPath),[]);
+ assert.deepEqual(rendered.map(x=>[x.backgroundStage,x.backgroundWorkflow,x.reference?.sha256]),
+  [['original','vision',undefined],['spiritual','vision',sha(f.original)]]);
+ assert.match(rendered[0].prompt,/비워 둔 낮은 동선/);
+ assert.doesNotMatch(rendered[0].prompt,/마른 먹의 기척/);
+ assert.match(rendered[1].prompt,/마른 먹의 기척/);
+ const helper=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ const script=`
+import importlib.util,json,sys
+m=importlib.util.spec_from_file_location("native",sys.argv[1])
+p=importlib.util.module_from_spec(m);m.loader.exec_module(p)
+print(json.dumps([p.background_source_prompt(x) for x in json.load(sys.stdin)],ensure_ascii=False))
+`;
+ const native=spawnSync('/usr/bin/python3',['-B','-c',script,helper],{input:JSON.stringify(rendered),encoding:'utf8'});
+ assert.equal(native.status,0,native.stderr);
+ const [originalPrompt,spiritualPrompt]=JSON.parse(native.stdout);
+ assert.match(originalPrompt,/graphite contours.*cool-blue pastel/);
+ assert.match(spiritualPrompt,/charcoal-black.*dry-brush ink/);
+ assert.match(spiritualPrompt,/검은 건필 먹선/);
+ assert.doesNotMatch(spiritualPrompt,/푸른 파스텔/);
+ for (const p of [originalPrompt,spiritualPrompt])assert.doesNotMatch(p,/unwanted generic pixel style|640×360/);
+});
+
+test('vision workflow does not fall back to pixel or infer an alternate spiritual reference',async t=>{
+ for(const options of [{extra:true},{omitSpiritual:true}]){
+  const f=visionFixture(t,options);
+  await assert.rejects(f.run('original',()=>assert.fail('invalid graph rendered')),/CINEMATIC_SOURCE_CLAIM_BINDING/);
+ }
+ const f=visionFixture(t);
+ const other={sourceSha256:sha(f.spiritual),base64:f.spiritual.toString('base64')};
+ assert.equal((await f.run('original',async()=>f.original)).state,'completed');
+ const read=f.pds.readBackgroundChain;
+ f.pds.readBackgroundChain=async op=>({...await read(op),...other});
+ const result=await f.run('spiritual',()=>assert.fail('alternate reference rendered'));
+ assert.equal(result.state,'failed');
+ assert.equal(result.diagnostic.reason,'BACKGROUND_SOURCE_PIN_MISMATCH');
+});
+
+test('vision edit never publishes if the completed original reference changes during rendering',async t=>{
+ const f=visionFixture(t);
+ assert.equal((await f.run('original',async()=>f.original)).state,'completed');
+ f.pds.publishBackgroundChain=async()=>assert.fail('publication attempted after reference changed');
+ const result=await f.run('spiritual',async()=>{
+  f.db.prepare('UPDATE workflow_tasks SET result_ref=? WHERE task_id=?')
+   .run(f.resultRef(f.spiritual),f.taskFor('background_original'));
+  return f.spiritual;
+ });
+ assert.equal(result.state,'failed');
+ assert.equal(result.diagnostic.reason,'CINEMATIC_SOURCE_CLAIM_CHANGED');
 });
 
 const cinematicRefFixture=()=>{

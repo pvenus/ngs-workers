@@ -20,7 +20,6 @@ import {createPostprocessRenderer} from './postprocess-provider.mjs';
 import {probePresetEncoder} from './preset-video-artifact.mjs';
 import {presetPostprocessPorts,fixedMotionHttp} from './preset-video-ports.mjs';
 import {choosePresetPostprocess,runPresetPostprocessFromPath} from './preset-video-postprocess.mjs';
-import {backgroundPixelPorts,createBackgroundPixelRenderer,nextBackgroundPixel,runBackgroundPixel} from './background-pixel-worker.mjs';
 import {propStagePorts} from './prop-stage-ports.mjs';
 import {createPropDerivationRenderer} from './prop-derivation-provider.mjs';
 import {nextPropDerivationFromPath,runPropDerivationFromPath} from './prop-derivation-worker.mjs';
@@ -42,12 +41,11 @@ async function main(){
  const sequence=cinematicSequencePorts(local),checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints');
  const pds=postprocessPorts(),presetPds=presetPostprocessPorts(),spritePds=spritePostprocessPorts(),spriteEditPds=spriteEditPorts();
  const propPds=propStagePorts();
- const bgPds=backgroundPixelPorts();
  const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts(),productionPds=productionPorts();
  const scalePds=npcAnimationScalePorts((path,{body,signal,maxJsonBytes,timeout})=>fixedMotionHttp(path,{
   body,signal,limit:maxJsonBytes,timeout,type:'application/json',
  }).then(bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))));
- let render,renderProp,renderBG,renderCrop,renderProduction,renderScale,renderSequencePixel;
+ let render,renderProp,renderCrop,renderProduction,renderScale,renderSequencePixel;
  void readFile(options.configPath,'utf8').then(raw=>{
   const python=JSON.parse(raw).FRAME_ALPHA_PYTHON;
   if(isAbsolute(python??''))renderSequencePixel=createReferencePaletteCorrection(python);
@@ -55,7 +53,6 @@ async function main(){
  void createNpcAnimationDownscaler(options.configPath).then(value=>{renderScale=value;}).catch(()=>{});
  void createProductionPostRenderer(options.configPath).then(value=>{renderProduction=value;}).catch(()=>{});
  void createCinematicCropRenderer(options).then(value=>{renderCrop=value;}).catch(()=>{});
- void createBackgroundPixelRenderer(options).then(value=>{renderBG=value;}).catch(()=>{});
  // Existing NPC alpha/pixel setup never blocks or becomes a dependency of the
  // new CPU-only lane. This promise validates paths only; no GPU is loaded.
  void createPostprocessRenderer({...options,pds}).then(value=>{render=value;}).catch(()=>{});
@@ -78,7 +75,6 @@ async function main(){
     const [[frames,portraits],motion,props]=await Promise.all([
      render?Promise.all([pds.capability(),pds.capabilityPortrait()]):[false,false],motionCheck,renderProp?propPds.capabilities(stop.signal):null
     ]);
-    const bgReady=Boolean(renderBG)&&await bgPds.ready(stop.signal);
     const cropReady=Boolean(renderCrop)&&await cropPds.ready(stop.signal);
     const effectReady=await effectPds.ready(stop.signal);
     const scaleJob=renderScale&&!stop.signal.aborted?nextNpcAnimationScale(options.dbPath,'down'):null;
@@ -89,7 +85,7 @@ async function main(){
     const npcFinish=renderScale&&nextNpcStage(options.dbPath,'finish');
     const spriteEdit=nextSpriteEdit(options.dbPath);
     const spriteFinish=renderScale&&nextSpritePostprocess(options.dbPath);
-    ready=frames||portraits||motion||Boolean(props)||bgReady||cropReady||effectReady||productionReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
+    ready=frames||portraits||motion||Boolean(props)||cropReady||effectReady||productionReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;
     const available=!stop.signal.aborted;
@@ -111,12 +107,10 @@ async function main(){
      const propMode={stillOnly:true,appendEnabled:Boolean(props)};
      const prop=available&&!target&&!preset&&props&&nextPropDerivationFromPath(options.dbPath,propMode);
      const pack=available&&!target&&!preset&&!prop&&props&&nextPropPackageFromPath(options.dbPath,propMode);
-     const bg=available&&bgReady&&!target&&!preset&&nextBackgroundPixel(options.dbPath);
      const scale=available&&scaleReady&&scaleJob;
-     const crop=available&&cropReady&&!target&&!preset&&!bg&&nextCinematicCrop(options.dbPath);
+     const crop=available&&cropReady&&!target&&!preset&&nextCinematicCrop(options.dbPath);
      result=target?await runPostprocessFromPath({...options,...target,pds,render,signal:stop.signal}):
       preset?await runPresetPostprocessFromPath({...options,...preset,pds:presetPds,signal:stop.signal}):
-      bg?await runBackgroundPixel({...options,...bg,pds:bgPds,render:renderBG,signal:stop.signal}):
       crop?await runCinematicCrop({...options,...crop,pds:cropPds,render:renderCrop,signal:stop.signal}):
       scale?await runNpcAnimationScale({...options,...scale,mode:'down',ports:scalePds,render:renderScale,signal:stop.signal}):
             prop?await runPropDerivationFromPath({...options,...prop,pds:propPds,render:renderProp,signal:stop.signal,...propMode}):
