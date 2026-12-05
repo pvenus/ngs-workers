@@ -36,7 +36,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.task_key===stageKey(i)&&taskId===singleId(officialRequestId,i,l.id)&&
    r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
-  return {r,single:true,p:{...l,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,reuse:i===0?parent.reference:null,p:{...l,index:i,parentId:officialRequestId,title:parent.title,
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
  const p=validateLayer(layerImageType,JSON.parse(r.payload),r.project_id);
@@ -66,9 +66,9 @@ export function layerPrompt(p){
   'Use soft painterly large value shapes and shared palette, lighting, brushwork and edge hierarchy. '+
   (p.index===0?'Paint the complete camera and art-direction reference. It is a visual guide for three new coordinated environment paintings, not an image to cut apart. ':
    'Paint one new companion environment layer from scratch. Use the attached original as a reference for projection, horizon, scene direction, palette, light and brushwork. Do not extract, mask, trace, clone pixels, or replicate the original object silhouettes and exact placement. Invent compatible scenery restricted to this depth and keep composition compatible when the layers are combined. Do not duplicate a large object at multiple depths or bake separate gameplay props into the environment. '+
-   (depthPurpose[p.role]??'')+' ')+
+   (p.id?.startsWith('far-')&&p.role==='middle'?'Keep this companion in the distance; paint a new subordinate hill or remote terrain layer without playable foreground. ':depthPurpose[p.role]??'')+' ')+
   (['original','far'].includes(p.role)?'Keep the backing opaque. ':'Keep true empty alpha outside the artwork. ')+
-  'Do not bake shader effects or render sprites, overlays or writing. Layer brief: '+p.direction;
+  'Do not bake dramatic darkening, blur, shader effects, or reduced output resolution into the source art. Do not render sprites, overlays or writing. Layer brief: '+p.direction;
 }
 
 function publicationMatches(receipt,p,expectedHash){
@@ -104,20 +104,24 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
   try{
    const bound=await pds.readBackgroundLayer(claim,signal);
    const {design,reference}=bound??{};
+   const reuse=claimed.reuse;
    if(single){
     expect(bound?.input&&Object.entries(p).every(([k,v])=>bound.input[k]===v));
     p=validateLayer(layerImageType,bound.input,'binari');
    }
    expect((single||canonical(bound?.input??null)===claimed.r.payload)&&design?.categoryId===p.masterConceptId&&
     design.sha256===p.masterSha256&&typeof design.markdown==='string'&&sha(design.markdown)===design.sha256);
-   if(p.index){
-    expect(keyset(reference,['sha256','assetId','base64'])&&reference.sha256===p.originalSha256&&
-     reference.assetId===p.originalSha256+'.png'&&typeof reference.base64==='string'&&reference.base64.length<=24*1024*1024);
+   const expectedRef=reuse?.sha256??p.originalSha256;
+   let referenceBytes;
+   if(p.index||reuse){
+    expect(keyset(reference,['sha256','assetId','base64'])&&reference.sha256===expectedRef&&
+     reference.assetId===expectedRef+'.png'&&typeof reference.base64==='string'&&reference.base64.length<=24*1024*1024);
     const raw=Buffer.from(reference.base64,'base64'),shape=backgroundPngShape(raw);
-    expect(sha(raw)===p.originalSha256&&shape.width===2560&&shape.height===1440);
+    expect(sha(raw)===expectedRef&&shape.width===2560&&shape.height===1440);
+    referenceBytes=raw;
    }else expect(reference===undefined);
    current();signal?.throwIfAborted();
-   const png=await renderBackgroundLayer({title:p.title,prompt:layerPrompt(p),design,role:p.role,originalSha256:p.originalSha256,
+   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:layerPrompt(p),design,role:p.role,originalSha256:p.originalSha256,
     ...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};
    expect(width===2560&&height===1440&&encoded.sha256!==p.originalSha256);
