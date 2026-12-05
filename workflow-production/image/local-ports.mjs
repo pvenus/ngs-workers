@@ -16,6 +16,7 @@ export const propBasePath='/v1/props/ownership/workflow-stage';
 export const propImagePath='/v1/props/ownership/workflow-image';
 export const heartbeatPath='/api/service-heartbeat';
 const cinematicSourcePath='/v1/cinematics/ownership/workflow-source';
+const layerPath='/v1/background-layers/ownership/workflow';
 const backgroundSourcePath='/v1/cinematics/ownership/workflow-background';
 const chainPath=Object.freeze({
  'background.pixel.workflow.cinematic':backgroundSourcePath+'-cinematic-source',
@@ -83,6 +84,11 @@ export function localPorts({transport=requestLocalJson}={}){
  return {
   async capability(signal,operation='npc.preset'){
    try{
+    if(operation==='background.layer.image'){
+     const data=await transport({port:8030,path:layerPath+'/readiness',method:'GET',deadline:5000,signal});
+     return exact(data,['capability','createEnabled','updateEnabled'])&&data.capability==='workflow.background-layer-write.v1'&&
+      (data.createEnabled===true||data.updateEnabled===true);
+    }
     if(!Object.hasOwn(routes,operation))return false;
     const {path,schema}=routes[operation];
     const data=await transport({port:8030,path,method:'GET',deadline:5000,signal});
@@ -119,6 +125,15 @@ export function localPorts({transport=requestLocalJson}={}){
   },
   async readCinematicSource(claim,signal){
    return await transport({port:8030,path:cinematicSourcePath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:31*1024*1024});
+  },
+  readBackgroundLayer(claim,signal){
+   return transport({port:8030,path:layerPath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:24*1024*1024});
+  },
+  publishBackgroundLayer(claim,artifact){
+   return transport({port:8030,path:layerPath+'/publish',method:'POST',body:{claim,artifact},deadline:120000});
+  },
+  reconcileBackgroundLayer(claim,signal){
+   return transport({port:8030,path:layerPath+'/reconcile',method:'POST',body:{claim},deadline:20000,signal});
   },
   readBackgroundChain(operation,claim,signal){
    return transport({port:8030,path:chainPath[operation]+'/read',method:'POST',body:{claim},deadline:20000,signal,responseLimit:24*1024*1024});

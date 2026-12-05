@@ -52,7 +52,7 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
  let result;
  try{
   result=await bridge.call({mode,data:mode==='probe'?null:JSON.parse(payload)},
-    {signal,timeoutMs:mode==='probe'?15000:920000,maxReply:mode==='render-background-source'?24*1024*1024:12*1024*1024});
+    {signal,timeoutMs:mode==='probe'?15000:920000,maxReply:['render-background-source','render-background-layer'].includes(mode)?24*1024*1024:12*1024*1024});
  }catch(error){
   throw fail(error.message==='cancelled'?'WORKFLOW_IMAGE_CANCELLED':error.message==='timeout'
    ?'WORKFLOW_IMAGE_NATIVE_TIMEOUT':'WORKFLOW_IMAGE_NATIVE_UNCONFIRMED');
@@ -64,7 +64,7 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
  }
  if(typeof result.base64!=='string')throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
  const raw=Buffer.from(result.base64,'base64');
- if(raw.length>(mode==='probe'?3:mode==='render-background-source'?backgroundQhdBytes:maxPNG))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
+ if(raw.length>(mode==='probe'?3:['render-background-source','render-background-layer'].includes(mode)?backgroundQhdBytes:maxPNG))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
  return raw;
 }
 
@@ -222,5 +222,13 @@ export function createUiAssetRenderer(config){
  return async (input,{signal}={})=>{
   if(!validUiRenderInput(input))throw fail('UI_ASSET_INPUT_INVALID');
   return uiPng(await call(pinned,'render-ui-asset',Buffer.from(JSON.stringify(input)),signal));
+ };
+}
+
+export function createBackgroundLayerRenderer(config){
+ const pinned=options(config);
+ return async (input,{signal}={})=>{
+  const raw=await call(pinned,'render-background-layer',Buffer.from(JSON.stringify(input)),signal);
+  return resizeBackgroundQhd(raw,{providerRounding:true,preserveAlpha:!['original','far'].includes(input.role),signal});
  };
 }

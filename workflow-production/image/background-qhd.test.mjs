@@ -52,3 +52,30 @@ test('background postprocessor alone fits the raw draft and pins its original di
  assert.deepEqual(backgroundPngShape(result),{width:2560,height:1440});
  assert.ok(result.includes(Buffer.from('BackgroundPixelSourceSHA256\0'+digest)));
 });
+
+test('layer lane keeps QHD transparency without changing the existing opaque lane',async t=>{
+ const ffmpeg='/opt/homebrew/bin/ffmpeg';
+ try{await access(ffmpeg);}catch{return t.skip('local FFmpeg binding unavailable');}
+ const w=64,h=36;
+ const frame=Buffer.alloc(w*h*4);
+ for(let y=0;y<h;y++)for(let x=w/2;x<w;x++){
+  const i=(w*y+x)*4;
+  frame[i]=100;frame[i+1]=60;frame[i+2]=40;frame[i+3]=255;
+ }
+ const dir=await mkdtemp(join(tmpdir(),'ngs-layer-alpha-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const rgba=join(dir,'source.rgba'),png=join(dir,'source.png'),qhd=join(dir,'qhd.png');
+ await writeFile(rgba,frame);
+ await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pix_fmt','rgba','-video_size',w+'x'+h,'-i',rgba,'-frames:v','1','-threads','1',png]);
+ const input=await readFile(png);
+ await assert.rejects(resizeBackgroundQhd(input),/BACKGROUND_QHD_SOURCE_NOT_OPAQUE/);
+ const out=await resizeBackgroundQhd(input,{preserveAlpha:true});
+ assert.equal(out[25],6);
+ assert.deepEqual(backgroundPngShape(out),{width:2560,height:1440});
+ await writeFile(qhd,out);
+ const {stdout:alpha}=await run(ffmpeg,['-nostdin','-v','error','-i',qhd,'-frames:v','1','-vf','alphaextract','-pix_fmt','gray','-f','rawvideo','pipe:1'],
+   {encoding:'buffer',maxBuffer:2560*1440+4096});
+ assert.equal(alpha.length,2560*1440);
+ assert.equal(alpha[720*2560+500],0);
+ assert.equal(alpha[720*2560+2000],255);
+ assert.ok(alpha.indexOf(255,720*2560)>720*2560+1260);
+});

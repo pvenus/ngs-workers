@@ -1,0 +1,122 @@
+import {DatabaseSync} from 'node:sqlite';
+import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
+import {layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,validateLayer} from './background-layer-envelope.mjs';
+import {backgroundPngShape} from './background-qhd.mjs';
+import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
+import {assertDatabasePath,protectSchema,nextWorkflowTaskFromPath,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
+import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
+import {settleFailure} from './failure-state.mjs';
+
+export const backgroundLayerOperation=layerImageType;
+const workerType='image';
+const expect=(ok,message='BACKGROUND_LAYER_IMAGE_BINDING_INVALID')=>{if(!ok)throw Error(message);};
+const keyset=(v,keys)=>v&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+
+export const nextBackgroundLayerImage=dbPath=>nextWorkflowTaskFromPath(dbPath,
+ {workerType,taskType:layerImageType,taskKey:layerImageKey,predecessorKey:null});
+
+function candidate(db,{officialRequestId,taskId},stamp=null){
+ const r=db.prepare(`SELECT r.request_type,r.project_id,r.registered_at,r.schema_version,r.payload,r.payload_sha256,t.*
+   FROM workflow_runs r JOIN workflow_tasks t USING(official_request_id)
+   WHERE r.state='planned' AND r.reason IS NULL AND t.official_request_id=? AND t.task_id=? AND t.result_ref IS NULL
+   AND (? IS NULL AND ${workflowTaskEligibleSql(db,'t')} OR t.status='running' AND t.updated_at=?)`)
+  .get(officialRequestId,taskId,stamp,stamp);
+ if(!r)return null;
+ const p=validateLayer(layerImageType,JSON.parse(r.payload),r.project_id);
+ expect(r.request_type===layerImageType&&r.schema_version===layerImageSchema&&canonical(p)===r.payload&&sha(r.payload)===r.payload_sha256&&
+  r.task_input===r.payload&&r.task_type===layerImageType&&r.worker_type===workerType&&r.task_key===layerImageKey&&
+  Object.keys(r).filter(k=>k.startsWith('depends_on_task_id')).every(k=>r[k]===null)&&
+  layerOfficialChildId(layerChildKey(p.parentId,p.index))===officialRequestId&&
+  db.prepare('SELECT COUNT(*) AS n FROM workflow_tasks WHERE official_request_id=?').get(officialRequestId).n===1);
+ return {r,p};
+}
+
+function tx(db,fn){
+ db.exec('BEGIN IMMEDIATE');
+ try{const result=fn();db.exec('COMMIT');return result;}
+ catch(e){db.exec('ROLLBACK');throw e;}
+}
+
+export function layerPrompt(p){
+ return 'Use this one pinned master concept and produce a single fixed 16:9 QHD still. '+
+  'Treat the scene as a soft, painterly whole with large value shapes and the same palette, lighting, brushwork and edge hierarchy. '+
+  (p.index===0?'Paint the master composition; it is the only visual source from which the separate depth layers will derive. ':
+   'Keep the exact attached master image as the sole style and layout reference. Extract just this plane on the full original coordinates; no crop, recenter, rescale or switch of style. Extend only the scenery that becomes exposed behind other planes when the camera moves. ')+
+  (['original','far'].includes(p.role)?'Keep the backing opaque. ':'Keep true empty alpha outside the artwork. ')+
+  'Do not bake shader effects or render sprites, overlays or writing. Layer brief: '+p.direction;
+}
+
+function publicationMatches(receipt,p,expectedHash){
+ const path=layerManifest(p.bundleId,p.parentId,p.index,p.id);
+ return keyset(receipt,['schemaVersion','status','childKey','parentId','bundleId','index','path','sha256','originalSha256','masterSha256','width','height','alpha'])&&
+  receipt.schemaVersion==='ngs.background-layer-published.v1'&&receipt.status==='published'&&
+  receipt.childKey===layerChildKey(p.parentId,p.index)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>receipt[k]===p[k])&&
+  receipt.path===path&&layerHash(receipt.sha256)&&receipt.sha256===expectedHash&&
+  receipt.width===2560&&receipt.height===1440&&receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency');
+}
+
+export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,pds,renderBackgroundLayer,signal}){
+ expect(layerOfficial(officialRequestId)&&taskId==='workflow.task.'+sha(canonical([officialRequestId,layerImageKey])));
+ expect(typeof renderBackgroundLayer==='function'&&['readBackgroundLayer','publishBackgroundLayer','reconcileBackgroundLayer'].every(k=>typeof pds?.[k]==='function'));
+ if(signal?.aborted)return {state:'not_claimable',taskId};
+ assertDatabasePath(dbPath);
+ const db=new DatabaseSync(dbPath);
+ try{
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');protectSchema(db);
+  const target={officialRequestId,taskId};
+  const claimed=tx(db,()=>{
+   const c=candidate(db,target);if(!c)return null;
+   const claimStamp=Math.max(Date.now(),c.r.updated_at+1),owner=hasPortraitReadOwner(db);
+   expect(Number.isSafeInteger(claimStamp)&&claimStamp<Number.MAX_SAFE_INTEGER&&c.r.registered_at<=claimStamp);
+   expect(db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?,${workflowTaskRetrySetSql}${owner?',portrait_read_owner_pid=?':''}
+     WHERE task_id=? AND official_request_id=? AND updated_at=? AND result_ref IS NULL AND ${workflowTaskEligibleSql(db)}`)
+    .run(claimStamp,...(owner?[process.pid]:[]),taskId,officialRequestId,c.r.updated_at).changes===1);
+   return {...c,owner,claim:{officialRequestId,taskId,projectId:'binari',payloadSha256:c.r.payload_sha256,claimStamp}};
+  });
+  if(!claimed)return {state:'not_claimable',taskId};
+  const {p,claim}=claimed;let owner=claimed.owner,sent=false;
+  const current=()=>expect(candidate(db,target,claim.claimStamp)?.r.payload===claimed.r.payload);
+  try{
+   const bound=await pds.readBackgroundLayer(claim,signal);
+   const {design,reference}=bound??{};
+   expect(canonical(bound?.input??null)===claimed.r.payload&&design?.categoryId===p.masterConceptId&&
+    design.sha256===p.masterSha256&&typeof design.markdown==='string'&&sha(design.markdown)===design.sha256);
+   if(p.index){
+    expect(keyset(reference,['sha256','assetId','base64'])&&reference.sha256===p.originalSha256&&
+     reference.assetId===p.originalSha256+'.png'&&typeof reference.base64==='string'&&reference.base64.length<=24*1024*1024);
+    const raw=Buffer.from(reference.base64,'base64'),shape=backgroundPngShape(raw);
+    expect(sha(raw)===p.originalSha256&&shape.width===2560&&shape.height===1440);
+   }else expect(reference===undefined);
+   current();signal?.throwIfAborted();
+   const png=await renderBackgroundLayer({title:p.title,prompt:layerPrompt(p),design,role:p.role,originalSha256:p.originalSha256,
+    ...(reference?{reference}:{})},{signal});
+   const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};
+   expect(width===2560&&height===1440&&encoded.sha256!==p.originalSha256);
+   current();signal?.throwIfAborted();
+   if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
+   sent=true;
+   let proof;
+   for(let i=0;i<2&&!proof;i++){
+    try{const r=await pds.publishBackgroundLayer(claim,encoded);
+     if(publicationMatches(r,p,encoded.sha256))proof=r;}catch{}
+   }
+   if(!proof){
+    try{const r=await pds.reconcileBackgroundLayer(claim,signal);
+     if(publicationMatches(r,p,encoded.sha256))proof=r;
+    }catch{}
+   }
+   expect(proof,'BACKGROUND_LAYER_SAVE_UNCONFIRMED');
+   await retrySqliteBusy(()=>tx(db,()=>{
+    current();
+    expect(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}
+     WHERE task_id=? AND official_request_id=? AND status='running' AND result_ref IS NULL AND updated_at=?`)
+     .run(proof.path,Math.max(Date.now(),claim.claimStamp+1),taskId,officialRequestId,claim.claimStamp).changes===1);
+   }),taskId);
+   return {state:'completed',taskId,resultRef:proof.path};
+  }catch(error){
+   if(sent)return {state:'save_unconfirmed',taskId,code:'BACKGROUND_LAYER_SAVE_UNCONFIRMED'};
+   const failed=await settleFailure(()=>owner?finishPortraitRead(db,claim,{failed:true,error}):markWorkflowTaskFailed(db,{...claim,workerType,error}));
+   return {state:failed?'failed':'not_claimable',taskId,code:'BACKGROUND_LAYER_IMAGE_FAILED'};
+  }
+ }finally{db.close();}
+}

@@ -18,8 +18,9 @@ export function backgroundPngShape(raw){
   throw Error('BACKGROUND_QHD_PNG_INVALID');
  return {width:raw.readUInt32BE(16),height:raw.readUInt32BE(20)};
 }
-export async function resizeBackgroundQhd(source,{pixel=false,providerRounding=false,signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+export async function resizeBackgroundQhd(source,{pixel=false,providerRounding=false,preserveAlpha=false,signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
  const {width,height}=backgroundPngShape(source);
+ if(preserveAlpha&&(pixel||source[25]!==6))throw Error('BACKGROUND_QHD_ALPHA_REQUIRED');
  const reject=()=>{throw Object.assign(Error('BACKGROUND_QHD_SOURCE_NOT_16_BY_9'),{width,height});};
  const delta=Math.abs(width*9-height*16);
  // Half a source pixel on the height axis: e.g. 1672×941 is the provider's
@@ -36,8 +37,9 @@ export async function resizeBackgroundQhd(source,{pixel=false,providerRounding=f
  // into the narrow remainder. No crop, stretch, or visible border.
  const pad=dx||dy?',pad='+[targetW,targetH,x,y].join(':')+',fillborders=left='+x+
   ':right='+(dx-x)+':top='+y+':bottom='+(dy-y)+':mode=smear':'';
+ const format=preserveAlpha?'rgba':'rgb24';
  const filter='scale='+scaledW+':'+scaledH+':flags='+(pixel?'neighbor':'lanczos')+
-  ',format=rgb24,setsar=1'+pad;
+  ',format='+format+',setsar=1'+pad;
  const dir=await mkdtemp(join(tmpdir(),'ngs-map-qhd-'));
  try{
   const input=join(dir,'input.png'),output=join(dir,'output.png');
@@ -45,15 +47,18 @@ export async function resizeBackgroundQhd(source,{pixel=false,providerRounding=f
   if(source[25]===6){
    const alpha=(await execute(ffmpeg,['-nostdin','-v','error','-threads','1','-i',input,'-frames:v','1','-vf','alphaextract',
     '-pix_fmt','gray','-threads','1','-f','rawvideo','pipe:1'],{signal,timeout:30000,encoding:'buffer',maxBuffer:width*height+4096})).stdout;
-   if(alpha.length!==width*height||alpha.some(value=>value!==255))throw Error('BACKGROUND_QHD_SOURCE_NOT_OPAQUE');
+   if(alpha.length!==width*height)throw Error('BACKGROUND_QHD_PNG_INVALID');
+   if(preserveAlpha){
+    if(!alpha.includes(0)||!alpha.some(value=>value>0))throw Error('BACKGROUND_QHD_ALPHA_REQUIRED');
+   }else if(alpha.some(value=>value!==255))throw Error('BACKGROUND_QHD_SOURCE_NOT_OPAQUE');
   }
   await execute(ffmpeg,['-nostdin','-v','error','-threads','1','-i',input,'-frames:v','1',
-   '-vf',filter,'-pix_fmt','rgb24',
+   '-vf',filter,'-pix_fmt',format,
    '-compression_level','8','-threads','1',output],{signal,timeout:60000,maxBuffer:65536});
   const info=await lstat(output);
   if(!info.isFile()||info.nlink!==1||info.size>backgroundQhdBytes)throw Error('BACKGROUND_QHD_OUTPUT_BYTES');
   const raw=await readFile(output),shape=backgroundPngShape(raw);
-  if(!isBackgroundQhd(shape.width,shape.height)||raw[25]!==2)throw Error('BACKGROUND_QHD_OUTPUT_GEOMETRY');
+  if(!isBackgroundQhd(shape.width,shape.height)||raw[25]!==(preserveAlpha?6:2))throw Error('BACKGROUND_QHD_OUTPUT_GEOMETRY');
   return raw;
  }finally{await rm(dir,{recursive:true,force:true});}
 }
