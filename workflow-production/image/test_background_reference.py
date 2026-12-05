@@ -1,0 +1,46 @@
+import base64
+from hashlib import sha256
+import importlib.util
+import json
+from pathlib import Path
+import struct
+import tempfile
+from types import SimpleNamespace
+import unittest
+import zlib
+
+spec=importlib.util.spec_from_file_location('portrait_native',Path(__file__).with_name('portrait-native.py'))
+m=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+def chunk(k,b):
+    return struct.pack('>I',len(b))+k+b+struct.pack('>I',zlib.crc32(k+b))
+def fixture():
+    header=struct.pack('>IIBBBBB',2560,1440,8,2,0,0,0)
+    body=zlib.compress((b'\0'+b'\x84\x88\x92'*2560)*1440,level=0)
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'IDAT',body)+chunk(b'IEND',b'')
+def digest(value):return sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+class BackgroundReferenceTest(unittest.TestCase):
+    def test_exact_large_background_bytes_and_manifest_remain_unchanged(self):
+        raw=fixture(); self.assertGreater(len(raw),5*1024*1024)
+        h=sha256(raw).hexdigest()
+        pairs=SimpleNamespace(durable=lambda p,b:p.write_bytes(b),digest=digest,
+                              reference=lambda *_:self.fail('must not route background to portrait scope'))
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td).resolve()
+            manifest=m.prepare_reference({'reference':{'assetId':h+'.png','sha256':h,'base64':base64.b64encode(raw).decode()}},pairs,root,background=True)
+            p=Path(manifest['references'][0]['localPath'])
+            self.assertEqual(p.read_bytes(),raw)
+            req={'providerId':'codex.image_gen','toolName':'image_gen.imagegen',
+                 'arguments':{'prompt':'Keep layout.','referenced_image_paths':[str(p)],'transparent_background':False},
+                 'metadata':{'referenceManifest':manifest}}
+            claim={'index':0,'providerRequest':req,'providerRequestHash':digest(req),'referenceManifest':manifest}
+            self.assertEqual(m.checked_background_reference(claim,[p.parent],digest),req)
+            with self.assertRaisesRegex(ValueError,'SCOPE_DENIED'):
+                m.checked_background_reference(claim,[root],digest)
+            p.write_bytes(raw[:-1]+b'X')
+            with self.assertRaisesRegex(ValueError,'BYTES_CHANGED'):
+                m.checked_background_reference(claim,[p.parent],digest)
+            with self.assertRaises(ValueError):
+                m.validate_background_reference(raw[:-1]+b'X')
+if __name__=='__main__':unittest.main()
