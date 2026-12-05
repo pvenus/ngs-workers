@@ -980,6 +980,10 @@ def provider_descriptor(instruction, manifest, pairs, *, opaque=False):
 
 def background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
+    if type(data) is dict and "aspectRatio" in data:
+        if data.get("role")=="original" or data["aspectRatio"] not in ("2:1","3:1","4:1"):
+            raise ValueError("BACKGROUND_LAYER_ASPECT_RATIO_INVALID")
+        fields.add("aspectRatio")
     if type(data) is not dict or set(data) != fields | ({"reference"} if "reference" in data else set()):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
     role, ref, pin = data["role"], data.get("reference"), data["originalSha256"]
@@ -999,7 +1003,12 @@ def background_layer_prompt(data):
                for k, n in (("title", 480), ("prompt", 12000))):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
     transparent = role not in ("original", "far")
-    return ("Produce exactly one QHD 16:9 game background PNG on the full fixed camera canvas. "
+    ratio=data.get("aspectRatio")
+    canvas=("Produce exactly one "+ratio+" landscape game background PNG. Keep every intended detail in the "+ratio+
+            (" lower horizontal band; keep it wide and low, without covering the sight line. " if role=="near" else
+             " centered panoramic frame. ")+"If the tool supplies a taller outer frame, leave only expendable margins outside the intended band; never stretch pixels. "
+            if ratio else "Produce exactly one QHD 16:9 game background PNG on the full fixed camera canvas. ")
+    return (canvas+
             "Never draw text, UI, sprites, markers, transparency grids or borders. "
             + ("Use genuine alpha outside artwork, not a painted color or checkerboard." if transparent else
                "Keep the whole canvas opaque.") + "\n[Title] " + data["title"] + "\n[Plane] " + role

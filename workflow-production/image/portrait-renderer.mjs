@@ -1,6 +1,7 @@
 import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
 import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
+import {cropLayerAspect} from './background-layer-aspect.mjs';
 import {validCinematicSourceRenderInput,validBackgroundRenderInput,validSpiritualDesign,sourceGeometry,uiPng,validUiRenderInput} from './cinematic-source-worker.mjs';
 /** Explicit runner for one original portrait, using the pinned legacy native provider. */
 import {createCodexSessionClient} from './codex-session-client.mjs';
@@ -229,6 +230,8 @@ export function createBackgroundLayerRenderer(config){
  const pinned=options(config);
  return async (input,{signal}={})=>{
   const raw=await call(pinned,'render-background-layer',Buffer.from(JSON.stringify(input)),signal);
-  return resizeBackgroundQhd(raw,{providerRounding:true,preserveAlpha:!['original','far'].includes(input.role),signal});
+  const preserveAlpha=!['original','far'].includes(input.role);
+  return input.aspectRatio?cropLayerAspect(raw,{ratio:input.aspectRatio,anchor:input.role==='near'?'bottom':'center',preserveAlpha,signal}):
+   resizeBackgroundQhd(raw,{providerRounding:true,preserveAlpha,signal});
  };
 }

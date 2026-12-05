@@ -79,3 +79,17 @@ test('layer lane keeps QHD transparency without changing the existing opaque lan
  assert.equal(alpha[720*2560+2000],255);
  assert.ok(alpha.indexOf(255,720*2560)>720*2560+1260);
 });
+
+test('authored layer aspect uses crop only, retains native density and supports an edge anchor',async t=>{
+ const ffmpeg='/opt/homebrew/bin/ffmpeg';
+ try{await access(ffmpeg);}catch{return t.skip('local FFmpeg binding unavailable');}
+ const {cropLayerAspect}=await import('./background-layer-aspect.mjs');
+ const png=(await run(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc=size=640x360:rate=1',
+  '-frames:v','1','-pix_fmt','rgb24','-threads','1','-f','image2pipe','-vcodec','png','pipe:1'],{encoding:'buffer'})).stdout;
+ const far=await cropLayerAspect(png,{ratio:'2:1'});
+ const near=await cropLayerAspect(png,{ratio:'3:1',anchor:'bottom'});
+ assert.deepEqual(backgroundPngShape(far),{width:640,height:320});
+ assert.deepEqual(backgroundPngShape(near),{width:639,height:213});
+ assert.strictEqual(await cropLayerAspect(near,{ratio:'3:1'}),near);
+ assert.notDeepEqual(await cropLayerAspect(png,{ratio:'3:1'}),near);
+});

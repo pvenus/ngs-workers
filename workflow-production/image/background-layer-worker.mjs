@@ -2,6 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,validateLayer} from './background-layer-envelope.mjs';
 import {backgroundPngShape} from './background-qhd.mjs';
+import {isLayerCanvas} from './background-layer-aspect.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
 import {assertDatabasePath,protectSchema,nextWorkflowTaskFromPath,oldestRunnable,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
@@ -37,6 +38,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
   return {r,single:true,reuse:i===0?parent.reference:null,p:{...l,index:i,parentId:officialRequestId,title:parent.title,
+   ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
  const p=validateLayer(layerImageType,JSON.parse(r.payload),r.project_id);
@@ -62,7 +64,7 @@ const depthPurpose=Object.freeze({
 });
 
 export function layerPrompt(p){
- return 'Use this one pinned master concept and produce a single fixed 16:9 QHD still. '+
+ return 'Use this one pinned master concept and produce a single still. '+(p.aspectRatio?'Author a '+p.aspectRatio+' panorama at native resolution, with all useful composition within the intended horizontal frame and no stretching. ':'Use the fixed 16:9 QHD reference canvas. ')+
   'Use soft painterly large value shapes and shared palette, lighting, brushwork and edge hierarchy. '+
   (p.index===0?'Paint the complete camera and art-direction reference. It is a visual guide for three new coordinated environment paintings, not an image to cut apart. ':
    'Paint one new companion environment layer from scratch. Use the attached original as a reference for projection, horizon, scene direction, palette, light and brushwork. Do not extract, mask, trace, clone pixels, or replicate the original object silhouettes and exact placement. Invent compatible scenery restricted to this depth and keep composition compatible when the layers are combined. Do not duplicate a large object at multiple depths or bake separate gameplay props into the environment. '+
@@ -77,7 +79,7 @@ function publicationMatches(receipt,p,expectedHash){
   receipt.schemaVersion==='ngs.background-layer-published.v1'&&receipt.status==='published'&&
   receipt.childKey===layerChildKey(p.parentId,p.index)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>receipt[k]===p[k])&&
   receipt.path===path&&layerHash(receipt.sha256)&&receipt.sha256===expectedHash&&
-  receipt.width===2560&&receipt.height===1440&&receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency');
+  isLayerCanvas(receipt.width,receipt.height,p.aspectRatio)&&receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency');
 }
 
 export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,pds,renderBackgroundLayer,signal}){
@@ -122,9 +124,9 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    }else expect(reference===undefined);
    current();signal?.throwIfAborted();
    const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:layerPrompt(p),design,role:p.role,originalSha256:p.originalSha256,
-    ...(reference?{reference}:{})},{signal});
+    ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};
-   expect(width===2560&&height===1440&&encoded.sha256!==p.originalSha256);
+   expect(isLayerCanvas(width,height,p.aspectRatio)&&encoded.sha256!==p.originalSha256);
    current();signal?.throwIfAborted();
    if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
    sent=true;
