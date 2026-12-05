@@ -1,4 +1,4 @@
-import {fileDeleteSchema,fileDeleteTaskKey,fileDeleteType,validateFileDelete,backgroundDeleteRoot,cinematicDeleteRoot,mapDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,motionPresetDeleteRoot,motionPresetDeleteId,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,validNpcAnimationItemDeletePath,npcPortraitGroupDeleteRoot,validNpcPortraitGroupDeletePath,uiTitleDeleteId,cinematicDeleteTarget,cinematicSequenceDeleteTarget} from './file-delete-envelope.mjs';
+import {fileDeleteSchema,fileDeleteTaskKey,fileDeleteType,validateFileDelete,backgroundDeleteRoot,cinematicDeleteRoot,mapDeleteRoot,backgroundLayerDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,motionPresetDeleteRoot,motionPresetDeleteId,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,validNpcAnimationItemDeletePath,npcPortraitGroupDeleteRoot,validNpcPortraitGroupDeletePath,uiTitleDeleteId,cinematicDeleteTarget,cinematicSequenceDeleteTarget} from './file-delete-envelope.mjs';
 // Machine-only execution boundary. One workflow claim can authorize one target.
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
 
@@ -20,6 +20,10 @@ export function exactDeleteTarget(command){
   throw Error('WORKFLOW_DELETE_TARGET_INVALID');
  const target=targets[0];
  const pattern=target.kind==='concept-category'?categoryId:target.kind==='npc-directory'?npcId:['audio-directory','map-directory','assembly-directory','actor-directory'].includes(target.kind)?audioResultId:null;
+ if(target.kind==='layer-set-directory'){
+  if(typeof target.id!=='string'||!/^background\.layers\.[a-f0-9]{64}$/u.test(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
+  return target;
+ }
  if(target.kind==='background-directory'){
   if(typeof target.id!=='string'||!/^[a-f0-9]{64}$/u.test(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
   return target;
@@ -71,7 +75,7 @@ export function deleteCommandFromPlannedTask(task){
  else if(task.type===fileDeleteType&&task.key===fileDeleteTaskKey&&exact(task.input,['target','expected'])){
   const physical=task.input.target;
   validateFileDelete({schemaVersion:fileDeleteSchema,projectId:'binari',target:physical,expected:task.input.expected},'binari');
-  target={kind:physical.root===npcDeleteRoot?'npc-directory':physical.root===backgroundDeleteRoot?'background-'+physical.kind:physical.root===cinematicDeleteRoot?'cinematic-'+physical.kind:physical.root===mapDeleteRoot?'map-directory':physical.root===assemblyDeleteRoot?'assembly-directory':physical.root===actorDeleteRoot?'actor-directory':physical.root===motionPresetDeleteRoot?'motion-preset-directory':physical.root===uiDeleteRoot?'ui-directory':physical.root===titleDeleteRoot?'title-directory':physical.root===effectDeleteRoot?'effect-directory':physical.root===npcAnimationItemDeleteRoot?'npc-animation-item':physical.root===npcPortraitGroupDeleteRoot?'npc-portrait-group':'prop-directory',id:physical.path};
+  target={kind:physical.root===npcDeleteRoot?'npc-directory':physical.root===backgroundDeleteRoot?'background-'+physical.kind:physical.root===cinematicDeleteRoot?'cinematic-'+physical.kind:physical.root===backgroundLayerDeleteRoot?'layer-set-directory':physical.root===mapDeleteRoot?'map-directory':physical.root===assemblyDeleteRoot?'assembly-directory':physical.root===actorDeleteRoot?'actor-directory':physical.root===motionPresetDeleteRoot?'motion-preset-directory':physical.root===uiDeleteRoot?'ui-directory':physical.root===titleDeleteRoot?'title-directory':physical.root===effectDeleteRoot?'effect-directory':physical.root===npcAnimationItemDeleteRoot?'npc-animation-item':physical.root===npcPortraitGroupDeleteRoot?'npc-portrait-group':'prop-directory',id:physical.path};
  }
  else if(task.type===audioDelete&&task.key===audioDeleteKey&&exact(task.input,['officialRequestId','target'])&&
          typeof task.input.officialRequestId==='string'&&audioResultId.test(task.input.officialRequestId)&&
@@ -96,6 +100,7 @@ export function workflowDeleteFolder(command){
  if(target.kind.startsWith('cinematic-'))return Object.freeze({root:cinematicDeleteRoot,path:target.id,kind:target.kind.split('-')[1]});
  if(target.kind==='actor-directory')return Object.freeze({root:actorDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='assembly-directory')return Object.freeze({root:assemblyDeleteRoot,path:target.id,kind:'directory'});
+ if(target.kind==='layer-set-directory')return Object.freeze({root:backgroundLayerDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='map-directory')return Object.freeze({root:mapDeleteRoot,path:target.id,kind:'directory'});
  if(['ui-directory','title-directory','effect-directory'].includes(target.kind))return Object.freeze({root:target.kind==='ui-directory'?uiDeleteRoot:target.kind==='title-directory'?titleDeleteRoot:effectDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='npc-animation-item')return Object.freeze({root:npcAnimationItemDeleteRoot,path:target.id,kind:'directory'});

@@ -93,3 +93,17 @@ for(const [section,scope] of [['assets','ui'],['titles','title']])
  }
  assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target:{...target,kind:'file'},expected}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
 });
+
+test('layer folder deletion requests the shared exact-target PDS capability and transport',async()=>{
+ const target={root:'canonical-files/binari/cinematics/background-layer-sets',path:'background.layers.'+'a'.repeat(64),kind:'directory'};
+ const expected={revision:2,officialRequestId:'request.official.'+'b'.repeat(64)};
+ const command=deleteCommandFromPlannedTask({type:'file.delete',key:'file_delete',workerType:'file',input:{target,expected}});
+ const calls=[];
+ const pds=localPorts({singleTarget:true,transport:opts=>{
+  calls.push(opts);return opts.method==='GET'?{enabled:true,schemaVersion:'workflow.single-target-delete.v1',roots:[target.root]}:{ok:true};
+ }});
+ assert.equal(await pds.capability(undefined,'file.delete',target.root),true);
+ assert.match(calls[0].path,/\/background-layer$/);
+ await pds.deleteTargets(command,binding,'file.delete');
+ assert.deepEqual(calls[1].body,{claim:binding,target});
+});
