@@ -97,7 +97,7 @@ test('official original is claimed first; exact its PNG binds a later sequential
  assert.equal(selectImageTasks(dbPath)[0].taskId,tid(1));
  assert.equal((await run(1,input=>{
   assert.equal(input.reference.sha256,sha(original));
-  assert.match(input.prompt,/Left cell is fixed view; right cell is the corresponding angled/);
+  assert.match(input.prompt,/left fixed-view silhouette.*right angled depth-return part/);
   assert.match(input.prompt,/exact approved original/);return sheet;
  })).resultRef,ref(1));
  assert.deepEqual(commands,[['read',0],['publish',0],['read',1],['publish',1]]);
@@ -199,6 +199,8 @@ print(json.dumps([assemble(item) for item in json.load(sys.stdin)],ensure_ascii=
    assert.doesNotMatch(prompt,/two equal columns|left cell|시트 왼쪽|두 칸의 파츠 시트|PNG 시트는/i);
   }else{
    assert.match(prompt,/two equal columns.*exact approved original/);
+   assert.match(prompt,/x=4–39%.*x=61–96%.*x=40–60%.*empty alpha-zero space/);
+   assert.match(prompt,/never using the middle fifth for a roof overhang, beam, paving or connecting stroke/);
    assert.match(prompt,/시트 왼쪽은 고정 면/);
    assert.doesNotMatch(prompt,/pinned background layer/i);
   }
