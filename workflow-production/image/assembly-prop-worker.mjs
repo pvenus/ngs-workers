@@ -57,6 +57,16 @@ function tx(db,fn){
  try{const res=fn();db.exec('COMMIT');return res;}catch(e){db.exec('ROLLBACK');throw e;}
 }
 
+// This is an editable design brief, not a second output contract. Keep
+// construction details for both stages, but remove explicit sheet-layout
+// statements from the original only. They still apply to the sheet.
+function assemblyPropStageBrief(requirements,sheet){
+ if(sheet)return requirements;
+ return requirements.split(/(?<=[.!?。])\s+|\r?\n/).filter(sentence=>
+  !/(?:파츠\s*시트로\s*다시\s*그|^\s*시트\s*(?:왼쪽|오른쪽)|^\s*(?:sprite\s*)?sheet\s+(?:layout|left|right)|^\s*(?:draw|create|render)\s+(?:exactly\s+)?(?:one\s+|a\s+)?(?:two[- ]cell\s+)?(?:sprite\s*)?sheet\b)/iu.test(sentence)
+ ).join(' ');
+}
+
 export function assemblyPropImagePrompt(p){
  const sheet=p.role==='sprite-sheet';
  const framing=sheet?
@@ -68,7 +78,7 @@ export function assemblyPropImagePrompt(p){
   wall:'Show one section of low stone-and-plaster compound wall with dark tile coping, including its end return.',
   house:'Show one abandoned Korean hanok in coherent three-quarter view, including its facade, visible side, roof, and foundation.',
  }[p.propKind]);
- return framing+typeDetail+' Use genuine transparent RGBA outside the object, including all margins. No ground plane, scenery, shadows on the canvas, UI, dividers, guides, labels, text, grids, framing or decorations outside the object. Use a restrained painterly finish.\n[Prop brief]\n'+p.requirements;
+ return framing+typeDetail+' Use genuine transparent RGBA outside the object, including all margins. No ground plane, scenery, shadows on the canvas, UI, dividers, guides, labels, text, grids, framing or decorations outside the object. Use a restrained painterly finish.\n[Prop construction and materials]\n'+assemblyPropStageBrief(p.requirements,sheet);
 }
 
 function publicationMatches(receipt,p,encoded,shape){

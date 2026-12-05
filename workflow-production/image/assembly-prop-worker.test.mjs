@@ -9,7 +9,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {inspectAssemblyPng} from './assembly-prop-png.mjs';
-import {assemblyPropOperation,assemblyPropCreate,assemblyPropMaster,assemblyPropTaskId,runAssemblyPropImage} from './assembly-prop-worker.mjs';
+import {assemblyPropOperation,assemblyPropCreate,assemblyPropMaster,assemblyPropTaskId,assemblyPropImagePrompt,runAssemblyPropImage} from './assembly-prop-worker.mjs';
 import {selectImageTasks,parseImageArgs} from './image-runner.mjs';
 import {localPorts} from './local-ports.mjs';
 import {startAssemblyPropRuntimeProof} from './background-layer-runtime-proof.mjs';
@@ -164,4 +164,43 @@ try:m['validate_background_reference'](base64.b64decode(p['reference']['base64']
 except ValueError:pass
 else:raise AssertionError('existing background reference contract was loosened')
 `,native,JSON.stringify({title:parent.name,propKind:'roof',role:'original',prompt:'Pinned path.',design,reference:packed(reference)})]);
+});
+
+test('prop briefs and the multi-stage master resolve to a single output contract at each stage',()=>{
+ const feature={roof:'삼각형 박공',pillar:'사각 목주',wall:'비정형 회색 돌',house:'한식 기와 팔작지붕'};
+ const fixture=process.env.ASSEMBLY_PROP_STAGE_FIXTURE
+  ?JSON.parse(readFileSync(process.env.ASSEMBLY_PROP_STAGE_FIXTURE,'utf8'))
+  :{
+   master:'# 조립 프랍 디자인 설계\n\n## 조립 프랍 제작 기준\n\n바랜 먹회색 기와, 갈회색 목재, 탁한 황토의 붓결. 게시된 배경 레이어 레퍼런스는 톤에만 사용한다.\n\n## 입체 원본과 시트\n\n먼저 배경 레이어와 어울리는 원본을 제작한다. PNG 시트는 나란한 두 칸으로 구성한다.\n\n## 시트 검수\n\n두 면을 비교한다.\n',
+   requirements:Object.fromEntries(Object.entries(feature).map(([kind, detail])=>[kind,
+    detail+' 형태와 재질을 유지한다. 원본의 구조·재질만 이어받아 두 칸의 파츠 시트로 다시 그린다. 시트 왼쪽은 고정 면, 오른쪽은 깊이 면이며, 겹치지 않게 분리한다.']))
+  };
+ assert.match(fixture.master,/## 입체 원본과 시트/);
+ assert.match(fixture.master,/## 시트 검수/);
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ const inputs=Object.entries(fixture.requirements).flatMap(([propKind,requirements])=>
+  ['original','sprite-sheet'].map(role=>({
+   title:'비나리 '+propKind,propKind,role,prompt:assemblyPropImagePrompt({propKind,role,requirements}),
+   design:{categoryId:assemblyPropMaster,markdown:fixture.master,sha256:sha(fixture.master)},
+   reference:packed(role==='original'?reference:original),
+  })));
+ const prompts=JSON.parse(execFileSync('python3',['-B','-c',String.raw`
+import json,runpy,sys
+assemble=runpy.run_path(sys.argv[1])['assembly_prop_prompt']
+print(json.dumps([assemble(item) for item in json.load(sys.stdin)],ensure_ascii=False))
+`,native],{input:JSON.stringify(inputs)}));
+ for(let i=0;i<inputs.length;i++){
+  const {role,propKind}=inputs[i],prompt=prompts[i];
+  assert.ok(prompt.includes(feature[propKind]));
+  assert.match(prompt,/바랜 먹회색 기와, 갈회색 목재, 탁한 황토/);
+  assert.doesNotMatch(prompt,/입체 원본과 시트|시트 검수|먼저 배경 레이어와 어울리는|게시된 배경 레이어 레퍼런스/);
+  if(role==='original'){
+   assert.match(prompt,/one complete isolated structural prop.*style reference/);
+   assert.doesNotMatch(prompt,/two equal columns|left cell|시트 왼쪽|두 칸의 파츠 시트|PNG 시트는/i);
+  }else{
+   assert.match(prompt,/two equal columns.*exact approved original/);
+   assert.match(prompt,/시트 왼쪽은 고정 면/);
+   assert.doesNotMatch(prompt,/pinned background layer/i);
+  }
+ }
 });
