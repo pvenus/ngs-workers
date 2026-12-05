@@ -66,3 +66,20 @@ with tempfile.TemporaryDirectory() as tmp:
  forbidden('pinned',[c])
 `,native],{stdio:'pipe'});
 });
+
+test('depth planes are independently painted from a shared visual reference, not extracted',async()=>{
+ const {layerPrompt}=await import('./background-layer-worker.mjs');
+ const prompt=(role,index)=>layerPrompt({role,index,direction:'카메라 기준 장면'});
+ assert.match(prompt('original',0),/three new coordinated environment paintings/);
+ for(const [i,role] of ['far','middle','near'].entries()){
+  const text=prompt(role,i+1);
+  assert.match(text,/one new companion environment layer from scratch/);
+  assert.match(text,/projection, horizon, scene direction, palette, light and brushwork/);
+  assert.match(text,/Do not extract, mask, trace, clone pixels/);
+  assert.match(text,/Do not duplicate a large object/);
+ }
+ assert.match(prompt('far',1),/opaque distant environment/);
+ assert.match(prompt('middle',2),/connects the remote scenery to the playable area/);
+ assert.match(prompt('near',3),/do not fill space with a large isolated prop/);
+ assert.match(prompt('near',3),/true empty alpha/);
+});

@@ -54,11 +54,19 @@ function tx(db,fn){
  catch(e){db.exec('ROLLBACK');throw e;}
 }
 
+const depthPurpose=Object.freeze({
+ far:'Build a continuous opaque distant environment: skyline, deep terrain or distant structures when appropriate. Do not paint near ground or isolated props into this backing.',
+ middle:'Paint a new coherent mid-distance environment that connects the remote scenery to the playable area, such as slopes, terrain edges or paths. Reserve isolated foreground silhouettes and separately placed interactive props for other assets.',
+ near:'Paint only a fresh continuous edge treatment or environmental framing, keeping the center and walkable sight lines open. Prefer atmosphere, subtle ground edges and low masses; do not fill space with a large isolated prop.',
+ occluder:'Paint only the separately requested environmental occlusion while keeping its surroundings truly transparent.',
+});
+
 export function layerPrompt(p){
  return 'Use this one pinned master concept and produce a single fixed 16:9 QHD still. '+
-  'Treat the scene as a soft, painterly whole with large value shapes and the same palette, lighting, brushwork and edge hierarchy. '+
-  (p.index===0?'Paint the master composition; it is the only visual source from which the separate depth layers will derive. ':
-   'Keep the exact attached master image as the sole style and layout reference. Extract just this plane on the full original coordinates; no crop, recenter, rescale or switch of style. Extend only the scenery that becomes exposed behind other planes when the camera moves. ')+
+  'Use soft painterly large value shapes and shared palette, lighting, brushwork and edge hierarchy. '+
+  (p.index===0?'Paint the complete camera and art-direction reference. It is a visual guide for three new coordinated environment paintings, not an image to cut apart. ':
+   'Paint one new companion environment layer from scratch. Use the attached original as a reference for projection, horizon, scene direction, palette, light and brushwork. Do not extract, mask, trace, clone pixels, or replicate the original object silhouettes and exact placement. Invent compatible scenery restricted to this depth and keep composition compatible when the layers are combined. Do not duplicate a large object at multiple depths or bake separate gameplay props into the environment. '+
+   (depthPurpose[p.role]??'')+' ')+
   (['original','far'].includes(p.role)?'Keep the backing opaque. ':'Keep true empty alpha outside the artwork. ')+
   'Do not bake shader effects or render sprites, overlays or writing. Layer brief: '+p.direction;
 }
