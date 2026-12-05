@@ -5,6 +5,8 @@ import json
 import os
 import re
 import stat
+import struct
+import zlib
 import sys
 import tempfile
 from pathlib import Path
@@ -46,6 +48,75 @@ def pinned_file(path, expected):
         actual = hashlib.file_digest(fp, "sha256").hexdigest()
     if actual != expected:
         raise ValueError("IMAGE_HOST_FILE_CHANGED")
+
+
+def validate_background_reference(raw):
+    """Bounded PNG validation for native background references, not portraits."""
+    if not 57 <= len(raw) <= _BACKGROUND_LIMIT or raw[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("BACKGROUND_NATIVE_REFERENCE_INVALID")
+    pos, chunks, expected, stride, ended = 8, [], None, None, False
+    while pos + 12 <= len(raw):
+        n, kind = struct.unpack_from(">I4s", raw, pos)
+        end = pos + 12 + n
+        if end > len(raw):
+            raise ValueError("BACKGROUND_NATIVE_REFERENCE_INVALID")
+        chunk = raw[pos+8:end-4]
+        if (zlib.crc32(kind + chunk) & 0xffffffff) != struct.unpack_from(">I", raw, end-4)[0]:
+            raise ValueError("BACKGROUND_NATIVE_REFERENCE_INVALID")
+        if pos == 8:
+            if kind != b"IHDR" or n != 13:
+                raise ValueError("BACKGROUND_NATIVE_REFERENCE_INVALID")
+            w,h,depth,color,compression,filtering,interlace = struct.unpack(">IIBBBBB", chunk)
+            if (w,h) not in ((2560,1440),(1536,1024),(640,360)) or depth != 8 or color not in (2,6) or compression or filtering or interlace:
+                raise ValueError("BACKGROUND_NATIVE_REFERENCE_INVALID")
+            stride = 1 + w * (3 if color == 2 else 4)
+            expected = h * stride
+        elif kind == b"IDAT":
+            chunks.append(chunk)
+        elif kind == b"IEND":
+            ended = n == 0 and end == len(raw)
+            break
+        pos = end
+    if not ended or not chunks or expected is None:
+        raise ValueError("BACKGROUND_NATIVE_REFERENCE_INVALID")
+    stream = zlib.decompressobj()
+    pixels = stream.decompress(b"".join(chunks), expected + 1)
+    if len(pixels) != expected or not stream.eof or stream.unused_data or stream.unconsumed_tail or any(pixels[i]>4 for i in range(0,expected,stride)):
+        raise ValueError("BACKGROUND_NATIVE_REFERENCE_INVALID")
+
+
+def checked_background_reference(claim, roots, digest):
+    p = claim.get("providerRequest", {})
+    args = p.get("arguments", {})
+    if (p.get("providerId"),p.get("toolName")) != ("codex.image_gen","image_gen.imagegen") or digest(p) != claim.get("providerRequestHash") or set(args) != {"prompt","transparent_background","referenced_image_paths"} or type(args["prompt"]) is not str or not args["prompt"].strip() or args["transparent_background"] is not False or type(claim.get("index")) is not int or claim["index"] not in range(3):
+        raise ValueError("NODE_IMAGE_PINNED_NATIVE_DESCRIPTOR_REQUIRED")
+    manifest = claim.get("referenceManifest", {})
+    refs = manifest.get("references", [])
+    if type(refs) is not list or len(refs) != 1 or manifest != p.get("metadata",{}).get("referenceManifest") or manifest.get("manifestHash") != digest({"references":refs}):
+        raise ValueError("NODE_IMAGE_REFERENCE_MANIFEST_REQUIRED")
+    ref = refs[0]
+    if set(ref) != {"npcId","localPath","mainPortraitAssetId","sha256","portraitEntryHash"} or ref["npcId"] != "background-scene" or not all(type(ref[k]) is str and re.fullmatch(r"[a-f0-9]{64}",ref[k]) for k in ("sha256","portraitEntryHash")):
+        raise ValueError("NODE_IMAGE_REFERENCE_SCOPE_DENIED")
+    path = Path(ref["localPath"])
+    if path.parent not in roots or path.name != ref["sha256"]+".png" or path.name != ref["mainPortraitAssetId"] or args["referenced_image_paths"] != [str(path)]:
+        raise ValueError("NODE_IMAGE_REFERENCE_SCOPE_DENIED")
+    parent = os.open(path.parent,os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY)
+    try:
+        fd = os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+        with os.fdopen(fd,"rb") as f:
+            before=os.fstat(f.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid() or before.st_nlink != 1 or not 57 <= before.st_size <= _BACKGROUND_LIMIT:
+                raise ValueError("BACKGROUND_NATIVE_REFERENCE_INVALID")
+            raw=f.read(_BACKGROUND_LIMIT+1)
+            after=os.fstat(f.fileno())
+            if (before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(after.st_size,after.st_mtime_ns,after.st_ctime_ns) or len(raw)!=before.st_size:
+                raise ValueError("NODE_IMAGE_REFERENCE_BYTES_CHANGED")
+    finally:
+        os.close(parent)
+    if hashlib.sha256(raw).hexdigest()!=ref["sha256"]:
+        raise ValueError("NODE_IMAGE_REFERENCE_BYTES_CHANGED")
+    validate_background_reference(raw)
+    return p
 
 
 def bind(path, expected, session):
@@ -96,6 +167,12 @@ def bind(path, expected, session):
         return begin
 
     class BackgroundReferenceRunner(native.NativeNodeImageRunner):
+        def checked(self, claim):
+            # Sprite subclasses still use the pinned portrait implementation.
+            if claim.get("providerRequest",{}).get("arguments",{}).get("transparent_background") is False:
+                return checked_background_reference(claim,self.reference_roots,service.digest)
+            return super().checked(claim)
+
         def execution_instruction(self, claim, code):
             self.checked(claim)
             return ("This is one approved game background render from the exact pinned PNG. Read only the pinned "
@@ -801,7 +878,20 @@ def prepare_reference(data, pairs, root, *, green_prop=False, background=False):
     # The shared runner calls this opaque identifier npcId; for a prop it is
     # only a temporary, non-empty image binding key, not a character lookup.
     ref_id = "background-scene" if background else data["propId"] if green_prop else data["character"]["npcId"]
-    return pairs.reference(ref_raw, ref_id, root / "references", {"assetId": ref["assetId"], "sha256": ref_sha})
+    if not background:
+        return pairs.reference(ref_raw, ref_id, root / "references", {"assetId": ref["assetId"], "sha256": ref_sha})
+    validate_background_reference(ref_raw)
+    folder=root/"references"
+    folder.mkdir(mode=0o700,exist_ok=True)
+    path=folder/(ref_sha+".png")
+    if path.exists() or path.is_symlink():
+        raise ValueError("NODE_IMAGE_REFERENCE_SCOPE_DENIED")
+    pairs.durable(path,ref_raw)
+    refs=[{"npcId":ref_id,"localPath":str(path.resolve()),"mainPortraitAssetId":path.name,"sha256":ref_sha,
+           "portraitEntryHash":pairs.digest({"assetId":ref["assetId"],"sha256":ref_sha})}]
+    manifest={"references":refs}
+    manifest["manifestHash"]=pairs.digest(manifest)
+    return manifest
 
 
 def provider_descriptor(instruction, manifest, pairs, *, opaque=False):
