@@ -3,7 +3,7 @@ import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,validateLayer} from './background-layer-envelope.mjs';
 import {backgroundPngShape} from './background-qhd.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
-import {assertDatabasePath,protectSchema,nextWorkflowTaskFromPath,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
+import {assertDatabasePath,protectSchema,nextWorkflowTaskFromPath,oldestRunnable,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {settleFailure} from './failure-state.mjs';
 
@@ -12,8 +12,13 @@ const workerType='image';
 const expect=(ok,message='BACKGROUND_LAYER_IMAGE_BINDING_INVALID')=>{if(!ok)throw Error(message);};
 const keyset=(v,keys)=>v&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 
-export const nextBackgroundLayerImage=dbPath=>nextWorkflowTaskFromPath(dbPath,
- {workerType,taskType:layerImageType,taskKey:layerImageKey,predecessorKey:null});
+const stageKey=i=>layerImageKey+'_'+i;
+const singleId=(parent,i,id)=>'workflow.task.'+sha(canonical([parent,'background.layer.render-image',i,id]));
+export const nextBackgroundLayerImage=dbPath=>oldestRunnable(dbPath,[
+ nextWorkflowTaskFromPath(dbPath,{workerType,taskType:layerImageType,taskKey:layerImageKey,predecessorKey:null}),
+ ...Array.from({length:7},(_,i)=>nextWorkflowTaskFromPath(dbPath,
+  {workerType,taskType:layerImageType,taskKey:stageKey(i),predecessorKey:i?stageKey(i-1):null})),
+])[0]??null;
 
 function candidate(db,{officialRequestId,taskId},stamp=null){
  const r=db.prepare(`SELECT r.request_type,r.project_id,r.registered_at,r.schema_version,r.payload,r.payload_sha256,t.*
@@ -22,6 +27,18 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    AND (? IS NULL AND ${workflowTaskEligibleSql(db,'t')} OR t.status='running' AND t.updated_at=?)`)
   .get(officialRequestId,taskId,stamp,stamp);
  if(!r)return null;
+ if(['background.layer.workflow','background.layer.update'].includes(r.request_type)){
+  const parent=validateLayer(r.request_type,JSON.parse(r.payload),r.project_id);
+  const stages=[{id:'original',role:'original',direction:parent.scene},...parent.layers];
+  const slot=JSON.parse(r.task_input),i=slot.index,l=stages[i];
+  expect(Number.isInteger(i)&&l&&r.project_id==='binari'&&canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&
+   canonical({index:i,id:l.id,role:l.role})===r.task_input&&r.task_type===layerImageType&&r.worker_type===workerType&&
+   r.task_key===stageKey(i)&&taskId===singleId(officialRequestId,i,l.id)&&
+   r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
+   Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
+  return {r,single:true,p:{...l,index:i,parentId:officialRequestId,title:parent.title,
+   bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
+ }
  const p=validateLayer(layerImageType,JSON.parse(r.payload),r.project_id);
  expect(r.request_type===layerImageType&&r.schema_version===layerImageSchema&&canonical(p)===r.payload&&sha(r.payload)===r.payload_sha256&&
   r.task_input===r.payload&&r.task_type===layerImageType&&r.worker_type===workerType&&r.task_key===layerImageKey&&
@@ -56,7 +73,7 @@ function publicationMatches(receipt,p,expectedHash){
 }
 
 export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,pds,renderBackgroundLayer,signal}){
- expect(layerOfficial(officialRequestId)&&taskId==='workflow.task.'+sha(canonical([officialRequestId,layerImageKey])));
+ expect(layerOfficial(officialRequestId)&&typeof taskId==='string'&&/^workflow\.task\.[a-f0-9]{64}$/.test(taskId));
  expect(typeof renderBackgroundLayer==='function'&&['readBackgroundLayer','publishBackgroundLayer','reconcileBackgroundLayer'].every(k=>typeof pds?.[k]==='function'));
  if(signal?.aborted)return {state:'not_claimable',taskId};
  assertDatabasePath(dbPath);
@@ -74,12 +91,16 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    return {...c,owner,claim:{officialRequestId,taskId,projectId:'binari',payloadSha256:c.r.payload_sha256,claimStamp}};
   });
   if(!claimed)return {state:'not_claimable',taskId};
-  const {p,claim}=claimed;let owner=claimed.owner,sent=false;
+  const {claim,single}=claimed;let p=claimed.p,owner=claimed.owner,sent=false;
   const current=()=>expect(candidate(db,target,claim.claimStamp)?.r.payload===claimed.r.payload);
   try{
    const bound=await pds.readBackgroundLayer(claim,signal);
    const {design,reference}=bound??{};
-   expect(canonical(bound?.input??null)===claimed.r.payload&&design?.categoryId===p.masterConceptId&&
+   if(single){
+    expect(bound?.input&&Object.entries(p).every(([k,v])=>bound.input[k]===v));
+    p=validateLayer(layerImageType,bound.input,'binari');
+   }
+   expect((single||canonical(bound?.input??null)===claimed.r.payload)&&design?.categoryId===p.masterConceptId&&
     design.sha256===p.masterSha256&&typeof design.markdown==='string'&&sha(design.markdown)===design.sha256);
    if(p.index){
     expect(keyset(reference,['sha256','assetId','base64'])&&reference.sha256===p.originalSha256&&
