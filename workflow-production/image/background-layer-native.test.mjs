@@ -22,3 +22,47 @@ for bad in ({**origin,'reference':None},{**layer,'originalSha256':'b'*64},{**lay
     else: raise AssertionError('incorrect input was admitted')
 `,native],{stdio:'pipe'});
 });
+
+test('layer output recovery requires one exact proven call and the PNG under the same thread',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import json,runpy,sys,tempfile
+from pathlib import Path
+m=runpy.run_path(sys.argv[1])
+recover=m['recover_layer_cli_result']
+t='01234567-8123-4123-8123-0123456789ab'
+c='exec-0123456789ab'
+class Runner:
+ def __init__(self,p):self.output_roots=((p,p),);self.checked=0
+ def verify_arguments(self,claim,events):
+  if claim!='pinned':raise ValueError('mismatch')
+  self.checked+=1
+def make():return {'state':'blocked','error':'IMAGE_TOOL_OUTPUT_UNVERIFIED','outputPath':''}
+with tempfile.TemporaryDirectory() as tmp:
+ root=Path(tmp).resolve()
+ events=root/'events.jsonl';events.write_text(json.dumps({'type':'thread.started','thread_id':t})+'\n')
+ events.with_name('stderr.log').write_text('trusted fixture')
+ (root/t).mkdir()
+ another=root/'11111111-1111-1111-1111-111111111111';another.mkdir()
+ (another/(c+'.png')).write_bytes(b'x'*100)
+ output=root/t/(c+'.png')
+ runner=Runner(root)
+ def forbidden(claim,calls):
+  result=make()
+  try:recover(runner,claim,result,events,lambda *_:calls)
+  except ValueError:assert result['state']=='blocked'
+  else:raise AssertionError('unproven image recovered')
+ forbidden('pinned',[c]) # Same call ID in another thread is not enough.
+ output.write_bytes(b'x'*100)
+ forbidden('tampered',[c])
+ forbidden('pinned',[c,'exec-111111111111'])
+ result=make()
+ recover(runner,'pinned',result,events,lambda *_:[c])
+ assert result=={'state':'generated','error':'','outputPath':str(output)}
+ result={**make(),'error':'IMAGE_POLICY_BLOCKED'}
+ recover(runner,'pinned',result,events,lambda *_:None)
+ assert result['state']=='blocked'
+ output.unlink();output.symlink_to(another/(c+'.png'))
+ forbidden('pinned',[c])
+`,native],{stdio:'pipe'});
+});

@@ -19,6 +19,58 @@ _IMAGE_LIMIT = 8 * 1024 * 1024
 _BACKGROUND_LIMIT = 16 * 1024 * 1024
 
 
+def verified_layer_output_candidate(events, calls, roots):
+    """Resolve only the one attested native call in the exact current CLI thread."""
+    events = Path(events)
+    with events.open("rb") as stream:
+        first = stream.readline(1025)
+    if not first or len(first) > 1024:
+        raise ValueError("NODE_IMAGE_LAYER_ATTESTED_THREAD_INVALID")
+    stamp = json.loads(first)
+    thread = stamp.get("thread_id") if type(stamp) is dict and stamp.get("type") == "thread.started" else None
+    if not isinstance(thread, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", thread):
+        raise ValueError("NODE_IMAGE_LAYER_ATTESTED_THREAD_INVALID")
+    if len(calls) != 1:
+        raise ValueError("NODE_IMAGE_EXACTLY_ONE_NATIVE_IMAGE_REQUIRED")
+    call_id, = calls
+    if not isinstance(call_id, str) or not re.fullmatch(r"(?:exec-|call_)[a-f0-9-]{10,80}", call_id):
+        raise ValueError("NODE_IMAGE_LAYER_ATTESTED_CALL_INVALID")
+    candidates = set()
+    for _, root in roots:
+        directory = root / thread
+        candidate = directory / (call_id + ".png")
+        try:
+            if directory.is_symlink():
+                raise ValueError("NODE_IMAGE_LAYER_ATTESTED_PATH_INVALID")
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 57 <= info.st_size <= _BACKGROUND_LIMIT:
+            raise ValueError("NODE_IMAGE_LAYER_ATTESTED_PATH_INVALID")
+        candidates.add(candidate)
+    if len(candidates) != 1:
+        raise ValueError("NODE_IMAGE_LAYER_ATTESTED_PNG_UNAVAILABLE")
+    return str(candidates.pop())
+
+
+def recover_layer_cli_result(runner, claim, result, events, read_calls):
+    # Do not reinterpret policy, tool denial, source conflicts, or uncertain
+    # turns. Only the CLI's missing-output-path report can use native evidence.
+    if result.get("state") != "blocked" or result.get("error") != "IMAGE_TOOL_OUTPUT_UNVERIFIED":
+        return
+    events = Path(events)
+    traces = events.with_name("stderr.log")
+    if not traces.is_file():
+        raise ValueError("NODE_IMAGE_ACTUAL_ARGUMENT_RECEIPT_REQUIRED")
+    calls = read_calls(events, traces)
+    # The legacy verifier still checks the actual arguments, allowed path
+    # and bytes on the recovered result. Verify arguments before lookup too.
+    runner.verify_arguments(claim, events)
+    path = verified_layer_output_candidate(events, calls, runner.output_roots)
+    result.update(state="generated", outputPath=path, error="")
+    diagnostic(worker="image", stage="verification", outcome="layer_attested_path_candidate")
+
+
 def read_config(path, expected):
     path = Path(path)
     if not path.is_absolute() or path.resolve(strict=True) != path:
@@ -206,6 +258,10 @@ def bind(path, expected, session):
             if type(transparent) is not bool:
                 raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
             return checked_background_reference(claim, self.reference_roots, service.digest, transparent=transparent)
+
+        def verified(self, claim, result, events):
+            recover_layer_cli_result(self, claim, result, events, native.native_image_calls)
+            return super().verified(claim, result, events)
 
         def execution_instruction(self, claim, code):
             self.checked(claim)
