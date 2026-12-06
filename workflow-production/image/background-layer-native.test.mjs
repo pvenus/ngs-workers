@@ -251,12 +251,13 @@ test('new original renders with the current published master art data',()=>{
  execFileSync('python3',['-B','-c',String.raw`
 import hashlib,runpy,sys
 prompt=runpy.run_path(sys.argv[1])['background_layer_prompt']
-md='# 배경(레이어) 디자인 설계\n\nThin variable ink. Three broad matte values.'
+md='# 배경(레이어) 디자인 설계\n\n## 원본 이미지와 카메라 구도\n- Attach B09 or skip as provided.\n- 조선풍 2D 채색. Thin variable ink. Three broad matte values.\n\n## 투명도·캔버스·좌표 보존\n- Publish separate transparent layers.'
 data={'title':'산문','prompt':'새 구도','role':'original','originalSha256':None,'adaptiveOriginal':True,
       'design':{'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,
       'sha256':hashlib.sha256(md.encode()).hexdigest()}}
 a=prompt(data)
-assert md in a and 'style only' in a and 'one complete new opaque QHD' in a
+assert 'Thin variable ink. Three broad matte values.' in a and 'style only' in a and 'one complete new opaque QHD' in a
+assert 'Attach B09' not in a and 'Publish separate transparent layers' not in a
 assert 'later stages' in a and 'Korean ink-line and muted wash' not in a
 `,native],{stdio:'pipe'});
 });

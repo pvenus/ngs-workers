@@ -1062,6 +1062,22 @@ _FAR_PANORAMA_ROLES = ("sky", "distant-scenery", "near-backdrop")
 _FAR_PANORAMA_GEOMETRY = (2560, 960, "8:3")
 
 
+def background_original_style(markdown):
+    # The pinned category remains whole for publication. The first image only
+    # consumes its art direction, never reference wiring or layer delivery.
+    sections = re.split(r"(?m)^##[ \t]+([^\n]+)\n", markdown)
+    by_heading = {sections[i].strip(): sections[i + 1] for i in range(1, len(sections), 2)}
+    if by_heading.get("비영안 화풍"):
+        return by_heading["비영안 화풍"].strip()
+    camera = by_heading.get("원본 이미지와 카메라 구도", "")
+    style = next((line[2:].strip() for line in camera.splitlines()
+                  if line.startswith("- 조선풍 ")), "")
+    if style:
+        return style
+    return ("Use Korean fine, variable ink lines, broad muted value masses and restrained material detail."
+            if by_heading else sections[0].partition("\n")[2].strip())
+
+
 def background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
     split_role = None
@@ -1146,7 +1162,7 @@ def background_layer_prompt(data):
                 "In it, instructions for layers, transparency and delivery refer to later stages. Keep a fixed camera, "
                 "readable depth and an open lower-middle play path. Do not paint lettering, UI, players or overlays. "
                 + "\n[Title] " + data["title"] + "\n[Scene notes] " + data["prompt"]
-                + "\n[Published master art data, style only]\n" + design["markdown"])
+                + "\n[Published master art data, style only]\n" + background_original_style(design["markdown"]))
     transparent = role not in ("original", "far")
     plane_id = vision_role or split_role
     ground_only = (
