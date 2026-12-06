@@ -34,7 +34,8 @@ class BackgroundReferenceTest(unittest.TestCase):
                 prompt=m.background_layer_prompt(r)
                 if (depth,part)==("middle","props"):
                     self.assertFalse(m.background_layer_transparent(r))
-                    self.assertEqual(prompt,"원본에서 건축물만 분리해 주세요.")
+                    self.assertTrue(prompt.startswith("첨부한 원본 이미지를 편집해 주세요."))
+                    self.assertTrue(prompt.endswith("원본에서 건축물만 분리해 주세요."))
                     self.assertNotIn("Leave genuine alpha",prompt)
                 else:
                     self.assertTrue(m.background_layer_transparent(r))
@@ -53,9 +54,10 @@ class BackgroundReferenceTest(unittest.TestCase):
                 prompt=m.background_layer_prompt(data)
                 self.assertIn(keyword,prompt)
                 if not plate.endswith("-path"):
-                    self.assertEqual(prompt,keyword)
+                    self.assertTrue(prompt.startswith("첨부한 원본 이미지를 편집해 주세요."))
+                    self.assertTrue(prompt.endswith(keyword))
                     data["prompt"]="Art direction within this single selected plane only: "+keyword+" / 돌기둥 우선"
-                    self.assertEqual(m.background_layer_prompt(data),keyword+"\n돌기둥 우선")
+                    self.assertTrue(m.background_layer_prompt(data).endswith(keyword+"\n돌기둥 우선"))
                 else:
                     self.assertIn("[Notes for this output]",prompt)
                 self.assertNotIn("shared notes",prompt)
@@ -73,7 +75,8 @@ class BackgroundReferenceTest(unittest.TestCase):
             prompt=m.background_layer_prompt(data)
             self.assertIn(keyword,prompt)
             if plate in ("near-props","near-background"):
-                self.assertEqual(prompt,keyword)
+                self.assertTrue(prompt.startswith("첨부한 원본 이미지를 편집해 주세요."))
+                self.assertTrue(prompt.endswith(keyword))
             else:
                 self.assertIn("[Notes for this output]",prompt)
             self.assertTrue(m.background_layer_transparent(data))
@@ -104,6 +107,16 @@ class BackgroundReferenceTest(unittest.TestCase):
             session.run=lambda *_args,**_kwargs:({"decision":"absent","subjects":subjects},None,None)
             with self.assertRaisesRegex(ValueError,"BACKGROUND_ARCHITECTURE_CHECK_INVALID"):
                 m.run(session,{"mode":"check-background-separation","data":base},None,None)
+
+    def test_edit_wording_is_not_sent_for_original_generation(self):
+        master="# 배경(레이어) 디자인 설계\nFixture"
+        data={"title":"Test","prompt":"New bamboo grove.","design":{
+            "categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc",
+            "markdown":master,"sha256":sha256(master.encode()).hexdigest()},
+            "role":"original","originalSha256":None,"adaptiveOriginal":True}
+        prompt=m.background_layer_prompt(data)
+        self.assertNotIn("원본 이미지를 편집",prompt)
+        self.assertIn("New bamboo grove.",prompt)
 
     def test_exact_large_background_bytes_and_manifest_remain_unchanged(self):
         raw=fixture(); self.assertGreater(len(raw),5*1024*1024)

@@ -275,6 +275,13 @@ def bind(path, expected, session):
 
         def execution_instruction(self, claim, code):
             self.checked(claim)
+            if claim.get("backgroundLayerEdit") is True:
+                return ("Edit the attached existing source image for this layer separation. It is the edit target, "
+                        "not an inspiration image for a brand-new scene. Omitting source content assigned to other "
+                        "layers is the requested edit. Preserve the source framing and the positions of retained elements. "
+                        "Inspect the pinned source and execute the exact ImageGen cell once. Honor the specified output alpha. "
+                        "Do not rewrite the prompt, use an alternate source or tool, or publish. "
+                        "Report any actual tool denial or failure. Return the verified PNG path. Exact code:\n" + code)
             if claim.get("depthStage") in ("staged-far","staged-near","staged-middle"):
                 return ("Make one layer defined by the exact render prompt. The first image is the full scene; every later image "
                         "shows which visual subjects belong to another layer, not a mask or a second composition. A reference can show subjects "
@@ -1127,6 +1134,18 @@ def architecture_subjects_valid(value,nature=False):
                 item["kind"] in (_NATURE_KINDS if nature else _ARCHITECTURE_KINDS) and item["zone"] in _ARCHITECTURE_ZONES for item in value))
 
 def background_layer_prompt(data):
+    brief = _background_layer_prompt(data)
+    if data.get("stagedSplit") is not True:
+        return brief
+    return (
+        "첨부한 원본 이미지를 편집해 주세요. 원본의 캔버스 비율, 카메라 시점, "
+        "유지할 대상의 화면상 위치와 크기를 그대로 유지해 주세요. 편집한 영역만 잘라내거나 화면 중앙에 재배치하지 마세요. "
+        "해당 레이어에 속하지 않는 요소를 제거하고, 새 장면이나 구도를 만들지 마세요.\n"
+        + brief
+    )
+
+
+def _background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
     split_role = None
     vision_role = data.get("visionRole") if type(data) is dict else None
@@ -1789,6 +1808,8 @@ def run(session, call, path, expected):
             claim["referenceManifest"] = manifest
         if layer and data.get("depthStage"):
             claim["depthStage"] = depth_reference_mode(data)
+        if layer and data.get("stagedSplit") is True:
+            claim["backgroundLayerEdit"] = True
         runner, client = factory(root, stopped)
         try:
             raw, proof = runner.generate(claim)
