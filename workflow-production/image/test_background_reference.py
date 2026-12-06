@@ -33,18 +33,19 @@ class BackgroundReferenceTest(unittest.TestCase):
                     "stagedSplit":True,"reference":{"sha256":pin}}
                 prompt=m.background_layer_prompt(r)
                 if (depth,part)==("middle","props"):
-                    self.assertFalse(m.background_layer_transparent(r))
+                    self.assertTrue(m.background_layer_transparent(r))
+                    self.assertIn("PNG의 실제 알파 채널",prompt)
                     self.assertTrue(prompt.startswith("첨부한 원본 이미지를 편집해 주세요."))
                     self.assertTrue(prompt.endswith("원본에서 건축물만 분리해 주세요."))
                     self.assertNotIn("Leave genuine alpha",prompt)
                 else:
                     self.assertTrue(m.background_layer_transparent(r))
                     self.assertIn("Leave genuine alpha",prompt)
-    def test_middle_three_has_distinct_plate_purpose_and_opacity(self):
+    def test_middle_three_has_distinct_plate_purpose_and_alpha(self):
         master="# 배경(레이어) 디자인 설계\nFixture"
         pin="a"*64
         for plate,keyword,transparent in (("middle-path","playable surface",True),
-             ("middle-background","원본에서 자연 요소만 분리해 주세요.",True),("middle-props","원본에서 건축물만 분리해 주세요.",False)):
+             ("middle-background","원본에서 자연 요소만 분리해 주세요.",True),("middle-props","원본에서 건축물만 분리해 주세요.",True)):
             with self.subTest(plate=plate):
                 data={"title":"Test","prompt":"Scoped brief.","design":{
                     "categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc",
@@ -62,6 +63,14 @@ class BackgroundReferenceTest(unittest.TestCase):
                     self.assertIn("[Notes for this output]",prompt)
                 self.assertNotIn("shared notes",prompt)
                 self.assertEqual(m.background_layer_transparent(data),transparent)
+
+    def test_all_detail_requests_match_expected_alpha_policy(self):
+        for part, role in (("original","original"),("sky","far"),("distant-scenery","middle"),
+                           ("middle-path","middle"),("middle-background","middle"),("middle-props","middle"),
+                           ("near-path","near"),("near-background","near"),("near-props","near")):
+            with self.subTest(part=part):
+                self.assertEqual(m.background_layer_transparent({"role":role,"splitRole":part}),
+                                 part not in ("original","sky"))
 
     def test_near_detail_three_is_derived_from_near_source(self):
         master="# 배경(레이어) 디자인 설계\nFixture"

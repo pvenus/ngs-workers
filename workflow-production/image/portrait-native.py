@@ -1121,8 +1121,8 @@ def background_original_style(markdown):
 
 
 def background_layer_transparent(data):
-    # The middle object plate deliberately supports opaque scenery/contact ground.
-    return data["role"] not in ("original", "far") and data.get("splitRole") != "middle-props"
+    # Same role rule as the QHD postprocessor: only the base and sky are opaque.
+    return data["role"] not in ("original", "far")
 
 
 _ARCHITECTURE_KINDS=("building","gate","wall","roof","fence","pillar","bridge","ruin","other built structure")
@@ -1141,6 +1141,8 @@ def background_layer_prompt(data):
         "첨부한 원본 이미지를 편집해 주세요. 원본의 캔버스 비율, 카메라 시점, "
         "유지할 대상의 화면상 위치와 크기를 그대로 유지해 주세요. 편집한 영역만 잘라내거나 화면 중앙에 재배치하지 마세요. "
         "해당 레이어에 속하지 않는 요소를 제거하고, 새 장면이나 구도를 만들지 마세요.\n"
+        + ("건축물 바깥과 열린 문 사이의 빈 공간은 PNG의 실제 알파 채널로 비워 주세요. 체크무늬나 배경색을 그리지 마세요.\n"
+           if data.get("splitRole") in ("middle-props", "near-props") else "")
         + brief
     )
 
@@ -1456,7 +1458,7 @@ def _background_layer_prompt(data):
                 "Do not reproduce the full walkable zone, objects assigned to the background, sky, text or UI. "
                 "The parent preview is a placement reference, not a list of everything to preserve. Omitting content assigned to other plates is intentional. "
                 "Leave unoccupied canvas unobtrusive for compositing; retain empty areas where possible. Do not add scenery just to fill them. "
-                "Exact alpha cutouts and per-opening transparency are not required. "
+                "Use genuine transparent PNG alpha around the retained structures and in empty openings, not a painted backdrop or checkerboard. "
                 "\n[Art notes for local structure and appearance] " + data["prompt"]
             )
         if split_role in _SPLIT_PLAYABLE_OWNERSHIP:

@@ -106,7 +106,7 @@ for split,role,detail in [
  if split=='middle-background':
   assert 'not a fixed list of objects' in out and 'through occlusions' in out and 'remote scenery' in out
  elif split=='middle-props':
-  assert 'per-opening transparency are not required' in out and 'Do not reproduce the full walkable zone' in out
+  assert 'genuine transparent PNG alpha' in out and 'Do not reproduce the full walkable zone' in out
  elif split in ('middle-path','near-path','near-props'):
   assert out.startswith('OUTPUT CONTRACT:') and 'not a reference to copy wholesale' in out
   assert 'takes priority over compositional fidelity' in out and out.index('OUTPUT CONTRACT:') < out.index('[Notes for allowed content only]')
@@ -307,7 +307,7 @@ assert 'Fill the former footprint' in path
 assert 'zero alpha between objects' in props and 'entire path or walkable surface' in props
 mid=fn({**p,'role':'middle','splitRole':'middle-props','prompt':'Keep the forest and all of the road.'})
 assert 'ground in the immediate contact area' in mid
-assert 'per-opening transparency are not required' in mid and 'return zero alpha' not in mid
+assert 'genuine transparent PNG alpha' in mid and 'return zero alpha' not in mid
 assert mid.index('Do not reproduce the full walkable zone') < mid.index('Keep the forest and all of the road.')
 for brief in ('부두의 부표와 밧줄', '동굴 안의 버섯과 수정'):
  for slot in ('middle-background','middle-props','middle-path'):
