@@ -10,7 +10,7 @@ function paeth(a,b,c){
 }
 
 // Validate the real pixels without resizing, drawing separators or synthesizing transparency.
-export function inspectAssemblyPng(raw,{role='reference'}={}){
+export function inspectAssemblyPng(raw,{role='reference',alignedElevations=false}={}){
  if(!Buffer.isBuffer(raw)||raw.length<57||raw.length>assemblyPngMax||!raw.subarray(0,8).equals(signature)||
     raw.readUInt32BE(8)!==13||raw.toString('ascii',12,16)!=='IHDR')throw invalid();
  const width=raw.readUInt32BE(16),height=raw.readUInt32BE(20),color=raw[25];
@@ -35,7 +35,7 @@ export function inspectAssemblyPng(raw,{role='reference'}={}){
  try{pixels=inflateSync(Buffer.concat(parts),{maxOutputLength});}catch{throw invalid();}
  if(pixels.length!==maxOutputLength)throw invalid();
  let clear=0,left=0,right=0,gutterClear=true;
- const half=width/2;
+ const half=width/2, yMin=[height,height],yMax=[-1,-1];
  // Filtering decodes byte channels independently. Reconstruction of alpha
  // needs no modification of the reference or the first 3 byte channels.
  let previous=new Uint8Array(width),row=new Uint8Array(width);
@@ -48,7 +48,10 @@ export function inspectAssemblyPng(raw,{role='reference'}={}){
    const prediction=filter===0?0:filter===1?a:filter===2?b:filter===3?(a+b)>>1:paeth(a,b,c);
    const alpha=row[x]=(pixels[offset+4+x*4]+prediction)&255;
    if(!alpha)clear++;
-   if(alpha>=128){if(x<half)left++;else right++;}
+   if(alpha>=128){
+    const cell=x<half?0:1;if(cell===0)left++;else right++;
+    if(alignedElevations&&role==='sprite-sheet'){yMin[cell]=Math.min(yMin[cell],y);yMax[cell]=Math.max(yMax[cell],y);}
+   }
    if(role==='sprite-sheet'&&x>=half-4&&x<half+4&&alpha!==0)gutterClear=false;
   }
   [row,previous]=[previous,row];
@@ -57,5 +60,11 @@ export function inspectAssemblyPng(raw,{role='reference'}={}){
  if(role!=='reference'&&(!clear||left+right<coverage))throw Error('PROP_ASSEMBLY_TRUE_ALPHA_REQUIRED');
  if(role==='sprite-sheet'&&(!gutterClear||Math.min(left,right)<coverage))
   throw Error(!gutterClear?'PROP_ASSEMBLY_SHEET_CENTER_NOT_CLEAR':'PROP_ASSEMBLY_SHEET_EMPTY_CELL');
+ if(role==='sprite-sheet'&&alignedElevations){
+  const span=Math.max(yMax[0]-yMin[0]+1,yMax[1]-yMin[1]+1);
+  const tolerance=Math.max(6,Math.round(span*.075));
+  if(Math.abs(yMin[0]-yMin[1])>tolerance||Math.abs(yMax[0]-yMax[1])>tolerance)
+   throw Error('PROP_ASSEMBLY_ELEVATIONS_NOT_ALIGNED');
+ }
  return {width,height,...(role==='reference'?{}:{alpha:'transparency'})};
 }

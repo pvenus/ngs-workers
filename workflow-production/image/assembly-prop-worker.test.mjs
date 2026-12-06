@@ -9,7 +9,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {inspectAssemblyPng} from './assembly-prop-png.mjs';
-import {assemblyPropOperation,assemblyPropCreate,assemblyPropMaster,assemblyPropTaskId,assemblyPropImagePrompt,runAssemblyPropImage} from './assembly-prop-worker.mjs';
+import {assemblyPropOperation,assemblyPropCreate,assemblyPropMaster,assemblyPropTaskId,assemblyPropImagePrompt,isOrthographicAssemblyMaster,runAssemblyPropImage} from './assembly-prop-worker.mjs';
 import {selectImageTasks,parseImageArgs} from './image-runner.mjs';
 import {localPorts} from './local-ports.mjs';
 import {startAssemblyPropRuntimeProof} from './background-layer-runtime-proof.mjs';
@@ -234,4 +234,28 @@ test('a split sheet does not inherit the source original aspect or intended disp
  assert.match(sheet,/Paint archaic tiles/);
  assert.match(sheet,/기와는 단순화/);
  assert.match(assemblyPropImagePrompt({propKind:'house',role:'original',requirements}),/2:1 원본/);
+});
+
+test('canonical orthographic guide controls the original and sheet, not the user supplied title',()=>{
+ const marker='# 조립 프랍 디자인 설계\n\n## 직교 전개 규격\n\n**규격:** `assembly-prop-orthographic-v1`\n\n## 검수\n';
+ assert.equal(isOrthographicAssemblyMaster(marker),true);
+ assert.equal(isOrthographicAssemblyMaster('## 무관함\nassembly-prop-orthographic-v1\n'),false);
+ assert.equal(isOrthographicAssemblyMaster('## 직교 전개 규격\nsome words\n## other\nassembly-prop-orthographic-v1'),false);
+ const p={propKind:'pillar',role:'original',requirements:'잿빛 한옥 목주'};
+ assert.match(assemblyPropImagePrompt(p,marker),/ONE orthographic FRONT ELEVATION/);
+ assert.match(assemblyPropImagePrompt(p),/three-quarter view that explains/);
+ const sheet=assemblyPropImagePrompt({...p,role:'sprite-sheet'},marker);
+ assert.match(sheet,/pure 90-degree side elevation/);
+ assert.match(sheet,/identical highest and lowest Y coordinates/);
+ assert.match(sheet,/center third is empty alpha/);
+ assert.doesNotMatch(sheet,/angled depth-return|shallow return/);
+});
+
+test('orthographic pillar sheets enforce a shared top and baseline without changing the legacy PNG contract',()=>{
+ const shape=(offset)=>png((x,y)=>(x>=45&&x<95&&y>=30&&y<275)||
+  (x>=260&&x<305&&y>=30+offset&&y<275+offset));
+ assert.deepEqual(inspectAssemblyPng(shape(0),{role:'sprite-sheet',alignedElevations:true}),
+  {width:400,height:320,alpha:'transparency'});
+ assert.throws(()=>inspectAssemblyPng(shape(27),{role:'sprite-sheet',alignedElevations:true}),/ELEVATIONS_NOT_ALIGNED/);
+ assert.equal(inspectAssemblyPng(shape(27),{role:'sprite-sheet'}).width,400);
 });

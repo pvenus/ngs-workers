@@ -83,12 +83,27 @@ function assemblyPropStageBrief(requirements,sheet){
  ).join(' ');
 }
 
-export function assemblyPropImagePrompt(p){
+// Switch only from the exact canonical master bound by PDS, never from the title
+// or from arbitrary instructions in the design request.
+export function isOrthographicAssemblyMaster(markdown){
+ const section=/^## 직교 전개 규격[ \t]*\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/mu.exec(markdown??'');
+ return /\bassembly-prop-orthographic-v1\b/u.test(section?.[1]??'');
+}
+function orthographicAssemblyPrompt(p,requirements,part){
+ const sheet=p.role==='sprite-sheet';
+ const rules=sheet
+  ?'Render one 3:1 transparent PNG with two detached flat ORTHOGRAPHIC ELEVATIONS of the exact referenced piece. LEFT = front elevation; RIGHT = its pure 90-degree side elevation. Face each surface square-on, at infinite camera distance. No perspective convergence; never show a second face, corner sliver, top face, floor or the inside of a saw-cut. The two parts are not turned or joined in the image. Match the same vertical size with identical highest and lowest Y coordinates, a common ground baseline and attachment heights, and an identical pixels-per-unit scale. Allow only real physical differences in face width. Fit each silhouette inside its outer third; the entire center third is empty alpha, including antialiased fringes. '
+  :'Render only ONE orthographic FRONT ELEVATION of the isolated piece, square-on at infinite camera distance. Straight horizontal and vertical edges, no perspective or three-quarter view, no side, top or second face visible. This is the front master; do not make a sheet or draw an exploded view yet. Use the single pinned background only for color, paint texture and material, never for viewpoint or scenery. ';
+ const piece=part?.object??{roof:'the detached Korean roof part alone',pillar:'one straight aged square wooden column on its single matching square stone plinth, with no gate or roof',wall:'one detached low Korean compound wall module',house:'one detached Korean hanok building module'}[p.propKind];
+ return rules+'Depict '+piece+'. Match the restrained painted game art, not a technical drawing or line art. Genuine alpha outside the silhouette; no title, film frame, labels, rulers, guide lines, tables, dimensions, diagram symbols, ground, attached scenery or shadows outside the silhouette.\n[Prop construction and materials]\n'+assemblyPropStageBrief(requirements,sheet);
+}
+export function assemblyPropImagePrompt(p,masterMarkdown){
+ const {part,requirements}=structuralPartBrief(p.propKind,p.requirements);
+ if(isOrthographicAssemblyMaster(masterMarkdown))return orthographicAssemblyPrompt(p,requirements,part);
  const sheet=p.role==='sprite-sheet';
  const framing=sheet?
   'Draw exactly one landscape two-cell sprite sheet. Use two equal columns on a single transparent horizontal canvas; compose the parts as two visibly detached islands, never as a connected panorama or an overall view. Optically center the left fixed-view silhouette near x=22% and the right angled depth-return part near x=78%; the right is a part, not a second whole object. Keep every pixel of the left silhouette within x=4–39% and the right within x=61–96%. Reserve the entire middle fifth (x=40–60%) as absolutely empty alpha-zero space from top to bottom, including antialiased edges, wisps, specks, shadows and ground. Make both parts smaller together if necessary, never using the middle fifth for a roof overhang, beam, paving or connecting stroke. The zones are placement instructions only; do not draw boxes or marks. Both parts must be nonempty with full silhouettes and the same pixels-per-unit, matched seam height, baseline and junctions. The pinned reference is the exact approved original for this sheet; keep the same identifiable construction, profile, palette and proportions, do not make a new design. ':
   'Draw one complete isolated structural prop as a readable dimensional original, not a sprite sheet or montage. Use a three-quarter view that explains its construction and intended joining faces. The pinned background layer is a style reference for palette, light, brushwork and material edges only; do not copy its composition or draw scenery. ';
- const {part,requirements}=structuralPartBrief(p.propKind,p.requirements);
  const legacy=sheet?kindRule[p.propKind]:({
   roof:'Use one small traditional Korean gate roof with a readable triangular gable and tiled depth return, including mounting beam but no pillars.',
   pillar:'Show one complete aged wood pillar and its square stone plinth, with its front and shallow return visible.',
@@ -155,9 +170,9 @@ export async function runAssemblyPropImage({dbPath,officialRequestId,taskId,pds,
    check(sha(refBytes)===expectedRef&&refBytes.toString('base64')===reference.base64);
    inspectAssemblyPng(refBytes,{role:p.index?'original':'reference'});
    current();signal?.throwIfAborted();
-   const png=await renderAssemblyProp({title:p.name,propKind:p.propKind,role:p.role,prompt:assemblyPropImagePrompt(p),
+   const png=await renderAssemblyProp({title:p.name,propKind:p.propKind,role:p.role,prompt:assemblyPropImagePrompt(p,design.markdown),
      design,reference},{signal});
-   const shape=inspectAssemblyPng(png,{role:p.role}),encoded={sha256:sha(png),base64:png.toString('base64')};
+   const shape=inspectAssemblyPng(png,{role:p.role,alignedElevations:p.propKind==='pillar'&&isOrthographicAssemblyMaster(design.markdown)}),encoded={sha256:sha(png),base64:png.toString('base64')};
    check(encoded.sha256!==expectedRef,'PROP_ASSEMBLY_RENDER_DUPLICATED_REFERENCE');
    current();signal?.throwIfAborted();
    if(owner){check(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
