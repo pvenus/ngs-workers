@@ -259,3 +259,15 @@ test('orthographic pillar sheets enforce a shared top and baseline without chang
  assert.throws(()=>inspectAssemblyPng(shape(27),{role:'sprite-sheet',alignedElevations:true}),/ELEVATIONS_NOT_ALIGNED/);
  assert.equal(inspectAssemblyPng(shape(27),{role:'sprite-sheet'}).width,400);
 });
+
+test('orthographic original strips competing side instructions and the native handoff does not force a viewpoint',()=>{
+ const source='# 조립 프랍 디자인 설계\n\n## 직교 전개 규격\nassembly-prop-orthographic-v1\n';
+ const brief='사각 목주와 잿빛 돌초석. 정면은 목재 절단면이고, 측면은 목주의 동쪽 면이다. 한쪽 면의 좁은 폭만 다를 수 있다.';
+ const original=assemblyPropImagePrompt({propKind:'pillar',role:'original',requirements:brief},source);
+ assert.match(original,/잿빛 돌초석/);assert.doesNotMatch(original,/측면은|한쪽 면의|절단면/);
+ const sheet=assemblyPropImagePrompt({propKind:'pillar',role:'sprite-sheet',requirements:brief},source);
+ assert.match(sheet,/목재 바깥면.*측면은/);
+ const runner=readFileSync(new URL('./portrait-native.py',import.meta.url),'utf8');
+ assert.match(runner,/The render prompt alone defines the current output and viewing angle/);
+ assert.doesNotMatch(runner,/for the dimensional original/);
+});
