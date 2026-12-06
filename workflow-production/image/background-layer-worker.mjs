@@ -38,7 +38,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
   const fresh=isFreshLayerPipeline(parent);
-  return {r,single:true,freshOriginal:fresh&&i===0,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,freshOriginal:fresh&&i===0,depthStage:fresh&&i>=1&&i<=3,farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
@@ -84,6 +84,14 @@ function publicationMatches(receipt,p,expectedHash){
   isLayerCanvas(receipt.width,receipt.height,p.aspectRatio)&&receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency');
 }
 
+function readPinnedReference(reference,expected){
+ expect(keyset(reference,['sha256','assetId','base64'])&&layerHash(expected)&&reference.sha256===expected&&
+  reference.assetId===expected+'.png'&&typeof reference.base64==='string'&&reference.base64.length<=4*Math.ceil(16*1024*1024/3));
+ const raw=Buffer.from(reference.base64,'base64'),shape=backgroundPngShape(raw);
+ expect(sha(raw)===expected&&shape.width===2560&&shape.height===1440);
+ return raw;
+}
+
 export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,pds,renderBackgroundLayer,signal}){
  expect(layerOfficial(officialRequestId)&&typeof taskId==='string'&&/^workflow\.task\.[a-f0-9]{64}$/.test(taskId));
  expect(typeof renderBackgroundLayer==='function'&&['readBackgroundLayer','publishBackgroundLayer','reconcileBackgroundLayer'].every(k=>typeof pds?.[k]==='function'));
@@ -107,7 +115,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
   const current=()=>expect(candidate(db,target,claim.claimStamp)?.r.payload===claimed.r.payload);
   try{
    const bound=await pds.readBackgroundLayer(claim,signal);
-   const {design,reference}=bound??{};
+   const {design,reference,excludedReferences}=bound??{};
    const reuse=claimed.reuse;
    if(single){
     expect(bound?.input&&Object.entries(p).every(([k,v])=>bound.input[k]===v));
@@ -117,22 +125,30 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     design.sha256===p.masterSha256&&typeof design.markdown==='string'&&sha(design.markdown)===design.sha256);
    const expectedRef=reuse?.sha256??p.originalSha256;
    let referenceBytes;
-   if(p.index||reuse){
-    expect(keyset(reference,['sha256','assetId','base64'])&&reference.sha256===expectedRef&&
-     reference.assetId===expectedRef+'.png'&&typeof reference.base64==='string'&&reference.base64.length<=24*1024*1024);
-    const raw=Buffer.from(reference.base64,'base64'),shape=backgroundPngShape(raw);
-    expect(sha(raw)===expectedRef&&shape.width===2560&&shape.height===1440);
-    referenceBytes=raw;
-   }else expect(reference===undefined);
+   if(p.index||reuse)referenceBytes=readPinnedReference(reference,expectedRef);
+   else expect(reference===undefined);
+   const excludedCount=claimed.depthStage?p.index-1:0;
+   if(excludedCount){
+    expect(Array.isArray(excludedReferences)&&excludedReferences.length===excludedCount);
+    const hashes=new Set([expectedRef]);
+    for(const [i,ref] of excludedReferences.entries()){
+     const pin=i===excludedCount-1?p.previousSha256:ref?.sha256;
+     readPinnedReference(ref,pin);
+     expect(!hashes.has(pin));
+     hashes.add(pin);
+    }
+   }else expect(excludedReferences===undefined);
    current();signal?.throwIfAborted();
-   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
+   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:claimed.depthStage?p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
     ...(claimed.splitRole?{splitRole:claimed.splitRole}:{}),
     ...(claimed.sharedFar?{sharedFar:true}:{}),
+    ...(claimed.farPanorama?{farPanorama:true}:{}),
     ...(claimed.freshOriginal?{adaptiveOriginal:true}:{}),
+    ...(claimed.depthStage?{depthStage:true}:{}),...(excludedCount?{excludedReferences}:{}),
     ...(claimed.vision?{visionRole:p.id}:{}),
     ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};
-   expect(isLayerCanvas(width,height,p.aspectRatio)&&encoded.sha256!==p.originalSha256);
+   expect(isLayerCanvas(width,height,p.aspectRatio)&&encoded.sha256!==p.originalSha256&&!excludedReferences?.some(ref=>ref.sha256===encoded.sha256));
    current();signal?.throwIfAborted();
    if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
    sent=true;

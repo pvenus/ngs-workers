@@ -1,3 +1,4 @@
+import {registerFarPanorama} from './background-far-panorama.mjs';
 import {assemblyPngMax,inspectAssemblyPng} from './assembly-prop-png.mjs';
 import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
 import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
@@ -237,6 +238,7 @@ export function createBackgroundLayerRenderer(config){
  const pinned=options(config);
  return async (input,{signal}={})=>{
   const raw=await call(pinned,'render-background-layer',Buffer.from(JSON.stringify(input)),signal);
+  if(input.farPanorama)return registerFarPanorama(raw,input.splitRole,{signal});
   const preserveAlpha=!['original','far'].includes(input.role);
   const normalized=await (input.aspectRatio?cropLayerAspect(raw,{ratio:input.aspectRatio,anchor:input.role==='near'?'bottom':'center',preserveAlpha,signal}):
    resizeBackgroundQhd(raw,{providerRounding:true,preserveAlpha,signal}));

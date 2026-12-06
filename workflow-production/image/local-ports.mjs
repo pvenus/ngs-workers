@@ -147,7 +147,7 @@ export function localPorts({transport=requestLocalJson}={}){
    return transport({port:8030,path:assemblyPropPath+'/recover',method:'POST',body:{claim},deadline:20000,signal});
   },
   readBackgroundLayer(claim,signal){
-   return transport({port:8030,path:layerPath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:24*1024*1024});
+   return transport({port:8030,path:layerPath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:65*1024*1024});
   },
   publishBackgroundLayer(claim,artifact){
    return transport({port:8030,path:layerPath+'/publish',method:'POST',body:{claim,artifact},deadline:120000});

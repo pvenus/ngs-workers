@@ -357,7 +357,7 @@ class CodexSession:
             yield target, stamp, fields
 
 
-def serve(profile, operation):
+def serve(profile, operation, *, max_request_bytes=MAX_RPC * 2):
     """One private request and response at a time on inherited pipes."""
     import sys
     import threading
@@ -370,10 +370,10 @@ def serve(profile, operation):
             if not select.select([sys.stdin.buffer], [], [], 0.25)[0]:
                 session.expire_idle()
                 continue
-            raw = sys.stdin.buffer.readline(MAX_RPC * 2 + 1)
+            raw = sys.stdin.buffer.readline(max_request_bytes + 1)
             if not raw:
                 return
-            if len(raw) > MAX_RPC * 2 or not raw.endswith(b"\n"):
+            if len(raw) > max_request_bytes or not raw.endswith(b"\n"):
                 return
             try:
                 answer = operation(session, json.loads(raw))

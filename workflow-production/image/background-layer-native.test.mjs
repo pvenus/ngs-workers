@@ -280,3 +280,51 @@ assert 'Keep only the walking section' in fn({**p,'splitRole':'near-path'})
 assert 'Keep the prop silhouette only' in fn({**p,'splitRole':'near-props'})
 `,native],{stdio:'pipe'});
 });
+
+test('fresh depth stages pin ordered exclusion plates and only an empty near uses authored fallback',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import base64, hashlib, json, runpy, struct, sys, tempfile, zlib
+from pathlib import Path
+m=runpy.run_path(sys.argv[1]); prompt=m['background_layer_prompt']
+md='# 배경(레이어) 디자인 설계\n\n산문.'
+def digest(x):return hashlib.sha256(json.dumps(x,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+def png(seed):
+ def c(tag,p):return struct.pack('>I',len(p))+tag+p+struct.pack('>I',zlib.crc32(tag+p))
+ return bytes.fromhex('89504e470d0a1a0a')+c(b'IHDR',struct.pack('>2I5B',2560,1440,8,2,0,0,0))+c(b'IDAT',zlib.compress((b'\0'+bytes([seed,0,0])*2560)*1440))+c(b'IEND',b'')
+def ref(seed):
+ raw=png(seed); key=hashlib.sha256(raw).hexdigest()
+ return {'sha256':key,'assetId':key+'.png','base64':base64.b64encode(raw).decode()}
+class Pairs:
+ durable=staticmethod(Path.write_bytes)
+ digest=staticmethod(digest)
+r0,r1,r2=map(ref,range(3))
+base={'title':'산문','prompt':'원래 분위기 유지','design':{'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,'sha256':hashlib.sha256(md.encode()).hexdigest()},'originalSha256':r0['sha256'],'reference':r0}
+mid={**base,'depthStage':True,'role':'middle','excludedReferences':[r1]}
+near={**base,'depthStage':True,'role':'near','excludedReferences':[r1,r2]}
+assert 'Attachment 2 is the already assigned far depth' in prompt(mid)
+assert 'draw new low grounded props' not in prompt(mid)
+assert 'If there are no original near elements left, draw new low grounded props' in prompt(near)
+assert 'Exclude the moon, sun, stars, clouds' in prompt(near)
+def reject(fn):
+ try:fn()
+ except ValueError:return
+ raise AssertionError('invalid references accepted')
+reject(lambda:prompt({**near,'excludedReferences':[r1]}))
+reject(lambda:prompt({**near,'excludedReferences':[r1,r0]}))
+with tempfile.TemporaryDirectory() as tmp:
+ root=Path(tmp).resolve()
+ bound=m['prepare_depth_references'](near,Pairs(),root)
+ assert [r['sha256'] for r in bound['references']]==[r0['sha256'],r1['sha256'],r2['sha256']]
+ args={'prompt':prompt(near),'transparent_background':True,'referenced_image_paths':[r['localPath'] for r in bound['references']]}
+ p={'providerId':'codex.image_gen','toolName':'image_gen.imagegen','arguments':args,'metadata':{'referenceManifest':bound}}
+ claim={'providerRequest':p,'providerRequestHash':digest(p),'referenceManifest':bound,'index':0}
+ check=lambda: m['checked_background_reference'](claim,[root/'references'],digest,transparent=True,reference_ids=m['_DEPTH_REFERENCE_IDS']['near'])
+ assert check()==p
+ Path(args['referenced_image_paths'][2]).write_bytes(png(5))
+ reject(check)
+for role, split, resolution in [('far','sky','2560 × 960'),('middle','distant-scenery','2560 × 360'),('middle','near-backdrop','2560 × 288')]:
+ result=prompt({**base,'role':role,'splitRole':split,'sharedFar':True,'farPanorama':True})
+ assert resolution in result and 'NOT a 16:9 image' in result
+`,native],{stdio:'pipe'});
+});
