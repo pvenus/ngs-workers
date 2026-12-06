@@ -96,21 +96,23 @@ design={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':
 pin='a'*64
 for split,role,detail in [
  ('sky','far','every canvas edge'),('distant-scenery','middle','Omit sky and clouds'),
- ('near-backdrop','middle','immediately behind the playable middle props'),('middle-path','middle','MIDDLE GROUND ONLY'),('middle-props','middle','immediate contact area'),
+ ('near-backdrop','middle','immediately behind the playable middle props'),('middle-background','middle','small rear building'),('middle-path','middle','MIDDLE GROUND ONLY'),('middle-props','middle','immediate contact area'),
  ('near-path','near','NEAR GROUND ONLY'),('near-props','near','NEAR PROP SILHOUETTES ONLY'),
 ]:
  val={'title':'산문','prompt':'먹빛을 유지한다.', 'design':design,'splitRole':split,'role':role,
       'originalSha256':pin,'reference':{'sha256':pin}}
  out=prompt(val)
  assert detail in out
- if split=='middle-props':
+ if split=='middle-background':
+  assert 'gap below rear foliage' in out and 'rear features only' in out and 'No sky, remote ridge' in out
+ elif split=='middle-props':
   assert 'a transparent doorway are not required' in out and 'Do not reproduce the full walkable zone' in out
  elif split in ('middle-path','near-path','near-props'):
   assert out.startswith('OUTPUT CONTRACT:') and 'not a reference to copy wholesale' in out
   assert 'takes priority over compositional fidelity' in out and out.index('OUTPUT CONTRACT:') < out.index('[Notes for allowed content only]')
  else:
   assert 'original of this depth band' in out and 'not the whole scene' in out
- if split!='middle-props':assert ('whole canvas opaque' if split=='sky' else 'genuine alpha') in out
+ if split not in ('middle-props','middle-background'):assert ('whole canvas opaque' if split=='sky' else 'genuine alpha') in out
  assert 'Unrelated multi-stage production directions' not in out
  for bad in ({**val,'splitRole':'wrong'}, {**val,'splitRole':[]},{**val,'role':'original'},
              {**val,'aspectRatio':'2:1'},{**val,'originalSha256':'b'*64},

@@ -17,7 +17,7 @@ const stageKey=i=>layerImageKey+'_'+i;
 const singleId=(parent,i,id)=>'workflow.task.'+sha(canonical([parent,'background.layer.render-image',i,id]));
 export const nextBackgroundLayerImage=dbPath=>oldestRunnable(dbPath,[
  nextWorkflowTaskFromPath(dbPath,{workerType,taskType:layerImageType,taskKey:layerImageKey,predecessorKey:null}),
- ...Array.from({length:11},(_,i)=>nextWorkflowTaskFromPath(dbPath,
+ ...Array.from({length:12},(_,i)=>nextWorkflowTaskFromPath(dbPath,
   {workerType,taskType:layerImageType,taskKey:stageKey(i),predecessorKey:i?stageKey(i-1):null})),
 ])[0]??null;
 

@@ -1018,6 +1018,7 @@ _SPLIT_BACKGROUND_ROLE = {
     "sky": ("far", "Paint the sky alone: clouds, haze and light behind the scene. Extend the sky continuously behind all distant scenery and to every canvas edge. Omit mountains, silhouettes, trees, roads and structures."),
     "distant-scenery": ("middle", "Paint only coherent distant terrain, hills, mountains, treelines or distant structures, in their reference camera framing. Extend their concealed contours downward and outward where foreground objects would cover them. Omit sky and clouds; leave genuine transparent alpha around the distant scenery."),
     "near-backdrop": ("middle", "Paint only the closer background immediately behind the playable middle props: the inner yard backdrop, nearby tree belt, lower hillside or rear buildings at middle depth. Keep the source camera and larger shapes; continue the background naturally behind the gate and wall. Do not paint sky, far mountains or the skyline, the playable ground, front vegetation, or the gate and wall themselves. Use a true transparent silhouette so the distant scenery remains visible above and around it."),
+    "middle-background": ("middle", "Redraw the environment seen beyond the playable structures in the attached middle preview: a small rear building, rear trees, lower hillside or courtyard rim. Keep the scene camera and source scale. Reconstruct its continuation behind the gate and wall, including the gap below rear foliage. No sky, remote ridge, foreground gate or playable ground; outside the background plate use actual alpha."),
     "middle-path": ("middle", "Paint the middle-distance ground, path, yard and their direct terrain transitions as one uninterrupted surface. Reconstruct the ground hidden beneath gates, posts, walls, foliage and rocks so moving props reveal finished terrain. Omit every separately placed prop, the sky and distant scenery."),
     "middle-props": ("middle", "Paint the middle-depth structural props and their direct contact setting, keeping their camera registration. Local adjoining path or yard may remain as needed to seat a gate, wall or pillar. Do not add the sky or distant scenery."),
     "near-path": ("near", "Paint the near terrain and foreground path as one continuous ground surface. Keep only the walking section containing the nearest prop footprints. Reconstruct terrain beneath foreground vegetation, stone and other props. Keep the approach path readable and plate registration exact. Omit separate props and scenery behind this plane."),
@@ -1241,6 +1242,15 @@ def background_layer_prompt(data):
                     "The generated PNG is kept as-is; no expendable margins, borders, stretching or subsequent image editing. "
                     "The one attached far plate is the authoritative reference for depth, view and lighting; use it to preserve the palette and brushwork, not to copy its canvas dimensions or foreground. "
                     "Do not draw separate panels, borders or text. " + purpose + "\n[Art brief] " + data["prompt"])
+        if split_role == "middle-background":
+            return (
+                "Paint one registered QHD 16:9 environment layer from the attached middle-depth preview. "
+                + purpose + " The middle preview is a reference for the rear features only. Keep the sight line and landing position "
+                "of visible rear details such as a small outbuilding or slope through the gate. Do not copy the preview or fill the "
+                "empty areas with a new sky. The player path and its contact ground are delivered separately. "
+                "Do not add text, UI, a border or a checkerboard."
+                "\n[Middle background art notes] " + data["prompt"]
+            )
         if split_role == "middle-props":
             return (
                 "Paint one registered QHD 16:9 PNG of the middle-depth prop group from the attached middle-depth image, "
