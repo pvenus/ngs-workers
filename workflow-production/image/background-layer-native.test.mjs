@@ -96,7 +96,7 @@ design={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':
 pin='a'*64
 for split,role,detail in [
  ('sky','far','every canvas edge'),('distant-scenery','middle','Omit sky and clouds'),
- ('near-backdrop','middle','immediately behind the playable middle props'),('middle-background','middle','small rear building'),('middle-path','middle','MIDDLE GROUND ONLY'),('middle-props','middle','immediate contact area'),
+ ('near-backdrop','middle','behind the playable middle layer'),('middle-background','middle','environment behind the playable props'),('middle-path','middle','MIDDLE GROUND ONLY'),('middle-props','middle','immediate contact area'),
  ('near-path','near','NEAR GROUND ONLY'),('near-props','near','NEAR PROP SILHOUETTES ONLY'),
 ]:
  val={'title':'산문','prompt':'먹빛을 유지한다.', 'design':design,'splitRole':split,'role':role,
@@ -104,9 +104,9 @@ for split,role,detail in [
  out=prompt(val)
  assert detail in out
  if split=='middle-background':
-  assert 'gap below rear foliage' in out and 'rear features only' in out and 'No sky, remote ridge' in out
+  assert 'not a fixed list of objects' in out and 'through occlusions' in out and 'remote scenery' in out
  elif split=='middle-props':
-  assert 'a transparent doorway are not required' in out and 'Do not reproduce the full walkable zone' in out
+  assert 'per-opening transparency are not required' in out and 'Do not reproduce the full walkable zone' in out
  elif split in ('middle-path','near-path','near-props'):
   assert out.startswith('OUTPUT CONTRACT:') and 'not a reference to copy wholesale' in out
   assert 'takes priority over compositional fidelity' in out and out.index('OUTPUT CONTRACT:') < out.index('[Notes for allowed content only]')
@@ -306,9 +306,16 @@ assert 'Remove the side trees, bamboo, shrubs, upright rocks' in path
 assert 'Fill the former footprint' in path
 assert 'zero alpha between objects' in props and 'entire path or walkable surface' in props
 mid=fn({**p,'role':'middle','splitRole':'middle-props','prompt':'Keep the forest and all of the road.'})
-assert 'adjacent path or yard in the immediate contact area' in mid
-assert 'a transparent doorway are not required' in mid and 'return zero alpha' not in mid
+assert 'ground in the immediate contact area' in mid
+assert 'per-opening transparency are not required' in mid and 'return zero alpha' not in mid
 assert mid.index('Do not reproduce the full walkable zone') < mid.index('Keep the forest and all of the road.')
+for brief in ('부두의 부표와 밧줄', '동굴 안의 버섯과 수정'):
+ for slot in ('middle-background','middle-props','middle-path'):
+  out=fn({**p,'title':'새로운 장소','role':'middle','splitRole':slot,'prompt':brief})
+  assert brief in out and 'gate' not in out.lower() and 'wall' not in out.lower()
+  if slot=='middle-props':
+   assert 'no particular object type is required' in out
+   assert 'Omitting content assigned to other plates is intentional' in out
 `,native],{stdio:'pipe'});
 });
 

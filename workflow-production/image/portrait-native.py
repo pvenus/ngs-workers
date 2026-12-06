@@ -1017,10 +1017,10 @@ def provider_descriptor(instruction, manifest, pairs, *, opaque=False):
 _SPLIT_BACKGROUND_ROLE = {
     "sky": ("far", "Paint the sky alone: clouds, haze and light behind the scene. Extend the sky continuously behind all distant scenery and to every canvas edge. Omit mountains, silhouettes, trees, roads and structures."),
     "distant-scenery": ("middle", "Paint only coherent distant terrain, hills, mountains, treelines or distant structures, in their reference camera framing. Extend their concealed contours downward and outward where foreground objects would cover them. Omit sky and clouds; leave genuine transparent alpha around the distant scenery."),
-    "near-backdrop": ("middle", "Paint only the closer background immediately behind the playable middle props: the inner yard backdrop, nearby tree belt, lower hillside or rear buildings at middle depth. Keep the source camera and larger shapes; continue the background naturally behind the gate and wall. Do not paint sky, far mountains or the skyline, the playable ground, front vegetation, or the gate and wall themselves. Use a true transparent silhouette so the distant scenery remains visible above and around it."),
-    "middle-background": ("middle", "Redraw the environment seen beyond the playable structures in the attached middle preview: a small rear building, rear trees, lower hillside or courtyard rim. Keep the scene camera and source scale. Reconstruct its continuation behind the gate and wall, including the gap below rear foliage. No sky, remote ridge, foreground gate or playable ground; outside the background plate use actual alpha."),
-    "middle-path": ("middle", "Paint the middle-distance ground, path, yard and their direct terrain transitions as one uninterrupted surface. Reconstruct the ground hidden beneath gates, posts, walls, foliage and rocks so moving props reveal finished terrain. Omit every separately placed prop, the sky and distant scenery."),
-    "middle-props": ("middle", "Paint the middle-depth structural props and their direct contact setting, keeping their camera registration. Local adjoining path or yard may remain as needed to seat a gate, wall or pillar. Do not add the sky or distant scenery."),
+    "near-backdrop": ("middle", "Paint the nearest scenery that still belongs behind the playable middle layer in the reference camera. Continue it behind overlaps; preserve true alpha outside its coverage. Exclude sky, remote scenery, playable ground and separately assigned props."),
+    "middle-background": ("middle", "Use the middle preview for the environment behind the playable props. Choose features present in the reference or requested for this scene, not a fixed list of objects. Continue the same rear environment through occlusions. Do not add sky, remote scenery, playable ground or objects assigned to the prop plate. Leave actual alpha outside this layer."),
+    "middle-path": ("middle", "Repaint the middle-depth ground and its direct terrain transitions. Reconstruct the ground hidden beneath the objects actually present in the preview; omit separate objects and other depth bands."),
+    "middle-props": ("middle", "Choose the scene’s middle-depth props using the request and the middle preview; no particular object type is required. Respect the reference camera, position, scale, palette and light."),
     "near-path": ("near", "Paint the near terrain and foreground path as one continuous ground surface. Keep only the walking section containing the nearest prop footprints. Reconstruct terrain beneath foreground vegetation, stone and other props. Keep the approach path readable and plate registration exact. Omit separate props and scenery behind this plane."),
     "near-props": ("near", "Paint only coherent near environmental props, such as foreground vegetation and rocks. Complete obscured contours and keep ground contact and perspective from the reference. Leave the walkable opening clear and actual transparent gaps between props. Omit continuous ground, path and other depth bands. Keep the prop silhouette only; its ground-contact path belongs to near-path."),
 }
@@ -1047,8 +1047,8 @@ def prepare_depth_references(data, pairs, root):
 # Scene fidelity is applied only after the output layer's ownership is decided.
 _SPLIT_PLAYABLE_OWNERSHIP = {
     "middle-path": "OUTPUT CONTRACT: MIDDLE GROUND ONLY. Repaint the middle walking surface and its flat ground details. "
-                   "Remove the gate, roof, walls, posts, trees, vegetation masses, freestanding rocks and all scenery, including scenery visible through the gate. "
-                   "Continue the same middle ground under removed objects and through the threshold where the ground actually belongs to this depth. "
+                   "Omit upright and detached objects and all scenery outside the middle ground. "
+                   "Continue the same middle ground under those footprints and into any openings belonging to this depth. "
                    "Make the entire non-ground area transparent, including upper canvas; do not return the parent preview.",
     "near-path": "OUTPUT CONTRACT: NEAR GROUND ONLY. Repaint just the near surface and flat ground texture. "
                  "Remove the side trees, bamboo, shrubs, upright rocks and other objects even if they frame or touch the ground. "
@@ -1263,19 +1263,20 @@ def background_layer_prompt(data):
         if split_role == "middle-background":
             return (
                 "Paint one registered QHD 16:9 environment layer from the attached middle-depth preview. "
-                + purpose + " The middle preview is a reference for the rear features only. Keep the sight line and landing position "
-                "of visible rear details such as a small outbuilding or slope through the gate. Do not copy the preview or fill the "
-                "empty areas with a new sky. The player path and its contact ground are delivered separately. "
+                + purpose + " Keep the reference positions of the visible rear features. The playable ground is delivered separately. "
                 "Do not add text, UI, a border or a checkerboard."
                 "\n[Middle background art notes] " + data["prompt"]
             )
         if split_role == "middle-props":
             return (
                 "Paint one registered QHD 16:9 PNG of the middle-depth prop group from the attached middle-depth image, "
-                "not the whole scene or a mechanical cutout. Keep the gate, wall, posts, built footings and their positions, camera and painted light. "
-                "Keep adjacent path or yard in the immediate contact area where it helps the structures sit naturally; a clean stencil and a transparent doorway are not required. "
-                "Do not reproduce the full walkable zone or add a new sky, distant mountains, far forest, text or UI. "
-                "Earlier notes about making every gap transparent or removing the entire ground are not output requirements. "
+                "not the whole scene or a mechanical cutout. " + purpose + " "
+                "Repaint each chosen object as a coherent form; reconstruct hidden parts only when useful to that form. "
+                "A little ground in the immediate contact area may stay when it anchors an object. "
+                "Do not reproduce the full walkable zone, objects assigned to the background, sky, text or UI. "
+                "The parent preview is a placement reference, not a list of everything to preserve. Omitting content assigned to other plates is intentional. "
+                "Leave unoccupied canvas unobtrusive for compositing; retain empty areas where possible. Do not add scenery just to fill them. "
+                "Exact alpha cutouts and per-opening transparency are not required. "
                 "\n[Art notes for local structure and appearance] " + data["prompt"]
             )
         if split_role in _SPLIT_PLAYABLE_OWNERSHIP:
