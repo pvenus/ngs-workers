@@ -64,6 +64,11 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
   if(result?.code===25)error.blockReason=result.blockReason;
   throw error;
  }
+ if(mode==='plan-background-decomposition'){
+  if(result.plan?.schemaVersion!=='ngs.background-layer-semantic-plan.v1'||
+     result.plan.originalSha256!==JSON.parse(payload).originalSha256||!Array.isArray(result.plan.parts))throw fail('BACKGROUND_ADAPTIVE_PLAN_INVALID');
+  return result.plan;
+ }
  if(typeof result.base64!=='string')throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
  const raw=Buffer.from(result.base64,'base64');
  if(raw.length>(mode==='probe'?3:['render-background-source','render-background-layer','render-assembly-prop'].includes(mode)?backgroundQhdBytes:maxPNG))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
@@ -247,4 +252,9 @@ export function createAssemblyPropRenderer(config){
   inspectAssemblyPng(raw,{role:input.role});
   return raw;
  };
+}
+
+export function createBackgroundDecompositionPlanner(config){
+ const pinned=options(config);
+ return async (input,{signal}={})=>call(pinned,'plan-background-decomposition',Buffer.from(JSON.stringify(input)),signal);
 }

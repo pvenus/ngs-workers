@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from codex_session import serve, diagnostic, executable_identity
+from adaptive_background_plan import SCHEMA as ADAPTIVE_SCHEMA, OUTPUT as ADAPTIVE_OUTPUT, PNG_MAX as ADAPTIVE_PNG_MAX, prompt as adaptive_prompt, validate as validate_adaptive_plan
 
 _LIMIT = 192 * 1024
 _IMAGE_LIMIT = 8 * 1024 * 1024
@@ -1191,6 +1192,25 @@ def run(session, call, path, expected):
     factory, full_scene_factory, background_reference_factory, pairs, direction_views, digest, validate_transparency = bind(path, expected, session)
     if mode == "probe":
         return {"code": 0, "base64": "b2sK"}
+    if mode == "plan-background-decomposition":
+        if (stopped.is_set() or type(data) is not dict or set(data) != {"originalSha256","originalBase64","brief"} or
+            not isinstance(data["originalSha256"],str) or not re.fullmatch(r"[a-f0-9]{64}", data["originalSha256"]) or
+            not isinstance(data["brief"],str) or not 1 <= len(data["brief"].strip()) <= 1400 or
+            not isinstance(data["originalBase64"],str) or len(data["originalBase64"]) > 4*((ADAPTIVE_PNG_MAX+2)//3)):
+            raise ValueError("BACKGROUND_ADAPTIVE_PLAN_INPUT_INVALID")
+        raw = base64.b64decode(data["originalBase64"],validate=True)
+        if len(raw) > ADAPTIVE_PNG_MAX or hashlib.sha256(raw).hexdigest() != data["originalSha256"]:
+            raise ValueError("BACKGROUND_ADAPTIVE_SOURCE_PIN_MISMATCH")
+        validate_background_reference(raw)
+        config = read_config(path, expected)
+        with tempfile.TemporaryDirectory(prefix="workflow-background-plan-") as directory:
+            root = Path(directory).resolve()
+            original = root/"original.png"
+            original.write_bytes(raw)
+            result, _, _ = session.run(config["binary"], root, adaptive_prompt(data["brief"]), ADAPTIVE_OUTPUT,
+                                       210, 100_000, local_images=(original,))
+            validate_adaptive_plan(result)
+            return {"code":0,"plan":{"schemaVersion":ADAPTIVE_SCHEMA,"originalSha256":data["originalSha256"],**result}}
     if mode not in ("render", "render-neutral", "render-prop", "render-cinematic-source", "render-background-source", "render-background-layer", "render-assembly-prop", "render-ui-asset", "render-npc-spritesheet", "render-npc-spritesheet-frame-redraw"):
         raise ValueError("IMAGE_NATIVE_MODE_DENIED")
     neutral = mode == "render-neutral"
