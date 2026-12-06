@@ -84,3 +84,119 @@ test('depth planes are independently painted from a shared visual reference, not
  assert.match(prompt('near',3),/do not fill space with a large isolated prop/);
  assert.match(prompt('near',3),/true empty alpha/);
 });
+
+test('split-six native prompts admit only fixed role pairs and use the pinned depth original for one new plane',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import hashlib,runpy,sys
+prompt=runpy.run_path(sys.argv[1])['background_layer_prompt']
+md='# 배경(레이어) 디자인 설계\nUnrelated multi-stage production directions.'
+design={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,
+        'sha256':hashlib.sha256(md.encode()).hexdigest()}
+pin='a'*64
+for split,role,detail in [
+ ('sky','far','every canvas edge'),('distant-scenery','middle','Omit sky and clouds'),
+ ('middle-path','middle','finished terrain'),('middle-props','middle','omit the ground or path'),
+ ('near-path','near','Reconstruct terrain'),('near-props','near','actual transparent gaps'),
+]:
+ val={'title':'산문','prompt':'먹빛을 유지한다.', 'design':design,'splitRole':split,'role':role,
+      'originalSha256':pin,'reference':{'sha256':pin}}
+ out=prompt(val)
+ assert detail in out
+ assert 'original of this depth band' in out and 'not the whole scene' in out
+ assert ('whole canvas opaque' if split=='sky' else 'genuine alpha') in out
+ assert 'Unrelated multi-stage production directions' not in out
+ for bad in ({**val,'splitRole':'wrong'}, {**val,'splitRole':[]},{**val,'role':'original'},
+             {**val,'aspectRatio':'2:1'},{**val,'originalSha256':'b'*64},
+             {**val,'design':{**design,'markdown':md+'tampered'}}):
+  try:prompt(bad)
+  except ValueError:pass
+  else:raise AssertionError('wrong six-layer input accepted')
+`,native],{stdio:'pipe'});
+});
+
+test('split-six ledger adopts only the original, then renders and verifies each pinned plane sequentially',async t=>{
+ const {chmodSync,mkdtempSync,realpathSync,rmSync}=await import('node:fs');
+ const {join}=await import('node:path');
+ const {tmpdir}=await import('node:os');
+ const {DatabaseSync}=await import('node:sqlite');
+ const {deflateSync,crc32}=await import('node:zlib');
+ const {canonical,sha}=await import('./vendor/planner-f24d23a/envelope.mjs');
+ const {splitLayerSlots,validateLayer,layerCreateType,layerCreateSchema,layerUpdateType,layerUpdateSchema,
+  layerMasterConceptId,layerImageType,layerImageSchema,layerChildKey,layerManifest,layerSetId}=await import('./background-layer-envelope.mjs');
+ const {runBackgroundLayerImage,nextBackgroundLayerImage}=await import('./background-layer-worker.mjs');
+ function png(tone,opaque){
+  const [w,h]=[2560,1440],width=1+4*w;
+  const chunk=(name,data)=>{
+   const b=Buffer.alloc(data.length+12);b.writeUInt32BE(data.length);b.write(name,4);data.copy(b,8);
+   b.writeUInt32BE(crc32(b.subarray(4,-4)),b.length-4);return b;
+  };
+  const header=Buffer.alloc(13);header.writeUInt32BE(w);header.writeUInt32BE(h,4);header[8]=8;header[9]=6;
+  const scanline=Buffer.alloc(width);
+  for(let x=0;x<w;x++){scanline[1+4*x]=tone;scanline[4+4*x]=opaque||x>w/2?255:0;}
+  const pixels=Buffer.alloc(width*h);for(let y=0;y<h;y++)scanline.copy(pixels,y*width);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
+ }
+ const source=[png(1,true),png(2,true),png(3,false),png(4,false)],sourceIndex=[0,1,1,2,2,3,3];
+ const output=[source[0],...splitLayerSlots.map((_,i)=>png(10+i,i===0))];
+ const officialRequestId='request.official.'+'a'.repeat(64),bundleId=layerSetId(officialRequestId);
+ const layers=splitLayerSlots.map(([id,role])=>({id,role,direction:'카메라와 톤 기준 보존'}));
+ const parent={schemaVersion:layerCreateSchema,projectId:'binari',title:'검증용 산문',scene:'선택된 게시 원본',
+  depthGroup:'split-six',reference:{bundleId:'background.layers.'+'b'.repeat(64),officialRequestId:'request.official.'+'c'.repeat(64),sha256:sha(source[0])},layers};
+ assert.equal(validateLayer(layerCreateType,parent),parent);
+ assert.throws(()=>validateLayer(layerCreateType,{...parent,aspectRatio:'2:1'}),/INVALID/);
+ assert.throws(()=>validateLayer(layerCreateType,{...parent,layers:layers.slice(1)}),/INVALID/);
+ assert.throws(()=>validateLayer(layerCreateType,{...parent,layers:layers.toReversed()}),/INVALID/);
+ assert.throws(()=>validateLayer(layerUpdateType,{...parent,schemaVersion:layerUpdateSchema,targetId:bundleId,expectedRevision:1}),/INVALID/);
+
+ const all=[{id:'original',role:'original',direction:parent.scene},...layers];
+ const tid=i=>'workflow.task.'+sha(canonical([officialRequestId,'background.layer.render-image',i,all[i].id]));
+ const dir=realpathSync(mkdtempSync(join(tmpdir(),'six-bg-test-'))),dbPath=join(dir,'workflow.sqlite');
+ const db=new DatabaseSync(dbPath);chmodSync(dbPath,0o600);
+ t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+ db.exec(`CREATE TABLE workflow_runs(official_request_id TEXT PRIMARY KEY,state TEXT,registered_at INTEGER,
+   request_type TEXT,project_id TEXT,schema_version TEXT,payload TEXT,payload_sha256 TEXT,reason TEXT);
+  CREATE TABLE workflow_tasks(task_id TEXT PRIMARY KEY,official_request_id TEXT,task_key TEXT,task_type TEXT,worker_type TEXT,
+   status TEXT,retry_count INTEGER DEFAULT 0,updated_at INTEGER DEFAULT 1,result_ref TEXT,task_input TEXT,depends_on_task_id TEXT,
+   retry_limit INTEGER DEFAULT 30);`);
+ const body=canonical(parent);
+ db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',1,?,'binari',?,?,?,null)")
+   .run(officialRequestId,layerCreateType,parent.schemaVersion,body,sha(body));
+ for(const [i,{id,role}] of all.entries()){
+  db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id) VALUES(?,?,?,?,'image','pending',?,?)")
+    .run(tid(i),officialRequestId,'background_layer_render_'+i,layerImageType,canonical({index:i,id,role}),i?tid(i-1):null);
+ }
+ const markdown='# 배경(레이어) 디자인 설계\n고정 카메라';
+ const design={categoryId:layerMasterConceptId,markdown,sha256:sha(markdown)};
+ let selected,indexReads=[],published=[],rendered=[];
+ const originalHash=i=>i?sha(source[sourceIndex[i]]):null;
+ const packed=raw=>({sha256:sha(raw),assetId:sha(raw)+'.png',base64:raw.toString('base64')});
+ const pds={
+  readBackgroundLayer:async claim=>{
+   const i=selected;assert.equal(claim.taskId,tid(i));indexReads.push(i);
+   return {input:{...all[i],schemaVersion:layerImageSchema,projectId:'binari',parentId:officialRequestId,bundleId,
+     index:i,title:parent.title,masterConceptId:design.categoryId,masterSha256:design.sha256,originalSha256:originalHash(i),
+     previousSha256:i<=1?originalHash(i):sha(output[i-1])},design,reference:packed(source[sourceIndex[i]])};
+  },
+  publishBackgroundLayer:async (claim,encoded)=>{
+   const i=selected;assert.equal(claim.taskId,tid(i));assert.equal(encoded.sha256,sha(output[i]));published.push(i);
+   const {id,role}=all[i];
+   return {schemaVersion:'ngs.background-layer-published.v1',status:'published',childKey:layerChildKey(officialRequestId,i),
+    parentId:officialRequestId,bundleId,index:i,path:layerManifest(bundleId,officialRequestId,i,id),sha256:encoded.sha256,
+    originalSha256:originalHash(i),masterSha256:design.sha256,width:2560,height:1440,
+    alpha:['original','far'].includes(role)?'opaque':'transparency'};
+  },
+  reconcileBackgroundLayer:async ()=>null,
+ };
+ const run=i=>runBackgroundLayerImage({dbPath,officialRequestId,taskId:tid(i),pds,renderBackgroundLayer:input=>{
+  assert.equal(input.splitRole,all[i].id);assert.equal(input.originalSha256,originalHash(i));assert.equal(input.reference.sha256,originalHash(i));
+  assert.match(input.prompt,/single selected plane only/);rendered.push(input.splitRole);return output[i];
+ }});
+ assert.equal((await run(1)).state,'not_claimable');
+ for(const [i,{id}] of all.entries()){
+  selected=i;assert.equal(nextBackgroundLayerImage(dbPath).taskId,tid(i));
+  assert.deepEqual(await run(i),{state:'completed',taskId:tid(i),resultRef:layerManifest(bundleId,officialRequestId,i,id)});
+ }
+ assert.deepEqual(indexReads,[0,1,2,3,4,5,6]);assert.deepEqual(published,indexReads);
+ assert.deepEqual(rendered,layers.map(x=>x.id));assert.equal(nextBackgroundLayerImage(dbPath),null);
+});

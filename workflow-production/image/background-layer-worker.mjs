@@ -37,7 +37,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.task_key===stageKey(i)&&taskId===singleId(officialRequestId,i,l.id)&&
    r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
-  return {r,single:true,reuse:i===0?parent.reference:null,p:{...l,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,reuse:i===0?parent.reference:null,splitRole:i>0&&parent.depthGroup==='split-six'?l.id:null,p:{...l,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
@@ -63,7 +63,8 @@ const depthPurpose=Object.freeze({
  occluder:'Paint only the separately requested environmental occlusion while keeping its surroundings truly transparent.',
 });
 
-export function layerPrompt(p){
+export function layerPrompt(p,splitRole=null){
+ if(splitRole!==null)return 'Art direction within this single selected plane only: '+p.direction;
  return 'Use this one pinned master concept and produce a single still. '+(p.aspectRatio?'Author a '+p.aspectRatio+' panorama at native resolution, with all useful composition within the intended horizontal frame and no stretching. ':'Use the fixed 16:9 QHD reference canvas. ')+
   'Use soft painterly large value shapes and shared palette, lighting, brushwork and edge hierarchy. '+
   (p.index===0?'Paint the complete camera and art-direction reference. It is a visual guide for three new coordinated environment paintings, not an image to cut apart. ':
@@ -123,7 +124,8 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     referenceBytes=raw;
    }else expect(reference===undefined);
    current();signal?.throwIfAborted();
-   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:layerPrompt(p),design,role:p.role,originalSha256:p.originalSha256,
+   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
+    ...(claimed.splitRole?{splitRole:claimed.splitRole}:{}),
     ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};
    expect(isLayerCanvas(width,height,p.aspectRatio)&&encoded.sha256!==p.originalSha256);

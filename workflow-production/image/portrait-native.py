@@ -1006,8 +1006,26 @@ def provider_descriptor(instruction, manifest, pairs, *, opaque=False):
     return desc
 
 
+_SPLIT_BACKGROUND_ROLE = {
+    "sky": ("far", "Paint the sky alone: clouds, haze and light behind the scene. Extend the sky continuously behind all distant scenery and to every canvas edge. Omit mountains, silhouettes, trees, roads and structures."),
+    "distant-scenery": ("middle", "Paint only coherent distant terrain, hills, mountains, treelines or distant structures, in their reference camera framing. Extend their concealed contours downward and outward where foreground objects would cover them. Omit sky and clouds; leave genuine transparent alpha around the distant scenery."),
+    "middle-path": ("middle", "Paint the middle-distance ground, path, yard and their direct terrain transitions as one uninterrupted surface. Reconstruct the ground hidden beneath gates, posts, walls, foliage and rocks so moving props reveal finished terrain. Omit every separately placed prop, the sky and distant scenery."),
+    "middle-props": ("middle", "Paint only the middle-distance structural or environmental props, as one coordinated prop plane. Keep visible anchor positions, scale and contact endpoints. Complete concealed portions of the props coherently. Leave transparent gaps between props and below contact points; omit the ground or path, sky and distant scenery."),
+    "near-path": ("near", "Paint the near terrain and foreground path as one continuous ground surface. Reconstruct terrain beneath foreground vegetation, stone and other props. Keep the approach path readable and plate registration exact. Omit separate props and scenery behind this plane."),
+    "near-props": ("near", "Paint only coherent near environmental props, such as foreground vegetation and rocks. Complete obscured contours and keep ground contact and perspective from the reference. Leave the walkable opening clear and actual transparent gaps between props. Omit continuous ground, path and other depth bands."),
+}
+
+
 def background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
+    split_role = None
+    if type(data) is dict and "splitRole" in data:
+        split_role = data["splitRole"]
+        if (type(split_role) is not str or split_role not in _SPLIT_BACKGROUND_ROLE or
+                data.get("role") != _SPLIT_BACKGROUND_ROLE[split_role][0] or
+                "aspectRatio" in data or "adaptiveOriginal" in data):
+            raise ValueError("BACKGROUND_SPLIT_ROLE_INVALID")
+        fields.add("splitRole")
     adaptive = type(data) is dict and "adaptiveOriginal" in data
     if adaptive:
         if data['adaptiveOriginal'] is not True or data.get('role')!='original' or 'aspectRatio' in data:
@@ -1043,6 +1061,17 @@ def background_layer_prompt(data):
                 "restrained brush detail, fixed camera, readable depth and an open lower-middle play path. Do not paint "
                 "lettering, UI, players or overlays. " + "\n[Title] " + data["title"] + "\n[Scene notes] " + data["prompt"])
     transparent = role not in ("original", "far")
+    if split_role:
+        return (
+            "Paint one new QHD 16:9 image for this exact layer, not the whole scene or a multi-image layout. "
+            "The attached pinned image is the original of this depth band, used only to guide fixed-camera perspective, "
+            "object anchors, horizon, light, palette, brushwork and edge softness. Repaint from scratch; "
+            "do not split, trace, mask or copy visible source pixels. Use a cohesive painterly ink-wash value hierarchy "
+            "consistent with the reference. Do not add UI, lettering, sprites, borders, or lighting filters. "
+            + ("Use genuine alpha outside the painted layer, not a checkerboard or painted backdrop. " if transparent else
+               "Keep the whole canvas opaque. ")
+            + _SPLIT_BACKGROUND_ROLE[split_role][1]
+            + "\n[Title] " + data["title"] + "\n[Layer-specific art direction] " + data["prompt"])
     ratio=data.get("aspectRatio")
     canvas=("Produce exactly one "+ratio+" landscape game background PNG. Keep every intended detail in the "+ratio+
             (" lower horizontal band; keep it wide and low, without covering the sight line. " if role=="near" else
