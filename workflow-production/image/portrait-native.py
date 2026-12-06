@@ -1019,7 +1019,7 @@ _SPLIT_BACKGROUND_ROLE = {
     "distant-scenery": ("middle", "Paint only coherent distant terrain, hills, mountains, treelines or distant structures, in their reference camera framing. Extend their concealed contours downward and outward where foreground objects would cover them. Omit sky and clouds; leave genuine transparent alpha around the distant scenery."),
     "near-backdrop": ("middle", "Paint only the closer background immediately behind the playable middle props: the inner yard backdrop, nearby tree belt, lower hillside or rear buildings at middle depth. Keep the source camera and larger shapes; continue the background naturally behind the gate and wall. Do not paint sky, far mountains or the skyline, the playable ground, front vegetation, or the gate and wall themselves. Use a true transparent silhouette so the distant scenery remains visible above and around it."),
     "middle-path": ("middle", "Paint the middle-distance ground, path, yard and their direct terrain transitions as one uninterrupted surface. Reconstruct the ground hidden beneath gates, posts, walls, foliage and rocks so moving props reveal finished terrain. Omit every separately placed prop, the sky and distant scenery."),
-    "middle-props": ("middle", "Paint only the middle-distance structural or environmental props, as one coordinated prop plane. Keep visible anchor positions, scale and contact endpoints. Complete concealed portions of the props coherently. Leave transparent gaps between props and below contact points; omit the ground or path, sky and distant scenery."),
+    "middle-props": ("middle", "Paint the middle-depth structural props and their direct contact setting, keeping their camera registration. Local adjoining path or yard may remain as needed to seat a gate, wall or pillar. Do not add the sky or distant scenery."),
     "near-path": ("near", "Paint the near terrain and foreground path as one continuous ground surface. Keep only the walking section containing the nearest prop footprints. Reconstruct terrain beneath foreground vegetation, stone and other props. Keep the approach path readable and plate registration exact. Omit separate props and scenery behind this plane."),
     "near-props": ("near", "Paint only coherent near environmental props, such as foreground vegetation and rocks. Complete obscured contours and keep ground contact and perspective from the reference. Leave the walkable opening clear and actual transparent gaps between props. Omit continuous ground, path and other depth bands. Keep the prop silhouette only; its ground-contact path belongs to near-path."),
 }
@@ -1052,9 +1052,6 @@ _SPLIT_PLAYABLE_OWNERSHIP = {
     "near-path": "OUTPUT CONTRACT: NEAR GROUND ONLY. Repaint just the near surface and flat ground texture. "
                  "Remove the side trees, bamboo, shrubs, upright rocks and other objects even if they frame or touch the ground. "
                  "Fill the former footprint with matching contiguous near ground. Outside the near surface, return zero alpha, not a scene fragment.",
-    "middle-props": "OUTPUT CONTRACT: MIDDLE PROP SILHOUETTES ONLY. Isolate the middle-depth prop group: gate, roof, wall, pillars and other actual middle props. "
-                    "Behind these objects and through openings, doorways and gaps, return zero alpha. Do not paint any walkable ground, pedestal made of terrain, "
-                    "forested backdrop, distant terrain, sky or vegetation behind the wall. Only paint an object's own material within its silhouette.",
     "near-props": "OUTPUT CONTRACT: NEAR PROP SILHOUETTES ONLY. Return only the near trees, shrubs, upright rocks or grounded silhouette objects of the assigned depth. "
                   "Use zero alpha between objects, along silhouette gaps and across the entire path or walkable surface, including the central corridor. "
                   "Never keep a floor slab, ground apron, distant backdrop or the rest of the parent preview.",
@@ -1244,6 +1241,15 @@ def background_layer_prompt(data):
                     "The generated PNG is kept as-is; no expendable margins, borders, stretching or subsequent image editing. "
                     "The one attached far plate is the authoritative reference for depth, view and lighting; use it to preserve the palette and brushwork, not to copy its canvas dimensions or foreground. "
                     "Do not draw separate panels, borders or text. " + purpose + "\n[Art brief] " + data["prompt"])
+        if split_role == "middle-props":
+            return (
+                "Paint one registered QHD 16:9 PNG of the middle-depth prop group from the attached middle-depth image, "
+                "not the whole scene or a mechanical cutout. Keep the gate, wall, posts, built footings and their positions, camera and painted light. "
+                "Keep adjacent path or yard in the immediate contact area where it helps the structures sit naturally; a clean stencil and a transparent doorway are not required. "
+                "Do not reproduce the full walkable zone or add a new sky, distant mountains, far forest, text or UI. "
+                "Earlier notes about making every gap transparent or removing the entire ground are not output requirements. "
+                "\n[Art notes for local structure and appearance] " + data["prompt"]
+            )
         if split_role in _SPLIT_PLAYABLE_OWNERSHIP:
             return (
                 _SPLIT_PLAYABLE_OWNERSHIP[split_role]
@@ -1547,7 +1553,7 @@ def run(session, call, path, expected):
             descriptor["arguments"]["transparent_background"] = True
         elif layer:
             descriptor = provider_descriptor(instruction, manifest, pairs, opaque=True)
-            descriptor["arguments"]["transparent_background"] = data["role"] not in ("original", "far")
+            descriptor["arguments"]["transparent_background"] = data["role"] not in ("original", "far") and data.get("splitRole") != "middle-props"
         elif mode == "render-ui-asset":
             descriptor = {"providerId": "codex.image_gen", "toolName": "image_gen.imagegen",
                           "arguments": {"prompt": instruction, "transparent_background": True}}

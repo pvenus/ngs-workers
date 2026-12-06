@@ -76,13 +76,14 @@ export function layerPrompt(p,splitRole=null){
 }
 
 const acceptedGeometry=(w,h,p,nativeFar)=>nativeFar?isNativeFarCanvas(w,h):isLayerCanvas(w,h,p.aspectRatio);
-function publicationMatches(receipt,p,expectedHash,nativeFar){
+function publicationMatches(receipt,p,expectedHash,nativeFar,flexAlpha){
  const path=layerManifest(p.bundleId,p.parentId,p.index,p.id);
  return keyset(receipt,['schemaVersion','status','childKey','parentId','bundleId','index','path','sha256','originalSha256','masterSha256','width','height','alpha'])&&
   receipt.schemaVersion==='ngs.background-layer-published.v1'&&receipt.status==='published'&&
   receipt.childKey===layerChildKey(p.parentId,p.index)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>receipt[k]===p[k])&&
   receipt.path===path&&layerHash(receipt.sha256)&&receipt.sha256===expectedHash&&
-  acceptedGeometry(receipt.width,receipt.height,p,nativeFar)&&receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency');
+  acceptedGeometry(receipt.width,receipt.height,p,nativeFar)&&
+  (flexAlpha?['opaque','transparency'].includes(receipt.alpha):receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency'));
 }
 
 function readPinnedReference(reference,expected){
@@ -153,14 +154,15 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    current();signal?.throwIfAborted();
    if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
    sent=true;
+   const flexAlpha=claimed.splitRole==='middle-props'&&!claimed.vision;
    let proof;
    for(let i=0;i<2&&!proof;i++){
     try{const r=await pds.publishBackgroundLayer(claim,encoded);
-     if(publicationMatches(r,p,encoded.sha256,claimed.farPanorama))proof=r;}catch{}
+     if(publicationMatches(r,p,encoded.sha256,claimed.farPanorama,flexAlpha))proof=r;}catch{}
    }
    if(!proof){
     try{const r=await pds.reconcileBackgroundLayer(claim,signal);
-     if(publicationMatches(r,p,encoded.sha256,claimed.farPanorama))proof=r;
+     if(publicationMatches(r,p,encoded.sha256,claimed.farPanorama,flexAlpha))proof=r;
     }catch{}
    }
    expect(proof,'BACKGROUND_LAYER_SAVE_UNCONFIRMED');
