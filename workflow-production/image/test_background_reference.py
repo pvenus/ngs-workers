@@ -39,6 +39,23 @@ class BackgroundReferenceTest(unittest.TestCase):
                 else:
                     self.assertTrue(m.background_layer_transparent(r))
                     self.assertIn("Leave genuine alpha",prompt)
+    def test_middle_three_has_distinct_plate_purpose_and_opacity(self):
+        master="# 배경(레이어) 디자인 설계\nFixture"
+        pin="a"*64
+        for plate,keyword,transparent in (("middle-path","playable surface",True),
+             ("middle-background","natural middle-distance setting",True),("middle-props","built structures",False)):
+            with self.subTest(plate=plate):
+                data={"title":"Test","prompt":"Scoped brief.","design":{
+                    "categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc",
+                    "markdown":master,"sha256":sha256(master.encode()).hexdigest()},
+                    "role":"middle","originalSha256":pin,"splitRole":plate,
+                    "stagedSplit":True,"stagedMiddleThree":True,"reference":{"sha256":pin}}
+                prompt=m.background_layer_prompt(data)
+                self.assertIn(keyword,prompt)
+                self.assertIn("[Notes for this output]",prompt)
+                self.assertNotIn("shared notes",prompt)
+                self.assertEqual(m.background_layer_transparent(data),transparent)
+
     def test_exact_large_background_bytes_and_manifest_remain_unchanged(self):
         raw=fixture(); self.assertGreater(len(raw),5*1024*1024)
         h=sha256(raw).hexdigest()

@@ -1145,7 +1145,7 @@ def background_layer_prompt(data):
         fields.add("stagedDepth")
     staged_split = type(data) is dict and "stagedSplit" in data
     if staged_split:
-        if data["stagedSplit"] is not True or split_role not in ("sky","distant-scenery","near-path","near-props","middle-path","middle-props") or vision_role or shared_far or panorama:
+        if data["stagedSplit"] is not True or split_role not in ("sky","distant-scenery","near-path","near-props","middle-path","middle-background","middle-props") or vision_role or shared_far or panorama:
             raise ValueError("BACKGROUND_SPLIT_ROLE_INVALID")
         fields.add("stagedSplit")
     if depth_stage:
@@ -1168,6 +1168,11 @@ def background_layer_prompt(data):
             if len(set(hashes)) != len(hashes):
                 raise ValueError("BACKGROUND_DEPTH_REFERENCE_INVALID")
             fields.add("excludedReferences")
+    middle_three = type(data) is dict and "stagedMiddleThree" in data
+    if middle_three:
+        if data["stagedMiddleThree"] is not True or not staged_split or split_role not in ("middle-path","middle-background","middle-props"):
+            raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
+        fields.add("stagedMiddleThree")
     if type(data) is not dict or set(data) != fields | ({"reference"} if "reference" in data else set()):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
     role, ref, pin = data["role"], data.get("reference"), data["originalSha256"]
@@ -1290,11 +1295,16 @@ def background_layer_prompt(data):
             + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if staged_split:
-        if split_role in ("middle-path", "near-path", "middle-props", "near-props"):
-            part = "ground" if split_role.endswith("-path") else "objects"
+        if split_role in ("middle-path", "near-path", "middle-background", "middle-props", "near-props"):
+            part = "ground" if split_role.endswith("-path") else "nature" if split_role=="middle-background" else "built" if middle_three else "objects"
             focus = {
                 "ground": "Focus on the playable surface and its natural edge. Where it helps, extend ground behind occluding scenery. "
                           "A small contact detail that makes the seam work is fine; leave standout structures to the object plate.",
+                "nature": "Paint the natural middle-distance setting: vegetation, bamboo, treelines and adjacent natural terrain. "
+                          "Continue it naturally behind the scene's structures. Leave the walk surface and built elements to their own passes.",
+                "built": "Focus on the built structures and constructed objects already present at this depth. "
+                         "Preserve their silhouettes and ground contacts. A little adjoining ground is fine, but leave the path and "
+                         "natural background to their companion passes. Do not invent architecture absent from the source.",
                 "objects": "Focus on solid objects and decorative scenery assigned to this depth. "
                            "Preserve recognizable silhouettes and contacts, with a little adjacent ground where it naturally belongs.",
             }[part]
@@ -1302,15 +1312,17 @@ def background_layer_prompt(data):
                 "Paint one registered QHD 16:9 plate from the attached depth image, matching its viewpoint and overall style. "
                 "Use the following as flexible separation guidance, not a checklist. Preserve clear roles and let natural edges overlap a little. "
                 + focus +
-                " The shared notes below may mention both plates. Apply only the parts relevant to this plate; "
-                "treat the rest as context for the companion plate, not as instructions to satisfy here. "
+                (" The notes below apply only to this output. Leave the other two middle layers to their own passes. "
+                 if middle_three else
+                 " The shared notes below may mention both plates. Apply only the parts relevant to this plate; "
+                 "treat the rest as context for the companion plate, not as instructions to satisfy here. ") +
                 "If a requested detail is absent, adapt to what the source actually shows. If two directions do not fit together, "
                 "prefer a coherent complementary plate and omit the irrelevant detail. "
                 + ("Leave genuine alpha where the other depths show through. " if background_layer_transparent(data) else
                    "Do not require transparent isolation. The object plate may retain adjacent ground or local backing "
                    "so the objects still fit naturally into the scene. ") +
                 "Keep the same framing, no text or painted checkerboard."
-                + "\n[Shared depth notes, interpret for this plate] " + data["prompt"])
+                + ("\n[Notes for this output] " if middle_three else "\n[Shared depth notes, interpret for this plate] ") + data["prompt"])
         purpose = {
             "sky": "Paint the sky and its light and cloud detail. Fill the opaque plate including hidden sky behind mountains.",
             "distant-scenery": "Paint all the non-sky contents of this mountains-and-sky source, including its mountain depths. "

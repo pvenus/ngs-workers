@@ -13,7 +13,11 @@ const workerType='image';
 const expect=(ok,message='BACKGROUND_LAYER_IMAGE_BINDING_INVALID')=>{if(!ok)throw Error(message);};
 const keyset=(v,keys)=>v&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 
-const depthBands=['far','middle','near'];
+const detailJobs={
+ 'detail-three':[['far','far',1,2],['middle','middle',3,4],['near','near',5,6]],
+ 'detail-middle-three':[['far','far',1,2],['middle-path','middle',3,3],['middle-background','middle',4,4],
+  ['middle-props','middle',5,5],['near','near',6,7]],
+};
 const depthTask=(parent,depth)=>'workflow.task.'+sha(canonical([parent,'background.layer.detail-depth',depth]));
 const stageKey=i=>layerImageKey+'_'+i;
 const singleId=(parent,i,id)=>'workflow.task.'+sha(canonical([parent,'background.layer.render-image',i,id]));
@@ -32,17 +36,18 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
  if(!r)return null;
  if(['background.layer.workflow','background.layer.update'].includes(r.request_type)){
   const parent=validateLayer(r.request_type,JSON.parse(r.payload),r.project_id);
-  if(parent.depthGroup==='detail-three'){
-   const slot=JSON.parse(r.task_input),i=slot.index,depth=depthBands[i];
+  if(Object.hasOwn(detailJobs,parent.depthGroup)){
+   const jobs=detailJobs[parent.depthGroup],slot=JSON.parse(r.task_input),i=slot.index;
+   const [depth,role,first,last]=jobs[i]??[];
    expect(Number.isInteger(i)&&depth&&r.project_id==='binari'&&canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&
-    canonical({index:i,id:depth,role:depth,batch:true})===r.task_input&&r.task_type===layerImageType&&r.worker_type===workerType&&
+    canonical({index:i,id:depth,role,batch:true})===r.task_input&&r.task_type===layerImageType&&r.worker_type===workerType&&
     r.task_key===stageKey(i)&&taskId===depthTask(officialRequestId,depth)&&
-    r.depends_on_task_id===(i?depthTask(officialRequestId,depthBands[i-1]):null)&&
+    r.depends_on_task_id===(i?depthTask(officialRequestId,jobs[i-1][0]):null)&&
     Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
    const bundleId='background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]));
-   const slots=parent.layers.slice(i*2,i*2+2).map((l,j)=>({...l,index:i*2+j+1}));
+   const slots=parent.layers.slice(first-1,last).map((l,j)=>({...l,index:first+j}));
    if(i===0)slots.unshift({id:'original',role:'original',index:0,direction:parent.scene});
-   return {r,batch:slots.map(l=>({...l,masterConceptId:layerMasterConceptId,parentId:officialRequestId,bundleId,title:parent.title})),originalPin:parent.reference.sha256};
+   return {r,batch:slots.map(l=>({...l,masterConceptId:layerMasterConceptId,parentId:officialRequestId,bundleId,title:parent.title})),originalPin:parent.reference.sha256,middleThree:parent.depthGroup==='detail-middle-three'};
   }
   const stages=[{id:'original',role:'original',direction:parent.scene},...parent.layers];
   const slot=JSON.parse(r.task_input),i=slot.index,l=stages[i];
@@ -154,7 +159,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
      }
      current();signal?.throwIfAborted();
      const png=await renderBackgroundLayer({title:p.title,prompt:layerPrompt(p,p.id),design,role:p.role,
-      originalSha256:p.originalSha256,splitRole:p.id,stagedSplit:true,reference},{signal});
+      originalSha256:p.originalSha256,splitRole:p.id,stagedSplit:true,...(claimed.middleThree&&p.id.startsWith('middle-')?{stagedMiddleThree:true}:{}),reference},{signal});
      const {width,height}=backgroundPngShape(png),sha256=sha(png);
      expect(acceptedGeometry(width,height,p,false)&&sha256!==p.originalSha256&&!outputHashes.includes(sha256));
      artifacts.push({sha256,base64:png.toString('base64')});outputHashes.push(sha256);
