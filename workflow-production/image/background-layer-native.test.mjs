@@ -262,3 +262,21 @@ except ValueError:pass
 else:raise AssertionError('shared-far boundary accepted a different stage')
 `,native],{stdio:'pipe'});
 });
+
+test('near layers forbid all sky and use scene depth plus ground-contact footprints as the boundary',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import hashlib,runpy,sys
+fn=runpy.run_path(sys.argv[1])['background_layer_prompt']
+md='# 배경(레이어) 디자인 설계\n\n근경 설명.'
+d={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,'sha256':hashlib.sha256(md.encode()).hexdigest()}
+pin='a'*64
+p={'title':'산문','prompt':'달이 있다','design':d,'role':'near','originalSha256':pin,'reference':{'sha256':pin}}
+for id in (None,'near-path','near-props'):
+ text=fn({**p,**({'splitRole':id} if id else {})})
+ assert 'Exclude the moon, sun, stars, clouds' in text and 'even if visible in the reference' in text
+ assert 'scene depth, not by image row' in text and 'ground-contact footprints' in text
+assert 'Keep only the walking section' in fn({**p,'splitRole':'near-path'})
+assert 'Keep the prop silhouette only' in fn({**p,'splitRole':'near-props'})
+`,native],{stdio:'pipe'});
+});

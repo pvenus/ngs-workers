@@ -1012,8 +1012,8 @@ _SPLIT_BACKGROUND_ROLE = {
     "near-backdrop": ("middle", "Paint only the closer background immediately behind the playable middle props: the inner yard backdrop, nearby tree belt, lower hillside or rear buildings at middle depth. Keep the source camera and larger shapes; continue the background naturally behind the gate and wall. Do not paint sky, far mountains or the skyline, the playable ground, front vegetation, or the gate and wall themselves. Use a true transparent silhouette so the distant scenery remains visible above and around it."),
     "middle-path": ("middle", "Paint the middle-distance ground, path, yard and their direct terrain transitions as one uninterrupted surface. Reconstruct the ground hidden beneath gates, posts, walls, foliage and rocks so moving props reveal finished terrain. Omit every separately placed prop, the sky and distant scenery."),
     "middle-props": ("middle", "Paint only the middle-distance structural or environmental props, as one coordinated prop plane. Keep visible anchor positions, scale and contact endpoints. Complete concealed portions of the props coherently. Leave transparent gaps between props and below contact points; omit the ground or path, sky and distant scenery."),
-    "near-path": ("near", "Paint the near terrain and foreground path as one continuous ground surface. Reconstruct terrain beneath foreground vegetation, stone and other props. Keep the approach path readable and plate registration exact. Omit separate props and scenery behind this plane."),
-    "near-props": ("near", "Paint only coherent near environmental props, such as foreground vegetation and rocks. Complete obscured contours and keep ground contact and perspective from the reference. Leave the walkable opening clear and actual transparent gaps between props. Omit continuous ground, path and other depth bands."),
+    "near-path": ("near", "Paint the near terrain and foreground path as one continuous ground surface. Keep only the walking section containing the nearest prop footprints. Reconstruct terrain beneath foreground vegetation, stone and other props. Keep the approach path readable and plate registration exact. Omit separate props and scenery behind this plane."),
+    "near-props": ("near", "Paint only coherent near environmental props, such as foreground vegetation and rocks. Complete obscured contours and keep ground contact and perspective from the reference. Leave the walkable opening clear and actual transparent gaps between props. Omit continuous ground, path and other depth bands. Keep the prop silhouette only; its ground-contact path belongs to near-path."),
 }
 
 
@@ -1082,6 +1082,17 @@ def background_layer_prompt(data):
         "Do not create any floating or detached objects, standing props, suspended particles, smoke, fog, mist, haze, "
         "glow clouds or translucent atmospheric overlays, even if the notes request them."
     ) if plane_id in ("middle-path", "near-path") else ""
+    near_no_sky = (
+        " Near ground and near props must never contain sky-related material, even if visible in the reference or requested in the brief. "
+        "Exclude the moon, sun, stars, clouds, sky gradients, sky horizons, celestial glow, and painted sky in gaps. "
+        "Do not move sky into this depth band to preserve an outline. Use transparent alpha outside valid near ground or near objects."
+    ) if role == "near" else ""
+    depth_boundary = (
+        " Define the boundary in scene depth, not by image row: the near zone is the nearest objects to the camera "
+        "and the continuous walkable section that contains their ground-contact footprints. The section beyond that group "
+        "belongs to middle depth. Assign objects by their ground contact, not their top edge or apparent screen height. "
+        "Do not place the same object or path segment in both depth bands. "
+    ) if role in ("near","middle") and not vision_role else ""
     if vision_role:
         return (
             "Convert the attached exact non-spiritual plate to the atmosphere of spiritual sight, not a fresh composition. "
@@ -1092,7 +1103,7 @@ def background_layer_prompt(data):
             "No new objects, symbols, light sources, silhouettes, UI, pixel-art treatment or whole-scene additions. "
             + ("The surroundings must remain genuinely transparent, with matching silhouette and holes." if transparent else
                "The sky must stay fully opaque and retain its framing.")
-            + ground_only
+            + ground_only + near_no_sky
             + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if split_role:
@@ -1134,7 +1145,7 @@ def background_layer_prompt(data):
             "Do not add UI, lettering, sprites, borders, or lighting filters. "
             + ("Use genuine alpha outside the painted layer, not a checkerboard or painted backdrop. " if transparent else
                "Keep the whole canvas opaque. ")
-            + purpose + ground_only
+            + purpose + ground_only + near_no_sky + depth_boundary
             + "\n[Title] " + data["title"] + "\n[Layer-specific art direction] " + data["prompt"])
     ratio=data.get("aspectRatio")
     canvas=("Produce exactly one "+ratio+" landscape game background PNG. Keep every intended detail in the "+ratio+
@@ -1143,7 +1154,7 @@ def background_layer_prompt(data):
             if ratio else "Produce exactly one QHD 16:9 game background PNG on the full fixed camera canvas. ")
     return (canvas+
             "Never draw text, UI, sprites, markers, transparency grids or borders. "
-            + ("Use genuine alpha outside artwork, not a painted color or checkerboard." if transparent else
+            + near_no_sky + depth_boundary + " " + ("Use genuine alpha outside artwork, not a painted color or checkerboard." if transparent else
                "Keep the whole canvas opaque.") + "\n[Title] " + data["title"] + "\n[Plane] " + role
             + "\n[Art brief] " + data["prompt"] + "\n[Published master art data]\n" + design["markdown"])
 
