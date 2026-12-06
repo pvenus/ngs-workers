@@ -92,10 +92,13 @@ export function localPorts({transport=requestLocalJson}={}){
     }
     if(operation==='background.layer.image'){
      const data=await transport({port:8030,path:layerPath+'/readiness',method:'GET',deadline:5000,signal});
-     return (exact(data,['capability','createEnabled','updateEnabled'])||
-      (exact(data,['capability','createEnabled','updateEnabled','visionEnabled'])&&data.visionEnabled===true))&&
-      data.capability==='workflow.background-layer-write.v1'&&
-      (data.createEnabled===true||data.updateEnabled===true);
+     const required=['capability','createEnabled','updateEnabled'];
+     const optional=['visionEnabled','regenerateEnabled','detailSplitEnabled'];
+     return data?.capability==='workflow.background-layer-write.v1'&&
+      required.every(k=>Object.hasOwn(data,k))&&Object.keys(data).every(k=>required.includes(k)||optional.includes(k))&&
+      [data.createEnabled,data.updateEnabled].every(v=>typeof v==='boolean')&&
+      optional.every(k=>!Object.hasOwn(data,k)||data[k]===true)&&
+      (data.createEnabled||data.updateEnabled);
     }
     if(!Object.hasOwn(routes,operation))return false;
     const {path,schema}=routes[operation];

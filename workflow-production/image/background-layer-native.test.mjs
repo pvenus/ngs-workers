@@ -396,3 +396,14 @@ assert 'remaining middle-scene objects' in layer('middle-props','middle')
 assert 'bottom fifth' in layer('near-path','near')
 `,native],{stdio:'pipe'});
 });
+
+test('current PDS background readiness enables the worker with all published capabilities',async()=>{
+ const {localPorts}=await import('./local-ports.mjs');
+ const v={capability:'workflow.background-layer-write.v1',createEnabled:true,updateEnabled:true,
+  visionEnabled:true,regenerateEnabled:true,detailSplitEnabled:true};
+ const available=data=>localPorts({transport:async()=>data}).capability(undefined,'background.layer.image');
+ assert.equal(await available(v),true);
+ assert.equal(await available({...v,detailSplitEnabled:1}),false);
+ assert.equal(await available({...v,alien:true}),false);
+ assert.equal(await available({...v,createEnabled:false,updateEnabled:false}),false);
+});
