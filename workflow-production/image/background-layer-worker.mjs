@@ -25,6 +25,8 @@ export const nextBackgroundLayerImage=dbPath=>oldestRunnable(dbPath,[
  nextWorkflowTaskFromPath(dbPath,{workerType,taskType:layerImageType,taskKey:layerImageKey,predecessorKey:null}),
  ...Array.from({length:12},(_,i)=>nextWorkflowTaskFromPath(dbPath,
   {workerType,taskType:layerImageType,taskKey:stageKey(i),predecessorKey:i?stageKey(i-1):null})),
+ ...Array.from({length:7},(_,i)=>nextWorkflowTaskFromPath(dbPath,
+  {workerType,taskType:layerImageType,taskKey:stageKey(i+2),predecessorKey:stageKey(0)})),
 ])[0]??null;
 
 function candidate(db,{officialRequestId,taskId},stamp=null){
@@ -36,8 +38,9 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
  if(!r)return null;
  if(['background.layer.workflow','background.layer.update'].includes(r.request_type)){
   const parent=validateLayer(r.request_type,JSON.parse(r.payload),r.project_id);
-  if(Object.hasOwn(detailJobs,parent.depthGroup)){
-   const jobs=detailJobs[parent.depthGroup],slot=JSON.parse(r.task_input),i=slot.index;
+  const slot=JSON.parse(r.task_input);
+  if(Object.hasOwn(detailJobs,parent.depthGroup)&&slot.batch===true){
+   const jobs=detailJobs[parent.depthGroup],i=slot.index;
    const [depth,role,first,last]=jobs[i]??[];
    expect(Number.isInteger(i)&&depth&&r.project_id==='binari'&&canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&
     canonical({index:i,id:depth,role,batch:true})===r.task_input&&r.task_type===layerImageType&&r.worker_type===workerType&&
@@ -50,14 +53,17 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    return {r,batch:slots.map(l=>({...l,masterConceptId:layerMasterConceptId,parentId:officialRequestId,bundleId,title:parent.title})),originalPin:parent.reference.sha256,middleThree:parent.depthGroup==='detail-middle-three'};
   }
   const stages=[{id:'original',role:'original',direction:parent.scene},...parent.layers];
-  const slot=JSON.parse(r.task_input),i=slot.index,l=stages[i];
+  const independent=parent.depthGroup==='detail-middle-three';
+  const nearThree=independent&&!!db.prepare('SELECT 1 FROM workflow_tasks WHERE official_request_id=? AND task_key=?').get(officialRequestId,stageKey(8));
+  if(nearThree)stages.splice(6,0,{id:'near-background',role:'near',direction:slot.direction});
+  const i=slot.index,l=stages[i];
   expect(Number.isInteger(i)&&l&&r.project_id==='binari'&&canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&
-   canonical({index:i,id:l.id,role:l.role})===r.task_input&&r.task_type===layerImageType&&r.worker_type===workerType&&
+   canonical({index:i,id:l.id,role:l.role,...(nearThree&&i===6?{direction:l.direction}:{})})===r.task_input&&r.task_type===layerImageType&&r.worker_type===workerType&&
    r.task_key===stageKey(i)&&taskId===singleId(officialRequestId,i,l.id)&&
-   r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
+   r.depends_on_task_id===(i?singleId(officialRequestId,independent?0:i-1,stages[independent?0:i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
   const fresh=isFreshLayerPipeline(parent),staged=isStagedDepthPipeline(parent);
-  return {r,single:true,freshOriginal:(fresh||staged)&&i===0,depthStage:(fresh||staged)&&i>=1&&i<=3,stagedDepth:staged&&i>=1&&i<=3,stagedSplit:i>0&&parent.depthGroup==='split-six',regenerateDepth:i>0&&parent.depthGroup==='regenerate-three',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,freshOriginal:(fresh||staged)&&i===0,depthStage:(fresh||staged)&&i>=1&&i<=3,stagedDepth:staged&&i>=1&&i<=3,stagedSplit:i>0&&(parent.depthGroup==='split-six'||independent),middleThree:independent&&l.id.startsWith('middle-'),nearThree:nearThree&&l.id.startsWith('near-'),regenerateDepth:i>0&&parent.depthGroup==='regenerate-three',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far','detail-middle-three'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
@@ -211,7 +217,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     ...(claimed.sharedFar?{sharedFar:true}:{}),
     ...(claimed.farPanorama?{farPanorama:true}:{}),
     ...(claimed.freshOriginal?{adaptiveOriginal:true}:{}),
-    ...(claimed.depthStage?{depthStage:true}:{}),...(claimed.stagedDepth?{stagedDepth:true}:{}),...(claimed.stagedSplit?{stagedSplit:true}:{}),...(claimed.regenerateDepth?{regenerateDepth:true}:{}),...(excludedCount?{excludedReferences}:{}),
+    ...(claimed.depthStage?{depthStage:true}:{}),...(claimed.stagedDepth?{stagedDepth:true}:{}),...(claimed.stagedSplit?{stagedSplit:true}:{}),...(claimed.middleThree?{stagedMiddleThree:true}:{}),...(claimed.nearThree?{stagedNearThree:true}:{}),...(claimed.regenerateDepth?{regenerateDepth:true}:{}),...(excludedCount?{excludedReferences}:{}),
     ...(claimed.vision?{visionRole:p.id}:{}),
     ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};

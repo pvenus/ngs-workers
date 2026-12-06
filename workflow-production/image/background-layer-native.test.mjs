@@ -415,3 +415,51 @@ test('current PDS background readiness enables the worker with all published cap
  assert.equal(await available({...v,alien:true}),false);
  assert.equal(await available({...v,createEnabled:false,updateEnabled:false}),false);
 });
+
+test('conflict diagnosis projects only ImageGen art argument and safe settings, never the local reference',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import runpy,sys
+detail=runpy.run_path(sys.argv[1])['layer_conflict_detail']
+args={'prompt':'붓결을 보존한다.\nDraw just the path/ground.', 'transparent_background':True,
+      'referenced_image_paths':['/private/reference.png'], 'cli':'never display'}
+data={'role':'middle','splitRole':'middle-path','reference':{'base64':'unavailable'}}
+assert detail(data,args)=={'plate':'middle-path','prompt':args['prompt'],'transparent':True,'referenceCount':1}
+for line in ('/tmp','/Users/something/image.png','~/.secret','data:image/png;base64,eA',
+             'token: secret-value','sk-proj-0987654321','a'*64,r'C:\\Users\\image.png','folder/img.png'):
+    assert detail(data,{**args,'prompt':line})['prompt'] is None,line
+`,native],{stdio:'pipe'});
+});
+
+test('the real native layer entry returns the configured art prompt for a verified CLI source-conflict turn',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import hashlib,json,runpy,sys,threading
+from types import SimpleNamespace
+m=runpy.run_path(sys.argv[1])
+run=m['run']
+observed={}
+def factory(root,_):
+    def fail(claim):
+        args=claim['providerRequest']['arguments']
+        observed['args']=args
+        private_folder=root/'native-cli'/'node.image.test'
+        private_folder.mkdir(parents=True)
+        (private_folder/'response.json').write_text(json.dumps({
+            'state':'blocked','error':'NODE_IMAGE_REQUEST_SOURCE_CONFLICT',
+            'privateReceipt':'THIS_IS_NOT_ART_PROMPT'}))
+        raise ValueError('NODE_IMAGE_REQUEST_SOURCE_CONFLICT')
+    return SimpleNamespace(generate=fail), SimpleNamespace(settled=True)
+def digest(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
+run.__globals__['bind']=lambda *_:(factory,factory,factory,None,{},digest,None)
+md='# 배경(레이어) 디자인 설계\n원본의 명암을 유지한다.'
+data={'title':'폐가','prompt':'고정 카메라 원본','design':{
+      'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,
+      'sha256':hashlib.sha256(md.encode()).hexdigest()},
+      'role':'original','originalSha256':None}
+result=run(SimpleNamespace(stopped=threading.Event()),{'mode':'render-background-layer','data':data},None,None)
+assert result=={'code':25,'blockReason':'source_conflict','blockPrompt':{
+    'prompt':observed['args']['prompt'],'plate':'original','transparent':False,'referenceCount':0}},result
+`,native],{stdio:'pipe'});
+});

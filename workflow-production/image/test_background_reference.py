@@ -56,6 +56,20 @@ class BackgroundReferenceTest(unittest.TestCase):
                 self.assertNotIn("shared notes",prompt)
                 self.assertEqual(m.background_layer_transparent(data),transparent)
 
+    def test_near_detail_three_is_derived_from_near_source(self):
+        master="# 배경(레이어) 디자인 설계\nFixture"
+        pin="a"*64
+        for plate,keyword in (("near-path","playable surface"),("near-background","natural near setting"),("near-props","built structures")):
+            data={"title":"Test","prompt":"Scoped brief.","design":{
+                "categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc",
+                "markdown":master,"sha256":sha256(master.encode()).hexdigest()},
+                "role":"near","originalSha256":pin,"splitRole":plate,
+                "stagedSplit":True,"stagedNearThree":True,"reference":{"sha256":pin}}
+            prompt=m.background_layer_prompt(data)
+            self.assertIn(keyword,prompt)
+            self.assertIn("[Notes for this output]",prompt)
+            self.assertTrue(m.background_layer_transparent(data))
+
     def test_exact_large_background_bytes_and_manifest_remain_unchanged(self):
         raw=fixture(); self.assertGreater(len(raw),5*1024*1024)
         h=sha256(raw).hexdigest()

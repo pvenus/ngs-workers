@@ -41,3 +41,23 @@ test('provider Blocked is recorded only for the exact failed attempt; retry beha
   assert.notEqual(retry.updated_at,retry.blocked_at);
  }finally{db.close();}
 });
+
+test('background conflict prompt binds to exactly the failed claim and preserves the reason column',async()=>{
+ const {markWorkflowTaskFailed}=await import('./workflow-ready.mjs');
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec(`CREATE TABLE workflow_tasks(task_id TEXT,official_request_id TEXT,worker_type TEXT,status TEXT,
+   updated_at INT,result_ref TEXT)`);
+  const claim={taskId:'layer',officialRequestId:'request',claimStamp:80,workerType:'image'};
+  const prompt={plate:'middle-props',prompt:'Keep the prop shape.',transparent:true,referenceCount:2};
+  const error=Object.assign(Error('WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED'),
+   {blockReason:'source_conflict',blockPrompt:{...prompt,path:'/tmp/private'}});
+  db.exec("INSERT INTO workflow_tasks VALUES ('layer','request','image','running',80,NULL)");
+  assert.equal(markWorkflowTaskFailed(db,{...claim,claimStamp:79,error}),false);
+  assert.equal(db.prepare('SELECT blocked_image_prompt FROM workflow_tasks').get().blocked_image_prompt,null);
+  assert.equal(markWorkflowTaskFailed(db,{...claim,error}),true);
+  const row=db.prepare('SELECT * FROM workflow_tasks').get();
+  assert.equal(row.blocked_detail,row.updated_at+':source_conflict');
+  assert.deepEqual(JSON.parse(row.blocked_image_prompt),{stamp:row.updated_at,...prompt});
+ }finally{db.close();}
+});

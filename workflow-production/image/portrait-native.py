@@ -1009,6 +1009,27 @@ def prepare_reference(data, pairs, root, *, green_prop=False, background=False, 
     return manifest
 
 
+# Capture the ImageGen argument only. CLI instructions, receipts, and the
+# referenced_image_paths argument are deliberately outside this projection.
+def layer_conflict_detail(data, arguments):
+    prompt = arguments.get("prompt")
+    if type(prompt) is not str or not 0 < len(prompt.encode()) <= 48_000:
+        return None
+    # Project-owned art prose can still accidentally include private material.
+    # Omit the prompt rather than claiming a sanitized rewrite is exact.
+    restricted = re.compile(
+        r"(?i)(?:[a-z][a-z0-9+.-]*://|data:[a-z]+/|(?:[~/]|\\)\.?[\w.~-]+[/\\]"
+        r"|(?<!\w)[\w.-]+[/\\][\w.-]+\.[a-z0-9]{1,10}\b|\.{1,2}[/\\]"
+        r"|(?<!\w)[~/][\w.~%-]+|\b[A-Z]:[\\/]|[A-Za-z0-9+/=_-]{48,}"
+        r"|\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[a-z0-9_-]{8,}"
+        r"|-----BEGIN |\bbearer\s+|\b(?:password|passwd|secret|token|credential|api[_ -]?key)\s*[:=]"
+        r"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f])")
+    plate = data.get("visionRole") or data.get("splitRole") or data.get("role")
+    return {"plate": plate, "prompt": None if restricted.search(prompt) else prompt,
+            "transparent": arguments["transparent_background"],
+            "referenceCount": len(arguments.get("referenced_image_paths", []))}
+
+
 def provider_descriptor(instruction, manifest, pairs, *, opaque=False):
     if not opaque:
         return pairs.descriptor(instruction, manifest)
@@ -1024,6 +1045,7 @@ _SPLIT_BACKGROUND_ROLE = {
     "sky": ("far", "Paint the sky alone: clouds, haze and light behind the scene. Extend the sky continuously behind all distant scenery and to every canvas edge. Omit mountains, silhouettes, trees, roads and structures."),
     "distant-scenery": ("middle", "Paint only coherent distant terrain, hills, mountains, treelines or distant structures, in their reference camera framing. Extend their concealed contours downward and outward where foreground objects would cover them. Omit sky and clouds; leave genuine transparent alpha around the distant scenery."),
     "near-backdrop": ("middle", "Paint the nearest scenery that still belongs behind the playable middle layer in the reference camera. Continue it behind overlaps; preserve true alpha outside its coverage. Exclude sky, remote scenery, playable ground and separately assigned props."),
+    "near-background": ("near", "Use the near preview for the natural environment, not the path or architecture."),
     "middle-background": ("middle", "Use the middle preview for the environment behind the playable props. Choose features present in the reference or requested for this scene, not a fixed list of objects. Continue the same rear environment through occlusions. Do not add sky, remote scenery, playable ground or objects assigned to the prop plate. Leave actual alpha outside this layer."),
     "middle-path": ("middle", "Repaint the middle-depth ground and its direct terrain transitions. Reconstruct the ground hidden beneath the objects actually present in the preview; omit separate objects and other depth bands."),
     "middle-props": ("middle", "Choose the scene’s middle-depth props using the request and the middle preview; no particular object type is required. Respect the reference camera, position, scale, palette and light."),
@@ -1145,7 +1167,7 @@ def background_layer_prompt(data):
         fields.add("stagedDepth")
     staged_split = type(data) is dict and "stagedSplit" in data
     if staged_split:
-        if data["stagedSplit"] is not True or split_role not in ("sky","distant-scenery","near-path","near-props","middle-path","middle-background","middle-props") or vision_role or shared_far or panorama:
+        if data["stagedSplit"] is not True or split_role not in ("sky","distant-scenery","near-path","near-background","near-props","middle-path","middle-background","middle-props") or vision_role or shared_far or panorama:
             raise ValueError("BACKGROUND_SPLIT_ROLE_INVALID")
         fields.add("stagedSplit")
     if depth_stage:
@@ -1173,6 +1195,11 @@ def background_layer_prompt(data):
         if data["stagedMiddleThree"] is not True or not staged_split or split_role not in ("middle-path","middle-background","middle-props"):
             raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
         fields.add("stagedMiddleThree")
+    near_three = type(data) is dict and "stagedNearThree" in data
+    if near_three:
+        if data["stagedNearThree"] is not True or not staged_split or split_role not in ("near-path","near-background","near-props"):
+            raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
+        fields.add("stagedNearThree")
     if type(data) is not dict or set(data) != fields | ({"reference"} if "reference" in data else set()):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
     role, ref, pin = data["role"], data.get("reference"), data["originalSha256"]
@@ -1295,12 +1322,13 @@ def background_layer_prompt(data):
             + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if staged_split:
-        if split_role in ("middle-path", "near-path", "middle-background", "middle-props", "near-props"):
-            part = "ground" if split_role.endswith("-path") else "nature" if split_role=="middle-background" else "built" if middle_three else "objects"
+        if split_role in ("middle-path", "near-path", "middle-background", "near-background", "middle-props", "near-props"):
+            part = "ground" if split_role.endswith("-path") else "nature" if split_role.endswith("-background") else "built" if middle_three or near_three else "objects"
             focus = {
                 "ground": "Focus on the playable surface and its natural edge. Where it helps, extend ground behind occluding scenery. "
                           "A small contact detail that makes the seam work is fine; leave standout structures to the object plate.",
-                "nature": "Paint the natural middle-distance setting: vegetation, bamboo, treelines and adjacent natural terrain. "
+                "nature": ("Paint the natural near setting: low vegetation, bamboo, stones and adjacent natural terrain. " if near_three else
+                           "Paint the natural middle-distance setting: vegetation, bamboo, treelines and adjacent natural terrain. ") +
                           "Continue it naturally behind the scene's structures. Leave the walk surface and built elements to their own passes.",
                 "built": "Focus on the built structures and constructed objects already present at this depth. "
                          "Preserve their silhouettes and ground contacts. A little adjoining ground is fine, but leave the path and "
@@ -1314,6 +1342,7 @@ def background_layer_prompt(data):
                 + focus +
                 (" The notes below apply only to this output. Leave the other two middle layers to their own passes. "
                  if middle_three else
+                 " The notes below are secondary to this single near-layer role; leave the other outputs to their own passes. " if near_three else
                  " The shared notes below may mention both plates. Apply only the parts relevant to this plate; "
                  "treat the rest as context for the companion plate, not as instructions to satisfy here. ") +
                 "If a requested detail is absent, adapt to what the source actually shows. If two directions do not fit together, "
@@ -1322,7 +1351,7 @@ def background_layer_prompt(data):
                    "Do not require transparent isolation. The object plate may retain adjacent ground or local backing "
                    "so the objects still fit naturally into the scene. ") +
                 "Keep the same framing, no text or painted checkerboard."
-                + ("\n[Notes for this output] " if middle_three else "\n[Shared depth notes, interpret for this plate] ") + data["prompt"])
+                + ("\n[Notes for this output] " if middle_three or near_three else "\n[Shared depth notes, interpret for this plate] ") + data["prompt"])
         purpose = {
             "sky": "Paint the sky and its light and cloud detail. Fill the opaque plate including hidden sky behind mountains.",
             "distant-scenery": "Paint all the non-sky contents of this mountains-and-sky source, including its mountain depths. "
@@ -1717,7 +1746,10 @@ def run(session, call, path, expected):
                 fields['evidenceCode']=reason
             diagnostic(**fields)
             block_reason = cli_block_reason(root) if code == 25 else None
-            return {"code": code, **({"blockReason": block_reason} if block_reason else {})}
+            detail = (layer_conflict_detail(data, descriptor["arguments"])
+                      if layer and block_reason == "source_conflict" else None)
+            return {"code": code, **({"blockReason": block_reason} if block_reason else {}),
+                    **({"blockPrompt": detail} if detail is not None else {})}
         if not isinstance(raw, bytes) or len(raw) > (_BACKGROUND_LIMIT if layer or assembly or mode=="render-background-source" else _IMAGE_LIMIT) or type(proof) is not dict:
             return {"code": 26}
         actual = hashlib.sha256(raw).hexdigest()

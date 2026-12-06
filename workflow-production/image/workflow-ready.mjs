@@ -92,7 +92,21 @@ export function blockedEvidence(db, error, stamp){
  }
  const reason=error?.message==='NODE_IMAGE_REQUEST_SOURCE_CONFLICT'?'source_conflict':
   blockedReasons.has(error?.blockReason)?error.blockReason:'unspecified';
- return {sql:sql+',blocked_detail=?',args:[stamp,stamp+':'+reason]};
+ const result={sql:sql+',blocked_detail=?',args:[stamp,stamp+':'+reason]};
+ const detail=reason==='source_conflict'&&error?.blockPrompt;
+ if(detail&&typeof detail.plate==='string'&&/^[a-z][a-z-]{0,31}$/.test(detail.plate)&&
+    (detail.prompt===null||typeof detail.prompt==='string'&&Buffer.byteLength(detail.prompt)<=48000)&&
+    typeof detail.transparent==='boolean'&&Number.isInteger(detail.referenceCount)&&detail.referenceCount>=0&&detail.referenceCount<=8){
+  const recorded=()=>db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='blocked_image_prompt');
+  if(!recorded()){
+   try{db.exec('ALTER TABLE workflow_tasks ADD COLUMN blocked_image_prompt TEXT');}
+   catch(e){if(!recorded())throw e;}
+  }
+  const {plate,prompt,transparent,referenceCount}=detail;
+  result.sql+=',blocked_image_prompt=?';
+  result.args.push(JSON.stringify({stamp,plate,prompt,transparent,referenceCount}));
+ }
+ return result;
 }
 function blockedStampSql(db, error){
  if(!['WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED','NODE_IMAGE_NATIVE_BLOCKED_RECOVER_ONLY',

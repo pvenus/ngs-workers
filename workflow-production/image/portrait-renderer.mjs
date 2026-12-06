@@ -62,7 +62,11 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
  }
  if(result?.code!==0){
   const error=fail(nativePortraitExitCode(result?.code));
-  if(result?.code===25)error.blockReason=result.blockReason;
+  if(result?.code===25){
+   error.blockReason=result.blockReason;
+   if(mode==='render-background-layer'&&result.blockReason==='source_conflict')
+    error.blockPrompt=result.blockPrompt;
+  }
   throw error;
  }
  if(mode==='plan-background-decomposition'){
