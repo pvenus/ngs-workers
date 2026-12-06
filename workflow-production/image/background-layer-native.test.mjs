@@ -380,6 +380,7 @@ a=fn(base)
 assert 'mountains and sky only' in a and 'create it' in a and 'painted checkerboard' in a
 near={**base,'role':'near','excludedReferences':[ref('b')]}
 assert 'bottom 20 percent' in fn(near) and 'If no road is present' in fn(near)
+assert 'not a crop line' in fn(near) and 'opaque pixels are not an exclusion mask' in fn(near)
 assert m['_DEPTH_REFERENCE_IDS'][m['depth_reference_mode'](near)]==('background-scene','excluded-far')
 middle={**base,'role':'middle','excludedReferences':[ref('b'),ref('c')]}
 assert 'wider connected path' in fn(middle) and 'beneath their footprints' in fn(middle)

@@ -1205,10 +1205,12 @@ def background_layer_prompt(data):
                    "use it only for viewpoint, horizon, color and drawing style. Do not preserve or recreate any roads, buildings, structures or separate objects. "
                    "Repaint the existing sky and mountains through any occlusions. If either is missing or not visible, create it in the same visual style. "
                    "Fill the entire canvas with natural sky and mountain coverage. No alpha, blank fill or painted checkerboard.",
-            "near": "Redraw only the road and adjacent objects located within the bottom 20 percent of attachment 1. "
-                    "Treat that band as a hard boundary for near content, leaving the rest truly transparent on the registered canvas. "
-                    "Attachment 2 is the assigned mountains and sky, for exclusion only. If no road is present in the band, "
-                    "paint a short walkable continuation compatible with the full scene. Do not claim any mountains or sky.",
+            "near": "Use the bottom 20 percent of attachment 1 to select the nearest road section and adjacent objects by their ground-contact points. "
+                    "Keep each selected object whole even if its silhouette rises above that band; the band is not a crop line. "
+                    "Attachment 2 shows only the mountains and sky already assigned to far. Its opaque pixels are not an exclusion mask; "
+                    "visual overlap on the canvas is expected. Omit the actual mountains and sky, not the near road and objects they sit behind. "
+                    "If no road is present in the band, paint a short walkable continuation compatible with the full scene. "
+                    "Output true alpha outside the selected content on the full registered canvas.",
             "middle": "Redraw what remains in attachment 1 after excluding the depicted mountains and sky in attachment 2 and the low foreground in attachment 3. "
                       "The exclusion is by content ownership, not RGB subtraction or removing all pixels covered by the opaque far plate. "
                       "Reconstruct a wider connected path, including areas hidden behind objects and extending beneath their footprints. "
