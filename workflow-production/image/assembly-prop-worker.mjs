@@ -98,7 +98,17 @@ export function assemblyPropImagePrompt(p){
  const typeDetail=part
   ?(sheet?'This request renders one independent part, not the whole building: '+part.object+'. Left cell: '+part.fixed+'. Right cell: '+part.depth+'. The two images describe different surfaces of that one part.':'Show '+part.object+'.')
   :legacy;
- return framing+typeDetail+' Use genuine transparent RGBA outside the object, including all margins. No ground plane, scenery, shadows on the canvas, UI, dividers, guides, labels, text, grids, framing or decorations outside the object. Use a restrained painterly finish.\n[Prop construction and materials]\n'+assemblyPropStageBrief(requirements,sheet);
+ // A multipart sheet has a different canvas from its source original or its
+ // in-game sprite size. Do not let the source aspect/target pixel brief become
+ // a second layout instruction on the sheet render.
+ const restrictedSheet=sheet&&part;
+ const sheetFraming=restrictedSheet
+  ?'Create one 3:1 transparent landscape sheet with exactly two disconnected views, not the finished object. Keep the center third completely transparent, x=33–67%, at every y. Fit the whole left view inside the first third and the whole right view inside the last third. Do not bridge them or paste the reference composition. A short side only belongs on the right. This canvas is wider than the reference by design. Fit both views at the same scale with ample padding, rather than trying to fill any cell. The reference defines this one component and its silhouette, material, proportions and palette. '
+  :framing;
+ const stageBrief=restrictedSheet?requirements.split(/(?<=[.!?。])\s+|\r?\n/u).filter(sentence=>
+  !/(?:생성 해상도 설계|숫자는 투명 여백|제공되는 생성 규격|시트 왼쪽|파츠 시트로 다시)/u.test(sentence)
+ ).join(' '):requirements;
+ return sheetFraming+typeDetail+' Use genuine transparent RGBA outside the object, including all margins. No ground plane, scenery, shadows on the canvas, UI, dividers, guides, labels, text, grids, framing or decorations outside the object. Use a restrained painterly finish.\n[Prop construction and materials]\n'+assemblyPropStageBrief(stageBrief,sheet);
 }
 
 function publicationMatches(receipt,p,encoded,shape){

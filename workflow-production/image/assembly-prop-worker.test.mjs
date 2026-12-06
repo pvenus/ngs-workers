@@ -225,3 +225,13 @@ test('structural part directives override whole wall and house instructions in b
  assert.throws(()=>assemblyPropImagePrompt({propKind:'house',role:'original',requirements:'[assembly-part:wall-base]\nprompt'}),/PROP_ASSEMBLY_PART_INVALID/);
  assert.throws(()=>assemblyPropImagePrompt({propKind:'wall',role:'original',requirements:'[assembly-part:unrecognized]'}),/PROP_ASSEMBLY_PART_INVALID/);
 });
+
+test('a split sheet does not inherit the source original aspect or intended display pixels as layout',()=>{
+ const requirements='[assembly-part:house-roof]\nPaint archaic tiles. 생성 해상도 설계: 2:1 원본. 숫자는 투명 여백을 제외한 게임용 도안의 목표 판독 크기 640px. 기와는 단순화한다.';
+ const sheet=assemblyPropImagePrompt({propKind:'house',role:'sprite-sheet',requirements});
+ assert.match(sheet,/3:1.*center third completely transparent/);
+ assert.doesNotMatch(sheet,/2:1 원본|640px/);
+ assert.match(sheet,/Paint archaic tiles/);
+ assert.match(sheet,/기와는 단순화/);
+ assert.match(assemblyPropImagePrompt({propKind:'house',role:'original',requirements}),/2:1 원본/);
+});
