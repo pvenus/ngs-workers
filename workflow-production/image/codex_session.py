@@ -178,7 +178,7 @@ class CodexSession:
                                     "capabilities": {}}, min(deadline, self.born + 15))
         self._send({"method": "initialized"}, deadline)
 
-    def run(self, binary, cwd, prompt, schema, timeout, output_limit, local_images=()):
+    def run(self, binary, cwd, prompt, schema, timeout, output_limit, local_images=(), *, classify_only=False):
         started = time.monotonic()
         deadline = started + timeout
         reused = False
@@ -200,7 +200,7 @@ class CodexSession:
                 kind = item.get("type")
                 if kind == "imageGeneration":
                     image_item = True
-                if self.profile == "document" and kind not in ("agentMessage", "reasoning", "userMessage"):
+                if (self.profile == "document" or classify_only) and kind not in ("agentMessage", "reasoning", "userMessage"):
                     bad_item = True
                 if kind == "agentMessage" and item.get("phase") != "commentary":
                     final = item.get("text")
@@ -217,7 +217,7 @@ class CodexSession:
             if self.trace:
                 trace_start = os.fstat(self.trace.fileno()).st_size
             params = {"cwd": str(cwd), "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": True}
-            if self.profile == "document":
+            if self.profile == "document" or classify_only:
                 params["config"] = DOC_CONFIG
             result = self._request("thread/start", params, min(deadline, time.monotonic() + 30))
             thread_id = result["thread"]["id"]

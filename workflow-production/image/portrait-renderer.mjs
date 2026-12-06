@@ -69,6 +69,13 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
   }
   throw error;
  }
+ if(mode==='check-background-separation'){
+  if(!['present','absent','uncertain'].includes(result.architecture)||
+    result.originalSha256!==JSON.parse(payload).originalSha256)throw fail('BACKGROUND_ARCHITECTURE_CHECK_INVALID');
+  if(!Array.isArray(result.subjects)||result.subjects.length>8||
+    result.architecture==='absent'&&result.subjects.length)throw fail('BACKGROUND_ARCHITECTURE_CHECK_INVALID');
+  return {decision:result.architecture,subjects:result.subjects};
+ }
  if(mode==='plan-background-decomposition'){
   if(result.plan?.schemaVersion!=='ngs.background-layer-semantic-plan.v1'||
      result.plan.originalSha256!==JSON.parse(payload).originalSha256||!Array.isArray(result.plan.parts))throw fail('BACKGROUND_ADAPTIVE_PLAN_INVALID');
@@ -239,8 +246,16 @@ export function createUiAssetRenderer(config){
 
 export function createBackgroundLayerRenderer(config){
  const pinned=options(config);
- return async (input,{signal}={})=>{
-  const raw=await call(pinned,'render-background-layer',Buffer.from(JSON.stringify(input)),signal);
+ return async (input,{signal,onSeparationPhase}={})=>{
+  let payload=Buffer.from(JSON.stringify(input));
+  if(onSeparationPhase){
+   await onSeparationPhase('separation_preflight');
+   const {decision,subjects}=await call(pinned,'check-background-separation',payload,signal);
+   if(decision==='absent')return {skipped:input.splitRole.endsWith('-props')?'no_architecture':'no_nature',originalSha256:input.originalSha256};
+   await onSeparationPhase('separation_render');
+   payload=Buffer.from(JSON.stringify({...input,separationSubjects:subjects}));
+  }
+  const raw=await call(pinned,'render-background-layer',payload,signal);
   // Final far assets keep the provider's exact PNG bytes and dimensions.
   if(input.farPanorama)return raw;
   const preserveAlpha=!['original','far'].includes(input.role);

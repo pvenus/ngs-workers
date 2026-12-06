@@ -34,7 +34,7 @@ class BackgroundReferenceTest(unittest.TestCase):
                 prompt=m.background_layer_prompt(r)
                 if (depth,part)==("middle","props"):
                     self.assertFalse(m.background_layer_transparent(r))
-                    self.assertIn("Do not require transparent isolation",prompt)
+                    self.assertEqual(prompt,"원본에서 건축물만 분리해 주세요.")
                     self.assertNotIn("Leave genuine alpha",prompt)
                 else:
                     self.assertTrue(m.background_layer_transparent(r))
@@ -43,7 +43,7 @@ class BackgroundReferenceTest(unittest.TestCase):
         master="# 배경(레이어) 디자인 설계\nFixture"
         pin="a"*64
         for plate,keyword,transparent in (("middle-path","playable surface",True),
-             ("middle-background","natural middle-distance setting",True),("middle-props","built structures",False)):
+             ("middle-background","원본에서 자연 요소만 분리해 주세요.",True),("middle-props","원본에서 건축물만 분리해 주세요.",False)):
             with self.subTest(plate=plate):
                 data={"title":"Test","prompt":"Scoped brief.","design":{
                     "categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc",
@@ -52,14 +52,19 @@ class BackgroundReferenceTest(unittest.TestCase):
                     "stagedSplit":True,"stagedMiddleThree":True,"reference":{"sha256":pin}}
                 prompt=m.background_layer_prompt(data)
                 self.assertIn(keyword,prompt)
-                self.assertIn("[Notes for this output]",prompt)
+                if not plate.endswith("-path"):
+                    self.assertEqual(prompt,keyword)
+                    data["prompt"]="Art direction within this single selected plane only: "+keyword+" / 돌기둥 우선"
+                    self.assertEqual(m.background_layer_prompt(data),keyword+"\n돌기둥 우선")
+                else:
+                    self.assertIn("[Notes for this output]",prompt)
                 self.assertNotIn("shared notes",prompt)
                 self.assertEqual(m.background_layer_transparent(data),transparent)
 
     def test_near_detail_three_is_derived_from_near_source(self):
         master="# 배경(레이어) 디자인 설계\nFixture"
         pin="a"*64
-        for plate,keyword in (("near-path","playable surface"),("near-background","natural near setting"),("near-props","built structures")):
+        for plate,keyword in (("near-path","playable surface"),("near-background","원본에서 자연 요소만 분리해 주세요."),("near-props","원본에서 건축물만 분리해 주세요.")):
             data={"title":"Test","prompt":"Scoped brief.","design":{
                 "categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc",
                 "markdown":master,"sha256":sha256(master.encode()).hexdigest()},
@@ -67,8 +72,38 @@ class BackgroundReferenceTest(unittest.TestCase):
                 "stagedSplit":True,"stagedNearThree":True,"reference":{"sha256":pin}}
             prompt=m.background_layer_prompt(data)
             self.assertIn(keyword,prompt)
-            self.assertIn("[Notes for this output]",prompt)
+            if plate in ("near-props","near-background"):
+                self.assertEqual(prompt,keyword)
+            else:
+                self.assertIn("[Notes for this output]",prompt)
             self.assertTrue(m.background_layer_transparent(data))
+
+    def test_separation_preflight_uses_user_brief_reference_and_result_in_render_prompt(self):
+        from unittest.mock import patch
+        from threading import Event
+        raw=fixture();pin=sha256(raw).hexdigest();master="# 배경(레이어) 디자인 설계\nFixture"
+        base={"title":"Test","prompt":"Art direction within this single selected plane only: 원본에서 자연 요소만 분리해 주세요. / 왼쪽 대숲 우선",
+              "design":{"categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc","markdown":master,"sha256":sha256(master.encode()).hexdigest()},
+              "role":"middle","originalSha256":pin,"splitRole":"middle-background",
+              "stagedSplit":True,"stagedMiddleThree":True,"reference":{"sha256":pin,"base64":base64.b64encode(raw).decode()}}
+        subjects=[{"kind":"bamboo","zone":"left"}]
+        def classify(binary,root,prompt,schema,timeout,limit,*,local_images,classify_only):
+            self.assertTrue(classify_only)
+            self.assertEqual(local_images[0].read_bytes(),raw)
+            self.assertIn("원본에서 자연 요소만 분리해 주세요.\n왼쪽 대숲 우선",prompt)
+            return {"decision":"present","subjects":subjects},None,None
+        with patch.object(m,"bind",return_value=(None,)*7),patch.object(m,"read_config",return_value={"binary":"codex"}):
+            session=SimpleNamespace(stopped=Event(),run=classify)
+            checked=m.run(session,{"mode":"check-background-separation","data":base},None,None)
+            self.assertEqual(checked["subjects"],subjects)
+            prompt=m.background_layer_prompt({**base,"separationSubjects":checked["subjects"]})
+            self.assertIn("왼쪽 대숲 우선",prompt)
+            self.assertIn("bamboo (left)",prompt)
+            with self.assertRaisesRegex(ValueError,"BACKGROUND_ARCHITECTURE_CHECK_INVALID"):
+                m.background_layer_prompt({**base,"separationSubjects":[{"kind":"gate","zone":"left"}]})
+            session.run=lambda *_args,**_kwargs:({"decision":"absent","subjects":subjects},None,None)
+            with self.assertRaisesRegex(ValueError,"BACKGROUND_ARCHITECTURE_CHECK_INVALID"):
+                m.run(session,{"mode":"check-background-separation","data":base},None,None)
 
     def test_exact_large_background_bytes_and_manifest_remain_unchanged(self):
         raw=fixture(); self.assertGreater(len(raw),5*1024*1024)

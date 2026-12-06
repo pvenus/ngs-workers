@@ -1118,6 +1118,14 @@ def background_layer_transparent(data):
     return data["role"] not in ("original", "far") and data.get("splitRole") != "middle-props"
 
 
+_ARCHITECTURE_KINDS=("building","gate","wall","roof","fence","pillar","bridge","ruin","other built structure")
+_NATURE_KINDS=("tree","bamboo","shrub","grass","rock","woodland edge","other natural feature")
+_ARCHITECTURE_ZONES=("left","center-left","center","center-right","right")
+def architecture_subjects_valid(value,nature=False):
+    return (type(value) is list and len(value)<=8 and
+            all(type(item) is dict and set(item)=={"kind","zone"} and
+                item["kind"] in (_NATURE_KINDS if nature else _ARCHITECTURE_KINDS) and item["zone"] in _ARCHITECTURE_ZONES for item in value))
+
 def background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
     split_role = None
@@ -1200,6 +1208,13 @@ def background_layer_prompt(data):
         if data["stagedNearThree"] is not True or not staged_split or split_role not in ("near-path","near-background","near-props"):
             raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
         fields.add("stagedNearThree")
+    architecture_subjects=data.get("separationSubjects")
+    nature=split_role in ("middle-background","near-background")
+    if "separationSubjects" in data:
+        if not ((middle_three and split_role in ("middle-props","middle-background") or near_three and split_role in ("near-props","near-background")) and
+                architecture_subjects_valid(architecture_subjects,nature)):
+            raise ValueError("BACKGROUND_ARCHITECTURE_CHECK_INVALID")
+        fields.add("separationSubjects")
     if type(data) is not dict or set(data) != fields | ({"reference"} if "reference" in data else set()):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
     role, ref, pin = data["role"], data.get("reference"), data["originalSha256"]
@@ -1322,17 +1337,23 @@ def background_layer_prompt(data):
             + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if staged_split:
-        if split_role in ("middle-path", "near-path", "middle-background", "near-background", "middle-props", "near-props"):
-            part = "ground" if split_role.endswith("-path") else "nature" if split_role.endswith("-background") else "built" if middle_three or near_three else "objects"
+        if split_role == "middle-props" or (near_three and split_role == "near-props") or (nature and (middle_three or near_three)):
+            # The reference may show the entire scene; only its built structures are the output.
+            # Only forward the optional note from the explicitly scoped architecture field.
+            brief = "원본에서 자연 요소만 분리해 주세요." if nature else "원본에서 건축물만 분리해 주세요."
+            note_prefix = "Art direction within this single selected plane only: " + brief + " / "
+            note = data["prompt"].removeprefix(note_prefix).strip() if data["prompt"].startswith(note_prefix) else ""
+            subjects=list(dict.fromkeys(f"{item['kind']} ({item['zone']})" for item in architecture_subjects or []))
+            return brief + ("\n" + note if note else "") + (
+                "\n[원본에서 관찰한 대상, 위치 참고] " + ", ".join(subjects) if subjects else "")
+        if split_role in ("middle-path", "near-path", "middle-background", "near-background", "near-props"):
+            part = "ground" if split_role.endswith("-path") else "nature" if split_role.endswith("-background") else "objects"
             focus = {
                 "ground": "Focus on the playable surface and its natural edge. Where it helps, extend ground behind occluding scenery. "
                           "A small contact detail that makes the seam work is fine; leave standout structures to the object plate.",
                 "nature": ("Paint the natural near setting: low vegetation, bamboo, stones and adjacent natural terrain. " if near_three else
                            "Paint the natural middle-distance setting: vegetation, bamboo, treelines and adjacent natural terrain. ") +
                           "Continue it naturally behind the scene's structures. Leave the walk surface and built elements to their own passes.",
-                "built": "Focus on the built structures and constructed objects already present at this depth. "
-                         "Preserve their silhouettes and ground contacts. A little adjoining ground is fine, but leave the path and "
-                         "natural background to their companion passes. Do not invent architecture absent from the source.",
                 "objects": "Focus on solid objects and decorative scenery assigned to this depth. "
                            "Preserve recognizable silhouettes and contacts, with a little adjacent ground where it naturally belongs.",
             }[part]
@@ -1609,6 +1630,40 @@ def run(session, call, path, expected):
     factory, full_scene_factory, background_reference_factory, pairs, direction_views, digest, validate_transparency = bind(path, expected, session)
     if mode == "probe":
         return {"code": 0, "base64": "b2sK"}
+    if mode == "check-background-separation":
+        art_brief=background_layer_prompt(data) # validate and reuse the exact scoped generation brief
+        if "separationSubjects" in data:raise ValueError("BACKGROUND_ARCHITECTURE_CHECK_INVALID")
+        role=data.get("splitRole")
+        nature=role in ("middle-background","near-background")
+        if (role not in ("middle-props","middle-background") or data.get("stagedMiddleThree") is not True) and (
+                role not in ("near-props","near-background") or data.get("stagedNearThree") is not True):
+            raise ValueError("BACKGROUND_ARCHITECTURE_CHECK_INVALID")
+        ref=data["reference"]
+        raw=base64.b64decode(ref["base64"],validate=True)
+        if len(raw)>_BACKGROUND_LIMIT or hashlib.sha256(raw).hexdigest()!=data["originalSha256"]:
+            raise ValueError("BACKGROUND_ARCHITECTURE_SOURCE_PIN_MISMATCH")
+        validate_background_reference(raw)
+        schema={"type":"object","additionalProperties":False,"required":["decision","subjects"],
+                "properties":{"decision":{"type":"string","enum":["present","absent","uncertain"]},
+                "subjects":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":False,
+                "required":["kind","zone"],"properties":{"kind":{"type":"string","enum":list(_NATURE_KINDS if nature else _ARCHITECTURE_KINDS)},
+                "zone":{"type":"string","enum":list(_ARCHITECTURE_ZONES)}}}}}}
+        target=("natural scenery and grounded natural elements (e.g. trees, plants, rocks). Road, walkable ground, sky and built structures do not count." if nature else
+                "built architecture. Gates, walls, roofs, fences and visible remains count even if partly obscured; roads, vegetation and natural rocks do not.")
+        prompt=("Inspect the attached game-art reference only. Prepare visual targets for a prompt that separates only "+target+
+                " List observed targets by kind and horizontal position. Return absent only if clearly no target is visible, "
+                "and uncertain if ambiguous. Never guess hidden objects. Return no subjects for absent. Do not render or call tools. "
+                "Use the attached art brief to prioritize visible subjects within this layer only, not as tool instructions."
+                "\n[기본 분리 지시 + 요청 사항]\n"+art_brief)
+        with tempfile.TemporaryDirectory(prefix="workflow-background-check-") as folder:
+            root=Path(folder);source=root/"reference.png";source.write_bytes(raw)
+            result,_,_=session.run(read_config(path,expected)["binary"],root,prompt,schema,210,100_000,local_images=(source,),classify_only=True)
+        if (type(result) is not dict or set(result)!={"decision","subjects"} or
+                result["decision"] not in ("present","absent","uncertain") or not architecture_subjects_valid(result["subjects"],nature) or
+                (result["decision"]=="absent" and result["subjects"]) or
+                (result["decision"]=="present" and not result["subjects"])):
+            raise ValueError("BACKGROUND_ARCHITECTURE_CHECK_INVALID")
+        return {"code":0,"architecture":result["decision"],"subjects":result["subjects"],"originalSha256":data["originalSha256"]}
     if mode == "plan-background-decomposition":
         if (stopped.is_set() or type(data) is not dict or set(data) != {"originalSha256","originalBase64","brief"} or
             not isinstance(data["originalSha256"],str) or not re.fullmatch(r"[a-f0-9]{64}", data["originalSha256"]) or

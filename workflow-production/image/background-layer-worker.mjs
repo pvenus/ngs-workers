@@ -212,6 +212,14 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     }
    }else expect(excludedReferences===undefined);
    current();signal?.throwIfAborted();
+   const checkSeparation=claimed.stagedSplit&&(claimed.middleThree||claimed.nearThree)&&/^(middle|near)-(props|background)$/.test(p.id)&&
+    !!db.prepare("SELECT 1 FROM workflow_tasks WHERE official_request_id=? AND task_key=?").get(officialRequestId,stageKey(8));
+   const phase=async value=>retrySqliteBusy(()=>tx(db,()=>{
+    current();
+    if(!db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='blocked_detail'))db.exec('ALTER TABLE workflow_tasks ADD COLUMN blocked_detail TEXT');
+    expect(db.prepare('UPDATE workflow_tasks SET blocked_detail=? WHERE task_id=? AND official_request_id=? AND updated_at=?')
+     .run(claim.claimStamp+':'+value,taskId,officialRequestId,claim.claimStamp).changes===1);
+   }),taskId);
    const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:(claimed.depthStage||claimed.regenerateDepth)?p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
     ...(claimed.splitRole?{splitRole:claimed.splitRole}:{}),
     ...(claimed.sharedFar?{sharedFar:true}:{}),
@@ -219,29 +227,41 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     ...(claimed.freshOriginal?{adaptiveOriginal:true}:{}),
     ...(claimed.depthStage?{depthStage:true}:{}),...(claimed.stagedDepth?{stagedDepth:true}:{}),...(claimed.stagedSplit?{stagedSplit:true}:{}),...(claimed.middleThree?{stagedMiddleThree:true}:{}),...(claimed.nearThree?{stagedNearThree:true}:{}),...(claimed.regenerateDepth?{regenerateDepth:true}:{}),...(excludedCount?{excludedReferences}:{}),
     ...(claimed.vision?{visionRole:p.id}:{}),
-    ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
-   const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};
-   expect(acceptedGeometry(width,height,p,claimed.farPanorama)&&encoded.sha256!==p.originalSha256&&!excludedReferences?.some(ref=>ref.sha256===encoded.sha256));
+    ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal,...(checkSeparation?{onSeparationPhase:phase}:{})});
+   const absentReason=p.id.endsWith('-props')?'no_architecture':'no_nature';
+   const skipped=checkSeparation&&keyset(png,['skipped','originalSha256'])&&png.skipped===absentReason&&png.originalSha256===p.originalSha256;
+   let encoded;
+   if(skipped)encoded=png;
+   else{
+    const {width,height}=backgroundPngShape(png);
+    encoded={sha256:sha(png),base64:png.toString('base64')};
+    expect(acceptedGeometry(width,height,p,claimed.farPanorama)&&encoded.sha256!==p.originalSha256&&!excludedReferences?.some(ref=>ref.sha256===encoded.sha256));
+   }
    current();signal?.throwIfAborted();
    if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
    sent=true;
    const flexAlpha=claimed.splitRole==='middle-props'&&!claimed.vision;
+   const verified=r=>skipped?keyset(r,['schemaVersion','status','childKey','parentId','bundleId','index','path','originalSha256','masterSha256','reason'])&&
+    r.schemaVersion==='ngs.background-layer-published.v1'&&r.status==='skipped'&&r.reason===absentReason&&r.childKey===layerChildKey(p.parentId,p.index)&&
+    r.path===layerManifest(p.bundleId,p.parentId,p.index,p.id)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>r[k]===p[k]):
+    publicationMatches(r,p,encoded.sha256,claimed.farPanorama,flexAlpha);
    let proof;
    for(let i=0;i<2&&!proof;i++){
     try{const r=await pds.publishBackgroundLayer(claim,encoded);
-     if(publicationMatches(r,p,encoded.sha256,claimed.farPanorama,flexAlpha))proof=r;}catch{}
+     if(verified(r))proof=r;}catch{}
    }
    if(!proof){
     try{const r=await pds.reconcileBackgroundLayer(claim,signal);
-     if(publicationMatches(r,p,encoded.sha256,claimed.farPanorama,flexAlpha))proof=r;
+     if(verified(r))proof=r;
     }catch{}
    }
    expect(proof,'BACKGROUND_LAYER_SAVE_UNCONFIRMED');
    await retrySqliteBusy(()=>tx(db,()=>{
     current();
-    expect(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}
+    const stamp=Math.max(Date.now(),claim.claimStamp+1);
+    expect(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${skipped?',blocked_detail=?':''}${saveReservationClearSql(db)}
      WHERE task_id=? AND official_request_id=? AND status='running' AND result_ref IS NULL AND updated_at=?`)
-     .run(proof.path,Math.max(Date.now(),claim.claimStamp+1),taskId,officialRequestId,claim.claimStamp).changes===1);
+     .run(proof.path,stamp,...(skipped?[stamp+':'+absentReason]:[]),taskId,officialRequestId,claim.claimStamp).changes===1);
    }),taskId);
    return {state:'completed',taskId,resultRef:proof.path};
   }catch(error){
