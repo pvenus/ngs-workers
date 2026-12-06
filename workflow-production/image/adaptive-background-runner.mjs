@@ -3,7 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {assertDatabasePath,protectSchema,nextWorkflowTaskFromPath,oldestRunnable,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 const family='background.layer.decompose';
-const stages=['source','plan','separate'];
+const stages=['source','plan','separate','publish'];
 export const adaptiveBackgroundOperations=Object.freeze(stages.map(s=>family+'.'+s));
 const key=s=>'background_layer_adaptive_'+s;
 const hash=v=>createHash('sha256').update(v).digest('hex');
@@ -73,6 +73,8 @@ export async function runAdaptiveBackgroundImage({dbPath,officialRequestId,taskI
     result=await adaptiveStages.source({requestId,stage,title:data.title,brief:data.scene,design:input.design},{signal});
    }else if(stage==='plan'){
     result=await adaptiveStages.plan({requestId,stage,brief:data.scene,sourceSha256:input.source?.sha256},input.source,{signal});
+   }else if(stage==='publish'){
+    result={requestId,stage,sourceSha256:input.source?.sha256};
    }else{
     expect(input.plan?.sourceSha256===input.source?.sha256&&Buffer.isBuffer(input.source?.bytes)&&hash(input.source.bytes)===input.source.sha256);
     result=await adaptiveStages.separate({requestId,stage,title:data.title,scene:data.scene,source:data.source},input,{signal});
@@ -80,8 +82,10 @@ export async function runAdaptiveBackgroundImage({dbPath,officialRequestId,taskI
    current();signal?.throwIfAborted();
    const sourceSha256=result?.sourceSha256??result?.sha256;
    expect(hexd(sourceSha256)&&(stage==='source'||sourceSha256===input.source?.sha256));
-   const resultRef=checkpoint(bundleId,stage);
-   const confirm=r=>r?.status==='stored'&&r.officialRequestId===requestId&&r.bundleId===bundleId&&r.stage===stage&&r.sourceSha256===sourceSha256&&r.resultRef===resultRef;
+   const resultRef=stage==='publish'?'ngs-private:background-layer-decompose/'+bundleId+'/published':checkpoint(bundleId,stage);
+   const confirm=r=>r?.officialRequestId===requestId&&r.bundleId===bundleId&&r.sourceSha256===sourceSha256&&
+    (stage==='publish'?r.status==='published'&&hexd(r.manifestSha256)&&r.mismatchedPixels===0:
+     r.status==='stored'&&r.stage===stage&&r.resultRef===resultRef);
    let proof;
    sent=true;
    try{proof=await adaptivePorts.stage(claim,result,signal);}catch{}

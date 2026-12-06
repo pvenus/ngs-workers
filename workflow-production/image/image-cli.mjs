@@ -1,3 +1,5 @@
+import {createAdaptiveBackgroundImageStages} from './adaptive-background-stages.mjs';
+import {adaptiveBackgroundPorts,configureAdaptiveSeparation} from './adaptive-background-ports.mjs';
 import {assemblyPropOperation} from './assembly-prop-worker.mjs';
 import {startBackgroundLayerRuntimeProof,startAssemblyPropRuntimeProof} from './background-layer-runtime-proof.mjs';
 import {accessSync,constants} from 'node:fs';
@@ -37,6 +39,9 @@ try{
  const stopOrDrain=()=>{if(settings.mode==='run')drain.abort();else stop.abort();};
  process.on('SIGINT',stopOrDrain);process.on('SIGTERM',stopOrDrain);
  const pds=localPorts(),providerReady=()=>probePortraitRenderer();
+ const adaptiveSeparate=configureAdaptiveSeparation();
+ const adaptivePorts=adaptiveSeparate?adaptiveBackgroundPorts():undefined;
+ const adaptiveStages=adaptiveSeparate?{...createAdaptiveBackgroundImageStages(),separate:adaptiveSeparate}:undefined;
  let renderPort,neutralRenderPort,propRenderPort,cinematicSourcePort,uiAssetPort,spriteSheetPort,spriteFramePort,backgroundLayerPort,assemblyPropPort,last;
  const heartbeat=startImageHeartbeat({pds,signal,serverName});
  const onHealth=ready=>{heartbeat.setReady(ready);spriteReady?.setReady(ready&&!admissionSignal.aborted);layerProof?.setReady(ready&&!admissionSignal.aborted);assemblyPropProof?.setReady(ready&&!admissionSignal.aborted);};
@@ -63,7 +68,7 @@ try{
    if(settings.mode==='run'&&!admissionSignal.aborted)recoverProductionReads(settings.dbPath,'image');
    if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcSpritesheetOperation,spriteRedrawOperation,sourceType,backgroundLayerOperation,assemblyPropOperation,...Object.keys(propBaseOperations),...uiOperations]))
     console.log(JSON.stringify({service:serverName,...failure}));
-   result=await imageTick({...settings,pds,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderBackgroundLayer,renderAssemblyProp,renderUiAsset,renderSpriteSheet,renderSpriteFrame,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
+   result=await imageTick({...settings,pds,adaptivePorts,adaptiveStages,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderBackgroundLayer,renderAssemblyProp,renderUiAsset,renderSpriteSheet,renderSpriteFrame,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
    }
   }
   catch{onHealth(false);result={state:'not_ready',code:'IMAGE_WORKER_OPERATION_FAILED'};}finally{release?.();}

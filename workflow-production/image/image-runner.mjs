@@ -27,13 +27,14 @@ export function parseImageArgs(args){
  throw Error('IMAGE_WORKER_EXPLICIT_MODE_REQUIRED');
 }
 
-export async function imageHealth({dbPath,pds,providerReady,signal,operation=PORTRAIT,probe=probePresetDatabase}){
+export async function imageHealth({dbPath,pds,adaptivePorts,providerReady,signal,operation=PORTRAIT,probe=probePresetDatabase}){
  if(signal?.aborted)return {ready:false,code:'IMAGE_WORKER_STOPPING'};
  try{if(probe(dbPath)!==true)return {ready:false,code:'IMAGE_WORKER_DATABASE_UNAVAILABLE'};}
  catch{return {ready:false,code:'IMAGE_WORKER_DATABASE_UNAVAILABLE'};}
  try{if(await providerReady()!==true)return {ready:false,code:'IMAGE_WORKER_PROVIDER_UNAVAILABLE'};}
  catch{return {ready:false,code:'IMAGE_WORKER_PROVIDER_UNAVAILABLE'};}
- if(!await pds.capability(signal,operation))return {ready:false,code:'IMAGE_WORKER_PDS_UNAVAILABLE'};
+ if(adaptiveBackgroundOperations.includes(operation)){if(await adaptivePorts?.ready(signal)!==true)return {ready:false,code:'IMAGE_WORKER_PDS_UNAVAILABLE'};}
+ else if(!await pds.capability(signal,operation))return {ready:false,code:'IMAGE_WORKER_PDS_UNAVAILABLE'};
  return {ready:true};
 }
 
