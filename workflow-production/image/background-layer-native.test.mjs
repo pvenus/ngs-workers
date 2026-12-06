@@ -96,7 +96,7 @@ design={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':
 pin='a'*64
 for split,role,detail in [
  ('sky','far','every canvas edge'),('distant-scenery','middle','Omit sky and clouds'),
- ('middle-path','middle','finished terrain'),('middle-props','middle','omit the ground or path'),
+ ('near-backdrop','middle','immediately behind the playable middle props'),('middle-path','middle','finished terrain'),('middle-props','middle','omit the ground or path'),
  ('near-path','near','Reconstruct terrain'),('near-props','near','actual transparent gaps'),
 ]:
  val={'title':'산문','prompt':'먹빛을 유지한다.', 'design':design,'splitRole':split,'role':role,

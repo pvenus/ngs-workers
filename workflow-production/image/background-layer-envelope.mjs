@@ -33,11 +33,14 @@ export const splitLayerSlots=Object.freeze([
  Object.freeze(['middle-path','middle']),Object.freeze(['middle-props','middle']),
  Object.freeze(['near-path','near']),Object.freeze(['near-props','near']),
 ]);
+export const splitSevenSlots=Object.freeze([...splitLayerSlots.slice(0,2),Object.freeze(['near-backdrop','middle']),...splitLayerSlots.slice(2)]);
+const splits=group=>group==='split-six'?splitLayerSlots:group==='split-seven'?splitSevenSlots:null;
 export const depthLayerRole=(group,index)=>group==='far'?(index===0?'far':'middle'):'near';
 function validGroup(v){
  const ref=v.reference;
  if(!exact(ref,['bundleId','officialRequestId','sha256'])||!setId(ref.bundleId)||!layerOfficial(ref.officialRequestId)||!layerHash(ref.sha256)||!Array.isArray(v.layers))return false;
- if(v.depthGroup==='split-six')return v.layers.length===splitLayerSlots.length&&splitLayerSlots.every(([id,role],i)=>v.layers[i]?.id===id&&v.layers[i]?.role===role);
+ const slots=splits(v.depthGroup);
+ if(slots)return v.layers.length===slots.length&&slots.every(([id,role],i)=>v.layers[i]?.id===id&&v.layers[i]?.role===role);
  return backgroundDepthGroups.includes(v.depthGroup)&&v.layers.length>=1&&v.layers.length<=6&&v.layers.every((row,i)=>row?.role===depthLayerRole(v.depthGroup,i)&&row.id===v.depthGroup+'-0'+(i+1));
 }
 const imageKeys=['schemaVersion','projectId','parentId','bundleId','masterConceptId','masterSha256','index','id','role','title','direction','originalSha256','previousSha256'];
@@ -47,18 +50,18 @@ export function validateLayer(type,v,project='binari'){
  const base=type===layerCreateType?publicKeys:type===layerUpdateType?updateKeys:imageKeys;
  const ratio=Object.hasOwn(v??{},'aspectRatio');
  const expected=[...base,...(grouped?groupedKeys:[]),...(ratio?['aspectRatio']:[])];
- if(!layerTypes.includes(type)||!exact(v,expected)||grouped&&(!validGroup(v)||v.depthGroup==='split-six'&&(type!==layerCreateType||ratio))||ratio&&(!layerAspectRatios.includes(v.aspectRatio)||!grouped&&(type!==layerImageType||v.index===0))||
+ if(!layerTypes.includes(type)||!exact(v,expected)||grouped&&(!validGroup(v)||splits(v.depthGroup)&&(type!==layerCreateType||ratio))||ratio&&(!layerAspectRatios.includes(v.aspectRatio)||!grouped&&(type!==layerImageType||v.index===0))||
     v.projectId!==project||project!=='binari'||v.schemaVersion!==layerSchemas[type]||!text(v.title,105))throw Error(layerInvalid);
  if(type===layerImageType){
   if(!layerOfficial(v.parentId)||!setId(v.bundleId)||v.masterConceptId!==layerMasterConceptId||!layerHash(v.masterSha256)||
-     !Number.isSafeInteger(v.index)||v.index<0||v.index>6||
+     !Number.isSafeInteger(v.index)||v.index<0||v.index>7||
      (v.index===0?v.id!=='original'||v.role!=='original'||v.originalSha256!==null||v.previousSha256!==null:
       !id(v.id)||!layerRoles.includes(v.role)||!layerHash(v.originalSha256)||!layerHash(v.previousSha256)||
       (v.index===1&&v.originalSha256!==v.previousSha256))||!text(v.direction,v.index===0?1400:650))throw Error(layerInvalid);
   return v;
  }
  if(type===layerUpdateType&&(!setId(v.targetId)||!Number.isSafeInteger(v.expectedRevision)||v.expectedRevision<1))throw Error(layerInvalid);
- if(!text(v.scene,1400)||!Array.isArray(v.layers)||v.layers.length<(grouped?1:2)||v.layers.length>6)throw Error(layerInvalid);
+ if(!text(v.scene,1400)||!Array.isArray(v.layers)||v.layers.length<(grouped?1:2)||v.layers.length>(v.depthGroup==='split-seven'?7:6))throw Error(layerInvalid);
  let previous=-1;
  const seen=new Set();
  for(const row of v.layers){
@@ -87,18 +90,18 @@ const digestSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const groupFields={depthGroup:{enum:['far','near']},reference:object({
  bundleId:{type:'string',pattern:'^background[.]layers[.][a-f0-9]{64}$'},
  officialRequestId:{type:'string',pattern:'^request[.]official[.][a-f0-9]{64}$'},sha256:digestSchema})};
-const splitSchema=fields=>object({...fields,...groupFields,depthGroup:literal('split-six'),layers:{type:'array',minItems:6,maxItems:6,
- prefixItems:splitLayerSlots.map(([id,role])=>object({id:literal(id),role:literal(role),direction:string(650)}))}});
+const splitSchema=(fields,group)=>object({...fields,...groupFields,depthGroup:literal(group),layers:{type:'array',minItems:splits(group).length,maxItems:splits(group).length,
+ prefixItems:splits(group).map(([id,role])=>object({id:literal(id),role:literal(role),direction:string(650)}))}});
 const publicSchema=fields=>({anyOf:[object(fields),...([false,true].map(ratio=>object({...fields,...groupFields,layers:{...fields.layers,minItems:1},...(ratio?{aspectRatio:{enum:layerAspectRatios}}:{})}))) ]});
 const sourceFields={projectId:literal('binari'),title:string(105),scene:string(1400),layers:{type:'array',minItems:2,maxItems:6,
  items:object({id:string(36),role:{enum:layerRoles},direction:string(650)})}};
 export const layerJsonSchemas=Object.freeze({
  [layerCreateType]:{anyOf:[...publicSchema({schemaVersion:literal(layerCreateSchema),...sourceFields}).anyOf,
-  splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields})]},
+  ...['split-six','split-seven'].map(group=>splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},group))]},
  [layerUpdateType]:publicSchema({schemaVersion:literal(layerUpdateSchema),...sourceFields,targetId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},expectedRevision:{type:'integer',minimum:1}}),
  [layerImageType]:object({schemaVersion:literal(layerImageSchema),projectId:literal('binari'),
   parentId:{type:'string',pattern:'^request\\.official\\.[a-f0-9]{64}$'},bundleId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},
-  masterConceptId:literal(layerMasterConceptId),masterSha256:digestSchema,index:{type:'integer',minimum:0,maximum:6},id:string(36),
+  masterConceptId:literal(layerMasterConceptId),masterSha256:digestSchema,index:{type:'integer',minimum:0,maximum:7},id:string(36),
   role:{enum:['original',...layerRoles]},title:string(105),direction:string(1400),
   originalSha256:{anyOf:[digestSchema,literal(null)]},previousSha256:{anyOf:[digestSchema,literal(null)]}}),
 });

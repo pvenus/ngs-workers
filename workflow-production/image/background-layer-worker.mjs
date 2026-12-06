@@ -17,7 +17,7 @@ const stageKey=i=>layerImageKey+'_'+i;
 const singleId=(parent,i,id)=>'workflow.task.'+sha(canonical([parent,'background.layer.render-image',i,id]));
 export const nextBackgroundLayerImage=dbPath=>oldestRunnable(dbPath,[
  nextWorkflowTaskFromPath(dbPath,{workerType,taskType:layerImageType,taskKey:layerImageKey,predecessorKey:null}),
- ...Array.from({length:7},(_,i)=>nextWorkflowTaskFromPath(dbPath,
+ ...Array.from({length:8},(_,i)=>nextWorkflowTaskFromPath(dbPath,
   {workerType,taskType:layerImageType,taskKey:stageKey(i),predecessorKey:i?stageKey(i-1):null})),
 ])[0]??null;
 
@@ -37,7 +37,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.task_key===stageKey(i)&&taskId===singleId(officialRequestId,i,l.id)&&
    r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
-  return {r,single:true,reuse:i===0?parent.reference:null,splitRole:i>0&&parent.depthGroup==='split-six'?l.id:null,p:{...l,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,reuse:i===0?parent.reference:null,splitRole:i>0&&['split-six','split-seven'].includes(parent.depthGroup)?l.id:null,p:{...l,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
