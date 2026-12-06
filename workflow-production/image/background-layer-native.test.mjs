@@ -211,3 +211,29 @@ test('worker accepts the live layer capability with or without the vision flag',
  const bad=localPorts({transport:async()=>({...data,visionEnabled:'true'})});
  assert.equal(await bad.capability(undefined,'background.layer.image'),false);
 });
+
+test('split holds reference mood, vision only changes atmosphere, and both path slots exclude floating content',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+
+ execFileSync('python3',['-B','-c',String.raw`
+import hashlib,runpy,sys
+prompt=runpy.run_path(sys.argv[1])['background_layer_prompt']
+def design(category,title):
+ md='# '+title+'\n\nPinned design.'
+ return {'categoryId':category,'markdown':md,'sha256':hashlib.sha256(md.encode()).hexdigest()}
+normal=design('category.add.f32e8c81a6de299eb8dca2007545cdfc','배경(레이어) 디자인 설계')
+vision=design('category.add.2cf78db06e4c4db6b3dfab058936fd7d','영안 배경 레이어 디자인 설계')
+base={'title':'산문','prompt':'검은 안개','role':'middle','originalSha256':'a'*64,'reference':{'sha256':'a'*64}}
+for slot,role in [('middle-path','middle'),('near-path','near')]:
+ a=prompt({**base,'role':role,'splitRole':slot,'design':normal})
+ assert 'authoritative reference' in a and 'only extend the portions that were hidden' in a
+ assert 'not permission to change the atmosphere' in a
+ b=prompt({**base,'role':role,'visionRole':slot,'design':vision})
+ assert 'Lock the camera' in b and 'change only the depicted pigment' in b and vision['markdown'] in b
+ for result in (a,b):
+  assert 'physically attached to its surface' in result and 'floating or detached objects' in result
+  assert 'smoke, fog, mist' in result and 'even if the notes request them' in result
+c=prompt({**base,'splitRole':'middle-props','design':normal})
+assert 'physically attached to its surface' not in c
+`,native],{stdio:'pipe'});
+});
