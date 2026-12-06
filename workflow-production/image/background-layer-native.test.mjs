@@ -323,8 +323,8 @@ with tempfile.TemporaryDirectory() as tmp:
  assert check()==p
  Path(args['referenced_image_paths'][2]).write_bytes(png(5))
  reject(check)
-for role, split, resolution in [('far','sky','2560 × 960'),('middle','distant-scenery','2560 × 360'),('middle','near-backdrop','2560 × 288')]:
+for role, split, resolution in [('far','sky','2560 × 960'),('middle','distant-scenery','2560 × 960'),('middle','near-backdrop','2560 × 960')]:
  result=prompt({**base,'role':role,'splitRole':split,'sharedFar':True,'farPanorama':True})
- assert resolution in result and 'NOT a 16:9 image' in result
+ assert resolution in result and '(8:3)' in result and 'NOT a 16:9 image' in result
 `,native],{stdio:'pipe'});
 });

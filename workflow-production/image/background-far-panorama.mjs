@@ -5,10 +5,11 @@ import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
 import {backgroundPngShape,backgroundQhdGeometry,isBackgroundQhd} from './background-qhd.mjs';
 const execute=promisify(execFile);
+const strip=Object.freeze({width:backgroundQhdGeometry.width,height:backgroundQhdGeometry.height*2/3});
 export const farPanoramas=Object.freeze({
- sky:Object.freeze({width:2560,height:960,top:0}),
- 'distant-scenery':Object.freeze({width:2560,height:360,top:270}),
- 'near-backdrop':Object.freeze({width:2560,height:288,top:505}),
+ sky:Object.freeze({...strip,top:0}),
+ 'distant-scenery':Object.freeze({...strip,top:270}),
+ 'near-backdrop':Object.freeze({...strip,top:backgroundQhdGeometry.height-strip.height}),
 });
 
 // Normalize the provider's centered safe frame to the authored strip first.

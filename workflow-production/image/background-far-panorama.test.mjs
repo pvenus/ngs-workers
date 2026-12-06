@@ -15,7 +15,8 @@ test('authored far profiles register without stretching across clear QHD margins
  for(const [role,profile] of Object.entries(farPanoramas)){
   const sky=role==='sky',depth=sky?3:4;
   assert.equal(profile.width,2560);
-  assert.equal(profile.height,{'sky':960,'distant-scenery':360,'near-backdrop':288}[role]);
+  assert.equal(profile.height,960);
+  assert.ok(profile.top+profile.height<=1440);
   // A taller provider frame exercises the centered safe-frame crop.
   const w=1280,h=512,source=Buffer.alloc(w*h*depth);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -37,7 +38,8 @@ test('authored far profiles register without stretching across clear QHD margins
    assert.equal(pixel(profile.top-1),0);
    assert.equal(pixel(profile.top+10),255);
    assert.equal(pixel(profile.top+profile.height-1),255);
-   assert.equal(pixel(profile.top+profile.height),0);
+   assert.equal(alpha[(profile.top+10)*2560],0);
+   if(profile.top+profile.height<1440)assert.equal(pixel(profile.top+profile.height),0);
   }
  }
 });

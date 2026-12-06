@@ -1042,7 +1042,8 @@ def prepare_depth_references(data, pairs, root):
     return manifest
 
 
-_FAR_PANORAMAS = {"sky": (2560,960,"8:3"), "distant-scenery": (2560,360,"64:9"), "near-backdrop": (2560,288,"80:9")}
+_FAR_PANORAMA_ROLES = ("sky", "distant-scenery", "near-backdrop")
+_FAR_PANORAMA_GEOMETRY = (2560, 960, "8:3")
 
 
 def background_layer_prompt(data):
@@ -1069,7 +1070,7 @@ def background_layer_prompt(data):
         fields.add("sharedFar")
     panorama = type(data) is dict and "farPanorama" in data
     if panorama:
-        if data["farPanorama"] is not True or not shared_far or split_role not in _FAR_PANORAMAS:
+        if data["farPanorama"] is not True or not shared_far or split_role not in _FAR_PANORAMA_ROLES:
             raise ValueError("BACKGROUND_FAR_PANORAMA_INVALID")
         fields.add("farPanorama")
     adaptive = type(data) is dict and "adaptiveOriginal" in data
@@ -1187,7 +1188,7 @@ def background_layer_prompt(data):
             + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if panorama:
-        width,height,ratio = _FAR_PANORAMAS[split_role]
+        width,height,ratio = _FAR_PANORAMA_GEOMETRY
     if split_role:
         purpose = _SPLIT_BACKGROUND_ROLE[split_role][1]
         if shared_far and split_role == 'sky':
