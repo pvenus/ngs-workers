@@ -13,6 +13,8 @@ const workerType='image';
 const expect=(ok,message='BACKGROUND_LAYER_IMAGE_BINDING_INVALID')=>{if(!ok)throw Error(message);};
 const keyset=(v,keys)=>v&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 
+const depthBands=['far','middle','near'];
+const depthTask=(parent,depth)=>'workflow.task.'+sha(canonical([parent,'background.layer.detail-depth',depth]));
 const stageKey=i=>layerImageKey+'_'+i;
 const singleId=(parent,i,id)=>'workflow.task.'+sha(canonical([parent,'background.layer.render-image',i,id]));
 export const nextBackgroundLayerImage=dbPath=>oldestRunnable(dbPath,[
@@ -30,6 +32,18 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
  if(!r)return null;
  if(['background.layer.workflow','background.layer.update'].includes(r.request_type)){
   const parent=validateLayer(r.request_type,JSON.parse(r.payload),r.project_id);
+  if(parent.depthGroup==='detail-three'){
+   const slot=JSON.parse(r.task_input),i=slot.index,depth=depthBands[i];
+   expect(Number.isInteger(i)&&depth&&r.project_id==='binari'&&canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&
+    canonical({index:i,id:depth,role:depth,batch:true})===r.task_input&&r.task_type===layerImageType&&r.worker_type===workerType&&
+    r.task_key===stageKey(i)&&taskId===depthTask(officialRequestId,depth)&&
+    r.depends_on_task_id===(i?depthTask(officialRequestId,depthBands[i-1]):null)&&
+    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
+   const bundleId='background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]));
+   const slots=parent.layers.slice(i*2,i*2+2).map((l,j)=>({...l,index:i*2+j+1}));
+   if(i===0)slots.unshift({id:'original',role:'original',index:0,direction:parent.scene});
+   return {r,batch:slots.map(l=>({...l,masterConceptId:layerMasterConceptId,parentId:officialRequestId,bundleId,title:parent.title})),originalPin:parent.reference.sha256};
+  }
   const stages=[{id:'original',role:'original',direction:parent.scene},...parent.layers];
   const slot=JSON.parse(r.task_input),i=slot.index,l=stages[i];
   expect(Number.isInteger(i)&&l&&r.project_id==='binari'&&canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&
@@ -38,7 +52,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
   const fresh=isFreshLayerPipeline(parent),staged=isStagedDepthPipeline(parent);
-  return {r,single:true,freshOriginal:(fresh||staged)&&i===0,depthStage:(fresh||staged)&&i>=1&&i<=3,stagedDepth:staged&&i>=1&&i<=3,stagedSplit:i>0&&parent.depthGroup==='split-six',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,freshOriginal:(fresh||staged)&&i===0,depthStage:(fresh||staged)&&i>=1&&i<=3,stagedDepth:staged&&i>=1&&i<=3,stagedSplit:i>0&&parent.depthGroup==='split-six',regenerateDepth:i>0&&parent.depthGroup==='regenerate-three',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
@@ -117,6 +131,52 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
   const current=()=>expect(candidate(db,target,claim.claimStamp)?.r.payload===claimed.r.payload);
   try{
    const bound=await pds.readBackgroundLayer(claim,signal);
+   if(claimed.batch){
+    const {batch,design,reference,saved}=bound??{};
+    expect(Array.isArray(batch)&&batch.length===claimed.batch.length&&Array.isArray(saved)&&saved.length===batch.length);
+    const slots=batch.map((input,i)=>{
+     expect(Object.entries(claimed.batch[i]).every(([k,v])=>input?.[k]===v));
+     const p=validateLayer(layerImageType,input,'binari');
+     expect(design?.categoryId===p.masterConceptId&&design.sha256===p.masterSha256&&typeof design.markdown==='string'&&sha(design.markdown)===design.sha256);
+     if(p.index)readPinnedReference(reference,p.originalSha256);
+     return p;
+    });
+    const outputHashes=[],artifacts=[];
+    // A depth job is claimed once and can publish more than one PNG under one save reservation.
+    // On retry, immutable members already written by Filex are verified and not rendered again.
+    for(const [i,p] of slots.entries()){
+     const known=saved[i];
+     if(!p.index){outputHashes.push(claimed.originalPin);continue;}
+     const flexAlpha=p.id==='middle-props';
+     if(known){
+      expect(publicationMatches(known,p,known.sha256,false,flexAlpha));
+      artifacts.push(null);outputHashes.push(known.sha256);continue;
+     }
+     current();signal?.throwIfAborted();
+     const png=await renderBackgroundLayer({title:p.title,prompt:layerPrompt(p,p.id),design,role:p.role,
+      originalSha256:p.originalSha256,splitRole:p.id,stagedSplit:true,reference},{signal});
+     const {width,height}=backgroundPngShape(png),sha256=sha(png);
+     expect(acceptedGeometry(width,height,p,false)&&sha256!==p.originalSha256&&!outputHashes.includes(sha256));
+     artifacts.push({sha256,base64:png.toString('base64')});outputHashes.push(sha256);
+    }
+    current();signal?.throwIfAborted();
+    if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
+    sent=true;
+    const valid=result=>Array.isArray(result?.receipts)&&result.receipts.length===slots.length&&
+     slots.every((p,i)=>publicationMatches(result.receipts[i],p,outputHashes[i],false,p.id==='middle-props'));
+    let proof;
+    try{const result=await pds.publishBackgroundLayer(claim,artifacts);if(valid(result))proof=result;}catch{}
+    if(!proof)try{const result=await pds.reconcileBackgroundLayer(claim,signal);if(valid(result))proof=result;}catch{}
+    expect(proof,'BACKGROUND_LAYER_SAVE_UNCONFIRMED');
+    const path=proof.receipts.at(-1).path;
+    await retrySqliteBusy(()=>tx(db,()=>{
+     current();
+     expect(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}
+      WHERE task_id=? AND official_request_id=? AND status='running' AND result_ref IS NULL AND updated_at=?`)
+      .run(path,Math.max(Date.now(),claim.claimStamp+1),taskId,officialRequestId,claim.claimStamp).changes===1);
+    }),taskId);
+    return {state:'completed',taskId,resultRef:path};
+   }
    const {design,reference,excludedReferences}=bound??{};
    const reuse=claimed.reuse;
    if(single){
@@ -141,12 +201,12 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     }
    }else expect(excludedReferences===undefined);
    current();signal?.throwIfAborted();
-   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:claimed.depthStage?p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
+   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:(claimed.depthStage||claimed.regenerateDepth)?p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
     ...(claimed.splitRole?{splitRole:claimed.splitRole}:{}),
     ...(claimed.sharedFar?{sharedFar:true}:{}),
     ...(claimed.farPanorama?{farPanorama:true}:{}),
     ...(claimed.freshOriginal?{adaptiveOriginal:true}:{}),
-    ...(claimed.depthStage?{depthStage:true}:{}),...(claimed.stagedDepth?{stagedDepth:true}:{}),...(claimed.stagedSplit?{stagedSplit:true}:{}),...(excludedCount?{excludedReferences}:{}),
+    ...(claimed.depthStage?{depthStage:true}:{}),...(claimed.stagedDepth?{stagedDepth:true}:{}),...(claimed.stagedSplit?{stagedSplit:true}:{}),...(claimed.regenerateDepth?{regenerateDepth:true}:{}),...(excludedCount?{excludedReferences}:{}),
     ...(claimed.vision?{visionRole:p.id}:{}),
     ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};

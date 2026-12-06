@@ -1123,6 +1123,11 @@ def background_layer_prompt(data):
         if data['adaptiveOriginal'] is not True or data.get('role')!='original' or 'aspectRatio' in data:
             raise ValueError('BACKGROUND_ADAPTIVE_ORIGINAL_INVALID')
         fields.add('adaptiveOriginal')
+    regenerate = type(data) is dict and "regenerateDepth" in data
+    if regenerate:
+        if data["regenerateDepth"] is not True or data.get("role") not in ("far","middle","near") or vision_role or split_role or adaptive or "depthStage" in data or "aspectRatio" in data:
+            raise ValueError("BACKGROUND_DEPTH_REGENERATION_INVALID")
+        fields.add("regenerateDepth")
     if type(data) is dict and "aspectRatio" in data:
         if data.get("role")=="original" or data["aspectRatio"] not in ("2:1","3:1","4:1"):
             raise ValueError("BACKGROUND_LAYER_ASPECT_RATIO_INVALID")
@@ -1205,6 +1210,17 @@ def background_layer_prompt(data):
         "belongs to middle depth. Assign objects by their ground contact, not their top edge or apparent screen height. "
         "Do not place the same object or path segment in both depth bands. "
     ) if role in ("near","middle") and not vision_role else ""
+    if regenerate:
+        return (
+            "Paint exactly one replacement depth plate on the same registered QHD 16:9 canvas. "
+            "The attached plate is a strict composition reference. Preserve the camera, perspective, horizon, "
+            "framing, coordinates, major silhouettes, ground-contact points and how this plate meets adjacent depths. "
+            "Keep the same layer ownership and opacity footprint: " +
+            ("opaque backing across the whole canvas. " if role == "far" else "true transparency outside its painted coverage. ") +
+            "Apply only the compatible changes expressly requested below. Leave unspecified palette, style, lighting "
+            "and scene content intact. Do not move core masses, stretch, crop, invent other depths, publish an identical file, or add UI. "
+            + near_no_sky + "\n[Requested changes for this plate only] " + data["prompt"] +
+            "\n[Published master, visual style only]\n" + background_original_style(design["markdown"]))
     if staged_depth:
         purpose = {
             "far": "Paint mountains and sky only as an opaque continuous full-canvas background. Attachment 1 is the full scene; "
