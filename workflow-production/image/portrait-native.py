@@ -1142,9 +1142,11 @@ def background_layer_prompt(data):
         return ("Draw one complete new opaque QHD 16:9 painterly game environment. This step needs no source, reference PNG, "
                 "output layer, cutout or transparency. If the scene notes mention splitting, alpha or a number of layers, "
                 "those steps are later analysis, not instructions for the requested image. Draw only one original still now. "
-                "Retain the common art direction: Korean ink-line and muted wash, coherent lighting, large value masses, "
-                "restrained brush detail, fixed camera, readable depth and an open lower-middle play path. Do not paint "
-                "lettering, UI, players or overlays. " + "\n[Title] " + data["title"] + "\n[Scene notes] " + data["prompt"])
+                "Use the current published master for visual style, edge treatment, value grouping and texture. "
+                "In it, instructions for layers, transparency and delivery refer to later stages. Keep a fixed camera, "
+                "readable depth and an open lower-middle play path. Do not paint lettering, UI, players or overlays. "
+                + "\n[Title] " + data["title"] + "\n[Scene notes] " + data["prompt"]
+                + "\n[Published master art data, style only]\n" + design["markdown"])
     transparent = role not in ("original", "far")
     plane_id = vision_role or split_role
     ground_only = (

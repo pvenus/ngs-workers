@@ -246,6 +246,21 @@ assert 'physically attached to its surface' not in c
 `,native],{stdio:'pipe'});
 });
 
+test('new original renders with the current published master art data',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import hashlib,runpy,sys
+prompt=runpy.run_path(sys.argv[1])['background_layer_prompt']
+md='# 배경(레이어) 디자인 설계\n\nThin variable ink. Three broad matte values.'
+data={'title':'산문','prompt':'새 구도','role':'original','originalSha256':None,'adaptiveOriginal':True,
+      'design':{'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,
+      'sha256':hashlib.sha256(md.encode()).hexdigest()}}
+a=prompt(data)
+assert md in a and 'style only' in a and 'one complete new opaque QHD' in a
+assert 'later stages' in a and 'Korean ink-line and muted wash' not in a
+`,native],{stdio:'pipe'});
+});
+
 test('shared far source assigns different depth bands and excludes middle props',()=>{
  const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
  execFileSync('python3',['-B','-c',String.raw`
