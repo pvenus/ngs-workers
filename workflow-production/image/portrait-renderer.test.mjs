@@ -4,7 +4,7 @@ import {access,mkdir,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {closeImageCodexSession,createPortraitRenderer,createPropImageRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
+import {closeImageCodexSession,createBackgroundLayerRenderer,createPortraitRenderer,createPropImageRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
 import {canonical} from './vendor/prop-composite-v1/envelope.mjs';
 
 const from=process.env.WORKFLOW_IMAGE_LEGACY_TEST_HOST_CONFIG;
@@ -202,4 +202,26 @@ test('native provider sends opaque green only for formal base and retains legacy
  const prior=await createPropImageRenderer(legacy.options)(candidate);
  assert.equal(prior[25],6);
  assert.equal(JSON.parse(await readFile(legacy.commandLog,'utf8')).transparent_background,true);
+});
+
+
+test('native far renderer returns the attested provider payload byte-for-byte without a QHD conversion',async t=>{
+ const dir=await realpath(await mkdtemp(join(tmpdir(),'ngs-native-far-provider-')));
+ t.after(async()=>{closeImageCodexSession();await rm(dir,{recursive:true,force:true});});
+ const hostConfig=join(dir,'host.json'),pythonPath=join(dir,'fake-provider');
+ const raw=Buffer.alloc(80,97);
+ Buffer.from([137,80,78,71,13,10,26,10]).copy(raw);
+ raw.writeUInt32BE(13,8);raw.write('IHDR',12);raw.writeUInt32BE(1536,16);raw.writeUInt32BE(1024,20);raw[24]=8;raw[25]=6;
+ await writeFile(hostConfig,'{}',{mode:0o600});
+ await writeFile(pythonPath,[
+  '#!/opt/homebrew/bin/python3.12',
+  'import sys,json',
+  'for line in sys.stdin:',
+  ' command=json.loads(line)',
+  ' assert command["mode"]=="render-background-layer" and command["data"]["farPanorama"] is True',
+  ' print('+JSON.stringify(JSON.stringify({ok:true,value:{code:0,base64:raw.toString('base64')}}))+',flush=True)',
+  ''
+ ].join('\n'),{mode:0o700});
+ const got=await createBackgroundLayerRenderer({hostConfig,hostConfigSha256:sha('{}'),pythonPath})({farPanorama:true,splitRole:'near-backdrop',role:'middle'});
+ assert.deepEqual(got,raw);
 });

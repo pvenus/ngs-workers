@@ -1239,9 +1239,9 @@ def background_layer_prompt(data):
                 "distant-scenery": "Paint only the deepest ridge, distant terrain and far tree silhouettes as one very wide, low strip. Keep the main ridge and authored horizon readable in the middle of the strip, not on the top edge; leave true alpha around the silhouette. Carry irregular low foothills beneath the visible ridge for overlap with the closer strip; never end the terrain with a straight horizontal edge. No sky, play path or middle props.",
                 "near-backdrop": "Paint only a closer low hillside or tree belt behind the playable middle scenery. Keep it thick enough to read behind that scene. Extend irregular lower silhouettes beneath the next terrain or wall, leaving genuine alpha everywhere outside the silhouettes. Do not create straight horizontal cuts or sky-colored fill. No sky, far ridge, play path, gates, walls or houses borrowed from middle.",
             }[split_role]
-            return (f"Generate one horizontal game-art PNG at {width} × {height} pixels ({ratio}), NOT a 16:9 image. "
-                    f"If the provider cannot emit {ratio} directly, compose all requested art inside a centered {ratio} window "
-                    "using the full width, and leave the outer top/bottom margins expendable. Do not stretch or place the artwork at the top edge of the outer frame. "
+            return (f"Generate one horizontal game-art PNG. Prefer {width} × {height} pixels ({ratio}) if available. "
+                    f"If the provider cannot emit {ratio}, use the widest available landscape canvas and compose artwork for the actual frame. "
+                    "The generated PNG is kept as-is; no expendable margins, borders, stretching or subsequent image editing. "
                     "The one attached far plate is the authoritative reference for depth, view and lighting; use it to preserve the palette and brushwork, not to copy its canvas dimensions or foreground. "
                     "Do not draw separate panels, borders or text. " + purpose + "\n[Art brief] " + data["prompt"])
         if split_role in _SPLIT_PLAYABLE_OWNERSHIP:

@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,isFreshLayerPipeline,visionLayerGroup,visionLayerMasterConceptId,layerMasterConceptId,validateLayer} from './background-layer-envelope.mjs';
 import {backgroundPngShape} from './background-qhd.mjs';
-import {isLayerCanvas} from './background-layer-aspect.mjs';
+import {isLayerCanvas,isNativeFarCanvas} from './background-layer-aspect.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
 import {assertDatabasePath,protectSchema,nextWorkflowTaskFromPath,oldestRunnable,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from './workflow-ready.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
@@ -75,13 +75,14 @@ export function layerPrompt(p,splitRole=null){
   'Do not bake dramatic darkening, blur, shader effects, or reduced output resolution into the source art. Do not render sprites, overlays or writing. Layer brief: '+p.direction;
 }
 
-function publicationMatches(receipt,p,expectedHash){
+const acceptedGeometry=(w,h,p,nativeFar)=>nativeFar?isNativeFarCanvas(w,h):isLayerCanvas(w,h,p.aspectRatio);
+function publicationMatches(receipt,p,expectedHash,nativeFar){
  const path=layerManifest(p.bundleId,p.parentId,p.index,p.id);
  return keyset(receipt,['schemaVersion','status','childKey','parentId','bundleId','index','path','sha256','originalSha256','masterSha256','width','height','alpha'])&&
   receipt.schemaVersion==='ngs.background-layer-published.v1'&&receipt.status==='published'&&
   receipt.childKey===layerChildKey(p.parentId,p.index)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>receipt[k]===p[k])&&
   receipt.path===path&&layerHash(receipt.sha256)&&receipt.sha256===expectedHash&&
-  isLayerCanvas(receipt.width,receipt.height,p.aspectRatio)&&receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency');
+  acceptedGeometry(receipt.width,receipt.height,p,nativeFar)&&receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency');
 }
 
 function readPinnedReference(reference,expected){
@@ -148,18 +149,18 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     ...(claimed.vision?{visionRole:p.id}:{}),
     ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};
-   expect(isLayerCanvas(width,height,p.aspectRatio)&&encoded.sha256!==p.originalSha256&&!excludedReferences?.some(ref=>ref.sha256===encoded.sha256));
+   expect(acceptedGeometry(width,height,p,claimed.farPanorama)&&encoded.sha256!==p.originalSha256&&!excludedReferences?.some(ref=>ref.sha256===encoded.sha256));
    current();signal?.throwIfAborted();
    if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
    sent=true;
    let proof;
    for(let i=0;i<2&&!proof;i++){
     try{const r=await pds.publishBackgroundLayer(claim,encoded);
-     if(publicationMatches(r,p,encoded.sha256))proof=r;}catch{}
+     if(publicationMatches(r,p,encoded.sha256,claimed.farPanorama))proof=r;}catch{}
    }
    if(!proof){
     try{const r=await pds.reconcileBackgroundLayer(claim,signal);
-     if(publicationMatches(r,p,encoded.sha256))proof=r;
+     if(publicationMatches(r,p,encoded.sha256,claimed.farPanorama))proof=r;
     }catch{}
    }
    expect(proof,'BACKGROUND_LAYER_SAVE_UNCONFIRMED');

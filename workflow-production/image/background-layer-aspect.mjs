@@ -9,6 +9,7 @@ const execute=promisify(execFile);
 // Authored panoramic layer profiles keep native sample density. Crop only;
 // never stretch or rescale. The renderer reserves the cut-away margins.
 export const layerRatios=Object.freeze({'2:1':2,'3:1':3,'4:1':4});
+export const isNativeFarCanvas=(w,h)=>Number.isSafeInteger(w)&&Number.isSafeInteger(h)&&w>=128&&w<=4096&&h>=64&&h<=2160&&w>=h&&w*h<=8388608;
 export function isLayerCanvas(width,height,ratio){
  return ratio?Object.hasOwn(layerRatios,ratio)&&width>=128&&width<=4096&&height>=64&&height<=2160&&width===layerRatios[ratio]*height:isBackgroundQhd(width,height);
 }
