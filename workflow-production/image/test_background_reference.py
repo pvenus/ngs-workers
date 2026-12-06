@@ -21,6 +21,24 @@ def fixture():
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'IDAT',body)+chunk(b'IEND',b'')
 def digest(value):return sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 class BackgroundReferenceTest(unittest.TestCase):
+    def test_detail_alpha_wording_matches_native_option(self):
+        master="# 배경(레이어) 디자인 설계\nTest master"
+        pin="a"*64
+        for depth,part in (("middle","props"),("middle","path"),("near","props"),("near","path")):
+            with self.subTest(depth=depth,part=part):
+                r={"title":"Test","prompt":"Gate and ground meet.","design":{
+                    "categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc",
+                    "markdown":master,"sha256":sha256(master.encode()).hexdigest()},
+                    "role":depth,"originalSha256":pin,"splitRole":f"{depth}-{part}",
+                    "stagedSplit":True,"reference":{"sha256":pin}}
+                prompt=m.background_layer_prompt(r)
+                if (depth,part)==("middle","props"):
+                    self.assertFalse(m.background_layer_transparent(r))
+                    self.assertIn("Do not require transparent isolation",prompt)
+                    self.assertNotIn("Leave genuine alpha",prompt)
+                else:
+                    self.assertTrue(m.background_layer_transparent(r))
+                    self.assertIn("Leave genuine alpha",prompt)
     def test_exact_large_background_bytes_and_manifest_remain_unchanged(self):
         raw=fixture(); self.assertGreater(len(raw),5*1024*1024)
         h=sha256(raw).hexdigest()

@@ -1091,6 +1091,11 @@ def background_original_style(markdown):
             if by_heading else sections[0].partition("\n")[2].strip())
 
 
+def background_layer_transparent(data):
+    # The middle object plate deliberately supports opaque scenery/contact ground.
+    return data["role"] not in ("original", "far") and data.get("splitRole") != "middle-props"
+
+
 def background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
     split_role = None
@@ -1300,8 +1305,11 @@ def background_layer_prompt(data):
                 " The shared notes below may mention both plates. Apply only the parts relevant to this plate; "
                 "treat the rest as context for the companion plate, not as instructions to satisfy here. "
                 "If a requested detail is absent, adapt to what the source actually shows. If two directions do not fit together, "
-                "prefer a coherent complementary plate and omit the irrelevant detail. Use transparent space where the other depths show through; "
-                "keep the same framing, no text or painted checkerboard."
+                "prefer a coherent complementary plate and omit the irrelevant detail. "
+                + ("Leave genuine alpha where the other depths show through. " if background_layer_transparent(data) else
+                   "Do not require transparent isolation. The object plate may retain adjacent ground or local backing "
+                   "so the objects still fit naturally into the scene. ") +
+                "Keep the same framing, no text or painted checkerboard."
                 + "\n[Shared depth notes, interpret for this plate] " + data["prompt"])
         purpose = {
             "sky": "Paint the sky and its light and cloud detail. Fill the opaque plate including hidden sky behind mountains.",
@@ -1673,7 +1681,7 @@ def run(session, call, path, expected):
             descriptor["arguments"]["transparent_background"] = True
         elif layer:
             descriptor = provider_descriptor(instruction, manifest, pairs, opaque=True)
-            descriptor["arguments"]["transparent_background"] = data["role"] not in ("original", "far") and data.get("splitRole") != "middle-props"
+            descriptor["arguments"]["transparent_background"] = background_layer_transparent(data)
         elif mode == "render-ui-asset":
             descriptor = {"providerId": "codex.image_gen", "toolName": "image_gen.imagegen",
                           "arguments": {"prompt": instruction, "transparent_background": True}}
