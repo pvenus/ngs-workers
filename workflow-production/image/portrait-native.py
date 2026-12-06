@@ -1212,15 +1212,16 @@ def background_layer_prompt(data):
     ) if role in ("near","middle") and not vision_role else ""
     if regenerate:
         return (
-            "Paint exactly one replacement depth plate on the same registered QHD 16:9 canvas. "
-            "The attached plate is a strict composition reference. Preserve the camera, perspective, horizon, "
-            "framing, coordinates, major silhouettes, ground-contact points and how this plate meets adjacent depths. "
-            "Keep the same layer ownership and opacity footprint: " +
-            ("opaque backing across the whole canvas. " if role == "far" else "true transparency outside its painted coverage. ") +
-            "Apply only the compatible changes expressly requested below. Leave unspecified palette, style, lighting "
-            "and scene content intact. Do not move core masses, stretch, crop, invent other depths, publish an identical file, or add UI. "
-            + near_no_sky + "\n[Requested changes for this plate only] " + data["prompt"] +
-            "\n[Published master, visual style only]\n" + background_original_style(design["markdown"]))
+            "Create a new variation of this depth plate, not a replacement of the saved reference. "
+            "Use the attached plate as the strong reference for camera, perspective, horizon, large composition and how depths meet. "
+            "The request can change mood, world state, light, palette, materials or paint treatment; "
+            "for example, show the same landscape burning, or reimagine it in spiritual sight. "
+            "Use the requested theme where it belongs to this depth and carry the original framing through the change. "
+            "Let unspecified details follow the reference. Keep the registered full QHD 16:9 canvas and " +
+            ("a full opaque backing. " if role == "far" else "real alpha outside the painted coverage. ") +
+            "Keep the plate suitable for stacking with the other depths. No text or UI. "
+            + near_no_sky + "\n[Requested art direction for this depth] " + data["prompt"] +
+            "\n[Published master, visual style guidance]\n" + background_original_style(design["markdown"]))
     if staged_depth:
         purpose = {
             "far": "Paint mountains and sky only as an opaque continuous full-canvas background. Attachment 1 is the full scene; "
@@ -1284,17 +1285,33 @@ def background_layer_prompt(data):
             + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if staged_split:
+        if split_role in ("middle-path", "near-path", "middle-props", "near-props"):
+            part = "ground" if split_role.endswith("-path") else "objects"
+            focus = {
+                "ground": "Focus on the playable surface and its natural edge. Where it helps, extend ground behind occluding scenery. "
+                          "A small contact detail that makes the seam work is fine; leave standout structures to the object plate.",
+                "objects": "Focus on solid objects and decorative scenery assigned to this depth. "
+                           "Preserve recognizable silhouettes and contacts, with a little adjacent ground where it naturally belongs.",
+            }[part]
+            return (
+                "Paint one registered QHD 16:9 plate from the attached depth image, matching its viewpoint and overall style. "
+                "Use the following as flexible separation guidance, not a checklist. Preserve clear roles and let natural edges overlap a little. "
+                + focus +
+                " The shared notes below may mention both plates. Apply only the parts relevant to this plate; "
+                "treat the rest as context for the companion plate, not as instructions to satisfy here. "
+                "If a requested detail is absent, adapt to what the source actually shows. If two directions do not fit together, "
+                "prefer a coherent complementary plate and omit the irrelevant detail. Use transparent space where the other depths show through; "
+                "keep the same framing, no text or painted checkerboard."
+                + "\n[Shared depth notes, interpret for this plate] " + data["prompt"])
         purpose = {
-            "sky": "Paint just the sky and its light and cloud detail. Fill the opaque plate including hidden sky behind mountains. Do not draw any mountains.",
-            "distant-scenery": "Paint all the non-sky contents of this mountains-and-sky source, including all its mountain depths. Leave sky and everything outside the terrain genuinely transparent. Do not add middle objects.",
-            "middle-path": "Paint only the connected middle path and its direct ground surfaces. Extend the path wider under and behind the objects that hide it, preserving walkable continuity. Everything else is transparent.",
-            "near-path": "Paint only the near path and direct ground surfaces assigned to the bottom fifth of the original view, following their shape in the near source. Continue the path beneath nearby objects, using a natural boundary rather than a horizontal crop. If it is missing, draw a short coherent path in the same region. Everything outside the near ground is transparent.",
-            "middle-props": "Paint all remaining middle-scene objects and surfaces that are not part of the path layer. Keep position and appearance; omit the path and all distant sky or mountains. Minor contact details may remain. Do not require exact alpha cutouts or transparency in every gap.",
-            "near-props": "Paint every non-path object in the near source. The bottom fifth selected these objects by their ground contacts; do not crop any selected silhouette at that line. Gaps and walkable ground stay truly transparent.",
+            "sky": "Paint the sky and its light and cloud detail. Fill the opaque plate including hidden sky behind mountains.",
+            "distant-scenery": "Paint all the non-sky contents of this mountains-and-sky source, including its mountain depths. "
+                               "Leave sky and everything outside the terrain genuinely transparent.",
         }[split_role]
-        return ("Paint a single registered QHD 16:9 PNG from the attached depth source. The layer below owns only the listed content; "
-                "keep the visual style and coordinates, and omit everything owned by the other plate. No cropping, checkerboard or text. "
-                + purpose + "\n[Layer notes, within this role only] " + data["prompt"])
+        return ("Paint a single registered QHD 16:9 PNG from the attached depth source. "
+                "Treat the layer description as composition guidance. Match the visual style and coordinates. "
+                "Use shared notes only where relevant to this plate and leave the rest as context for its companion. "
+                "No cropping, checkerboard or text. " + purpose + "\n[Layer notes] " + data["prompt"])
     if panorama:
         width,height,ratio = _FAR_PANORAMA_GEOMETRY
     if split_role:

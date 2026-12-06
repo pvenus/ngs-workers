@@ -392,8 +392,16 @@ for p in ({**near,'excludedReferences':[]},{**middle,'excludedReferences':[ref('
 split={k:v for k,v in base.items() if k not in ('stagedDepth','depthStage')}
 def layer(id,role):return fn({**split,'role':role,'splitRole':id,'stagedSplit':True})
 assert 'all the non-sky contents' in layer('distant-scenery','middle')
-assert 'remaining middle-scene objects' in layer('middle-props','middle')
-assert 'bottom fifth' in layer('near-path','near')
+for band in ['middle','near']:
+ ground=layer(band+'-path',band)
+ props=layer(band+'-props',band)
+ assert 'playable surface' in ground and 'solid objects and decorative scenery' in props
+ for prompt in (ground,props):
+  assert 'flexible separation guidance' in prompt and 'only the parts relevant' in prompt
+  assert 'prefer a coherent complementary plate' in prompt and 'natural edges overlap' in prompt
+  assert 'bottom fifth' not in prompt
+variation=fn({**split,'regenerateDepth':True,'prompt':'불타는 대나무 숲, 영안'})
+assert 'not a replacement' in variation and 'world state' in variation and '불타는 대나무 숲, 영안' in variation
 `,native],{stdio:'pipe'});
 });
 
