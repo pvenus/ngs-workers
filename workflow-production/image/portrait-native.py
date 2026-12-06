@@ -1036,7 +1036,7 @@ def background_layer_prompt(data):
         fields.add("splitRole")
     shared_far = type(data) is dict and "sharedFar" in data
     if shared_far:
-        if data['sharedFar'] is not True or split_role not in ('distant-scenery','near-backdrop') or vision_role:
+        if data['sharedFar'] is not True or split_role not in ('sky','distant-scenery','near-backdrop') or vision_role:
             raise ValueError('BACKGROUND_SHARED_FAR_ROLE_INVALID')
         fields.add("sharedFar")
     adaptive = type(data) is dict and "adaptiveOriginal" in data
@@ -1097,12 +1097,24 @@ def background_layer_prompt(data):
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if split_role:
         purpose = _SPLIT_BACKGROUND_ROLE[split_role][1]
-        if shared_far:
+        if shared_far and split_role == 'sky':
             purpose = (
-                "Both companion plates reference the same preserved far original, which is never stacked in the composite. "
+                "Use the original far plate directly as the only reference, not any generated scenery output. "
+                "Concentrate recognizable sky features, cloud masses and texture in a broad upper band, generally the upper half "
+                "and gently down toward the existing horizon as appropriate. Keep generous breathing room around and behind the ridges. "
+                "Do not reduce the sky to a narrow strip at the top. The sky still acts as an opaque full-canvas skybox: "
+                "continue its colors as a low-detail tonal gradient below the upper composition so parallax and layer overlaps "
+                "never expose holes or hard edges. Do not paint mountains, foliage, structures or ground anywhere in the sky layer. No repeated clouds in the lower backing."
+            )
+        elif shared_far:
+            purpose = (
+                "Both companion plates reference the same preserved original far plate directly, never a generated distant-scenery result. The reference is never stacked in the composite. "
                 "Render only this plate, and leave every region outside its intended scenery transparent. "
                 "Do not add middle or foreground objects, gates, walls, houses, a walkable path or the skyline sky itself. "
                 + ("Keep only the deepest landforms from the reference: the distant ridge and far tree silhouettes. "
+                   "Make a wide, shallow upper-background band around the source horizon; keep the lower half free of scenery "
+                   "except for a subtle overlap margin that hides seams behind the closer band. Do not turn it into a full-height forest curtain. "
+                   "Preserve source anchors and use transparent lower canvas; avoid a forced straight crop. "
                    "Reconstruct hidden continuation behind the distinct closer background; exclude that closer tree belt or lower hills."
                    if split_role == 'distant-scenery' else
                    "Keep only the closer band that already belongs to this far original, such as the lower hillside and the nearer tree belt. "

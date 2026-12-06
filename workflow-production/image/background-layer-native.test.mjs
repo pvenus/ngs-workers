@@ -250,9 +250,13 @@ base={'title':'산문','prompt':'가림을 구분한다.', 'design':design,'role
 far=prompt({**base,'splitRole':'distant-scenery'})
 near=prompt({**base,'splitRole':'near-backdrop'})
 for result in (far,near):
- assert 'same preserved far original' in result and 'never stacked' in result
+ assert 'same preserved original far plate directly' in result and 'never stacked' in result
  assert 'gates, walls, houses' in result
 assert 'only the deepest landforms' in far and 'only the closer band' in near and 'borrowing the middle plate' in near
+assert 'shallow upper-background band' in far and 'overlap margin' in far and 'transparent lower canvas' in far
+sky=prompt({**base,'splitRole':'sky','role':'far'})
+for phrase in ('broad upper band','not reduce the sky to a narrow strip','opaque full-canvas skybox','low-detail tonal gradient'):
+ assert phrase in sky
 try:prompt({**base,'splitRole':'middle-path'})
 except ValueError:pass
 else:raise AssertionError('shared-far boundary accepted a different stage')
