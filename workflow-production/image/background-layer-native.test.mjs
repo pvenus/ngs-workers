@@ -200,3 +200,14 @@ test('split-six ledger adopts only the original, then renders and verifies each 
  assert.deepEqual(indexReads,[0,1,2,3,4,5,6]);assert.deepEqual(published,indexReads);
  assert.deepEqual(rendered,layers.map(x=>x.id));assert.equal(nextBackgroundLayerImage(dbPath),null);
 });
+
+test('worker accepts the live layer capability with or without the vision flag',async()=>{
+ const {localPorts}=await import('./local-ports.mjs');
+ const data={capability:'workflow.background-layer-write.v1',createEnabled:true,updateEnabled:true};
+ for(const status of [data,{...data,visionEnabled:true}]){
+  const ports=localPorts({transport:async()=>status});
+  assert.equal(await ports.capability(undefined,'background.layer.image'),true);
+ }
+ const bad=localPorts({transport:async()=>({...data,visionEnabled:'true'})});
+ assert.equal(await bad.capability(undefined,'background.layer.image'),false);
+});

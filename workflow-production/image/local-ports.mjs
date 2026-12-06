@@ -92,7 +92,9 @@ export function localPorts({transport=requestLocalJson}={}){
     }
     if(operation==='background.layer.image'){
      const data=await transport({port:8030,path:layerPath+'/readiness',method:'GET',deadline:5000,signal});
-     return exact(data,['capability','createEnabled','updateEnabled'])&&data.capability==='workflow.background-layer-write.v1'&&
+     return (exact(data,['capability','createEnabled','updateEnabled'])||
+      (exact(data,['capability','createEnabled','updateEnabled','visionEnabled'])&&data.visionEnabled===true))&&
+      data.capability==='workflow.background-layer-write.v1'&&
       (data.createEnabled===true||data.updateEnabled===true);
     }
     if(!Object.hasOwn(routes,operation))return false;
