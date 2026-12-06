@@ -20,8 +20,8 @@ export function createAdaptiveBackgroundImageStages(config,{render=createBackgro
       !doc||doc.categoryId!==conceptId||typeof doc.markdown!=='string'||!sha(doc.sha256)||digest(doc.markdown)!==doc.sha256||
       !claim.title?.trim()||!claim.brief?.trim())
     throw Error('BACKGROUND_ADAPTIVE_SOURCE_CLAIM_INVALID');
-   const brief='Paint the complete opaque reference scene in one coherent view. Keep objects and their occlusion readable: later stages will separate visible original pixels, not redraw new companion images. '+claim.brief;
-   const raw=await render({title:claim.title,prompt:brief,design:doc,role:'original',originalSha256:null},{signal});
+   const brief='Paint one complete, new opaque source image from the scene brief, without a reference. The scene needs readable object silhouettes and depth. '+claim.brief;
+   const raw=await render({title:claim.title,prompt:brief,design:doc,role:'original',originalSha256:null,adaptiveOriginal:true},{signal});
    if(!Buffer.isBuffer(raw)||!raw.length)throw Error('BACKGROUND_ADAPTIVE_SOURCE_UNCONFIRMED');
    return {requestId:id,stage:'source',sha256:digest(raw),bytes:raw};
   },

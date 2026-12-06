@@ -1008,6 +1008,11 @@ def provider_descriptor(instruction, manifest, pairs, *, opaque=False):
 
 def background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
+    adaptive = type(data) is dict and "adaptiveOriginal" in data
+    if adaptive:
+        if data['adaptiveOriginal'] is not True or data.get('role')!='original' or 'aspectRatio' in data:
+            raise ValueError('BACKGROUND_ADAPTIVE_ORIGINAL_INVALID')
+        fields.add('adaptiveOriginal')
     if type(data) is dict and "aspectRatio" in data:
         if data.get("role")=="original" or data["aspectRatio"] not in ("2:1","3:1","4:1"):
             raise ValueError("BACKGROUND_LAYER_ASPECT_RATIO_INVALID")
@@ -1030,6 +1035,13 @@ def background_layer_prompt(data):
     if not all(type(data[k]) is str and 0 < len(data[k].strip().encode()) <= n
                for k, n in (("title", 480), ("prompt", 12000))):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
+    if adaptive:
+        return ("Draw one complete new opaque QHD 16:9 painterly game environment. This step needs no source, reference PNG, "
+                "output layer, cutout or transparency. If the scene notes mention splitting, alpha or a number of layers, "
+                "those steps are later analysis, not instructions for the requested image. Draw only one original still now. "
+                "Retain the common art direction: Korean ink-line and muted wash, coherent lighting, large value masses, "
+                "restrained brush detail, fixed camera, readable depth and an open lower-middle play path. Do not paint "
+                "lettering, UI, players or overlays. " + "\n[Title] " + data["title"] + "\n[Scene notes] " + data["prompt"])
     transparent = role not in ("original", "far")
     ratio=data.get("aspectRatio")
     canvas=("Produce exactly one "+ratio+" landscape game background PNG. Keep every intended detail in the "+ratio+

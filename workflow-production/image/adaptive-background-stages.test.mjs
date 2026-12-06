@@ -8,7 +8,7 @@ test('renders one pinned source before vision, allows independent variable count
  const bytes=Buffer.from('exact full scene png fixture');
  const parts=Array.from({length:12},(_,i)=>({id:'part-'+i,band:i<5?'far':i<9?'middle':'near'}));
  const lane=createAdaptiveBackgroundImageStages(null,{
-  async render(input){calls.push('render');assert.equal(input.role,'original');assert.match(input.prompt,/visible original pixels/);return bytes;},
+  async render(input){calls.push('render');assert.equal(input.role,'original');assert.match(input.prompt,/new opaque source image/);assert.equal(input.adaptiveOriginal,true);return bytes;},
   async plan(input){calls.push('plan');assert.equal(input.originalSha256,sha(bytes));assert.equal(Buffer.from(input.originalBase64,'base64').toString(),bytes.toString());
    return {schemaVersion:'ngs.background-layer-semantic-plan.v1',originalSha256:input.originalSha256,parts};}
  });
