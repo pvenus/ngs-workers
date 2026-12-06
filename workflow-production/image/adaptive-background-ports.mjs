@@ -9,6 +9,7 @@ const execute=promisify(execFile);
 const PDS='http://127.0.0.1:8030/v1/background-layers/adaptive-workflow/';
 const schema='workflow.background-layer-decompose.v1';
 const sha=x=>createHash('sha256').update(x).digest('hex');
+const samPin='6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38';
 const maxImg=16*1024*1024,maxPackage=48*1024*1024;
 const expect=(v)=>{if(!v)throw Error('BACKGROUND_ADAPTIVE_RUNTIME_PORT_INVALID');};
 function encode(x){const o={...x};if(Buffer.isBuffer(o.bytes)){o.base64=o.bytes.toString('base64');delete o.bytes;}return o;}
@@ -39,10 +40,19 @@ export function adaptiveBackgroundPorts({transport=fetch}={}){
 }
 export function configureAdaptiveSeparation({
  runtime=join(homedir(),'Workspaces','Workers','runtime','frame-alpha'),
- checkpoint=process.env.WORKFLOW_ADAPTIVE_SAM_CHECKPOINT
+ checkpoint=process.env.WORKFLOW_ADAPTIVE_SAM_CHECKPOINT??join(runtime,'models','models--facebook--sam2.1-hiera-small','blobs',samPin)
 }={}){
  if(!checkpoint||!isAbsolute(checkpoint)||!checkpoint.startsWith(runtime+'/models/'))return null;
- return async (claim,input,{signal}={})=>{
+ let checked;
+ const ready=()=>checked??=(async()=>{
+  try{
+   const pin=await lstat(checkpoint);
+   await lstat(join(runtime,'.venv','bin','python'));
+   return pin.isFile()&&await realpath(checkpoint)===checkpoint&&sha(await readFile(checkpoint))===samPin;
+  }catch{return false;}
+ })();
+ const separate=async (claim,input,{signal}={})=>{
+  expect(await ready());
   const exe=join(runtime,'.venv','bin','python');
   expect((await lstat(checkpoint)).isFile()&&await realpath(checkpoint)===checkpoint&&isAbsolute(exe));
   const dir=await mkdtemp(join(tmpdir(),'ngs-adaptive-separate-'));
@@ -66,4 +76,5 @@ export function configureAdaptiveSeparation({
    return {requestId:claim.requestId,stage:claim.stage,sourceSha256:input.source.sha256,manifest,files};
   }finally{await rm(dir,{recursive:true,force:true});}
  };
+ return Object.assign(separate,{ready});
 }

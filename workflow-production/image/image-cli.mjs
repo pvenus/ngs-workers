@@ -1,7 +1,7 @@
 import {createAdaptiveBackgroundImageStages} from './adaptive-background-stages.mjs';
 import {adaptiveBackgroundPorts,configureAdaptiveSeparation} from './adaptive-background-ports.mjs';
 import {assemblyPropOperation} from './assembly-prop-worker.mjs';
-import {startBackgroundLayerRuntimeProof,startAssemblyPropRuntimeProof} from './background-layer-runtime-proof.mjs';
+import {startBackgroundLayerRuntimeProof,startAssemblyPropRuntimeProof,startAdaptiveBackgroundRuntimeProof} from './background-layer-runtime-proof.mjs';
 import {accessSync,constants} from 'node:fs';
 import {backgroundLayerOperation} from './background-layer-worker.mjs';
 import {spriteRedrawOperation} from './npc-spritesheet-frame-redraw.mjs';
@@ -40,6 +40,9 @@ try{
  process.on('SIGINT',stopOrDrain);process.on('SIGTERM',stopOrDrain);
  const pds=localPorts(),providerReady=()=>probePortraitRenderer();
  const adaptiveSeparate=configureAdaptiveSeparation();
+ const adaptiveProof=workspace?.root&&await adaptiveSeparate?.ready()?startAdaptiveBackgroundRuntimeProof(workspace.root):null;
+ adaptiveProof?.setReady(true);
+ if(adaptiveProof)process.once('exit',()=>adaptiveProof.close());
  const adaptivePorts=adaptiveSeparate?adaptiveBackgroundPorts():undefined;
  const adaptiveStages=adaptiveSeparate?{...createAdaptiveBackgroundImageStages(),separate:adaptiveSeparate}:undefined;
  let renderPort,neutralRenderPort,propRenderPort,cinematicSourcePort,uiAssetPort,spriteSheetPort,spriteFramePort,backgroundLayerPort,assemblyPropPort,last;

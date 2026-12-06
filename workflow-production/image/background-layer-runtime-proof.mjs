@@ -6,6 +6,9 @@ export const layerRuntimeSchema='ngs.background-layer-runtime.v1';
 export function startBackgroundLayerRuntimeProof(root,role,options={}){
  return startImageStageRuntimeProof(root,role,'background-layer',layerRuntimeSchema,options);
 }
+export function startAdaptiveBackgroundRuntimeProof(root,options={}){
+ return startImageStageRuntimeProof(root,'image','adaptive-background','ngs.adaptive-background-runtime.v1',options);
+}
 export function startAssemblyPropRuntimeProof(root,options={}){
  return startImageStageRuntimeProof(root,'image','prop-assembly','ngs.prop-assembly-runtime.v1',options);
 }
