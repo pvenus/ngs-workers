@@ -206,3 +206,22 @@ print(json.dumps([assemble(item) for item in json.load(sys.stdin)],ensure_ascii=
   }
  }
 });
+
+test('structural part directives override whole wall and house instructions in both phases',()=>{
+ const cases=[
+  ['wall-cap','wall',/no wall body/],['wall-base','wall',/no coping, roof or tiles/],
+  ['house-roof','house',/no columns, walls, doors or foundation/],['house-base','house',/no roof, eaves or tiles/],
+ ];
+ for(const [part,propKind,exclusion] of cases){
+  const requirements=`[assembly-part:${part}]\nMuted gray reference texture.`;
+  for(const role of ['original','sprite-sheet']){
+   const prompt=assemblyPropImagePrompt({propKind,role,requirements});
+   assert.match(prompt,exclusion);
+   assert.match(prompt,/Muted gray reference texture/);
+   assert.doesNotMatch(prompt,/\[assembly-part:|including its facade, visible side, roof, and foundation|stone-and-plaster compound wall with dark tile coping|matching short return only\. Keep/);
+   if(role==='sprite-sheet')assert.match(prompt,/Left cell:.*Right cell:/);
+  }
+ }
+ assert.throws(()=>assemblyPropImagePrompt({propKind:'house',role:'original',requirements:'[assembly-part:wall-base]\nprompt'}),/PROP_ASSEMBLY_PART_INVALID/);
+ assert.throws(()=>assemblyPropImagePrompt({propKind:'wall',role:'original',requirements:'[assembly-part:unrecognized]'}),/PROP_ASSEMBLY_PART_INVALID/);
+});

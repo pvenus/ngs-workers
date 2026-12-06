@@ -21,6 +21,22 @@ const kindRule={
  wall:'Create one low Korean compound wall module: mortar and rubble with plaster and a low dark tile coping. The fixed cell is a continuous front span; the depth-return cell is a short matching return only. Keep the walking baseline even.',
  house:'Create one abandoned Korean hanok building module. The fixed cell is its facade with foundation and corresponding eaves; the depth-return cell is the complementary side of the same house and roofline. Match height, join, ground line and construction.',
 };
+// Optional, explicit part directive in the existing requirements contract.
+ // Legacy whole-building requests without the directive retain their behavior.
+const structuralParts={
+ 'wall-cap':{kind:'wall',object:'only the dark tiled coping cap of one Korean compound wall module, with its straight underside; no wall body, plaster or stone base',fixed:'the straight tile cap elevation only',depth:'its short tile end-return only'},
+ 'wall-base':{kind:'wall',object:'only the stone and plaster body of one Korean compound wall module, with a straight exposed upper joint; no coping, roof or tiles',fixed:'the straight wall body elevation only',depth:'its matching short wall body return only'},
+ 'house-roof':{kind:'house',object:'only the tiled hip-and-gable roof of one three-bay abandoned Korean hanok, with an exposed level attachment plane; no columns, walls, doors or foundation',fixed:'the long frontal roof elevation only',depth:'its short gable-side roof return only, not a complete roof or a repeated front'},
+ 'house-base':{kind:'house',object:'only the structure below the roof of one three-bay abandoned Korean hanok: columns, facade, exposed level top beam and stone foundation; no roof, eaves or tiles',fixed:'the long front elevation below the roof only',depth:'its matching short wall return below the roof only'},
+};
+function structuralPartBrief(kind,text){
+ const [head,...rest]=text.trim().split(/\r?\n/u);
+ if(!head?.startsWith('[assembly-part'))return {requirements:text};
+ const match=/^\[assembly-part:(wall-cap|wall-base|house-roof|house-base)\]$/u.exec(head);
+ const part=match&&structuralParts[match[1]];
+ check(part?.kind===kind,'PROP_ASSEMBLY_PART_INVALID');
+ return {part,requirements:rest.join('\n').trim()};
+}
 const exact=(v,keys)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const check=(ok,code='PROP_ASSEMBLY_IMAGE_BINDING_INVALID')=>{if(!ok)throw Error(code);};
 const bounded=(s,n,optional=false)=>typeof s==='string'&&(optional||s.trim().length>0)&&Buffer.byteLength(s)<=n;
@@ -72,13 +88,17 @@ export function assemblyPropImagePrompt(p){
  const framing=sheet?
   'Draw exactly one landscape two-cell sprite sheet. Use two equal columns on a single transparent horizontal canvas; compose the parts as two visibly detached islands, never as a connected panorama or an overall view. Optically center the left fixed-view silhouette near x=22% and the right angled depth-return part near x=78%; the right is a part, not a second whole object. Keep every pixel of the left silhouette within x=4–39% and the right within x=61–96%. Reserve the entire middle fifth (x=40–60%) as absolutely empty alpha-zero space from top to bottom, including antialiased edges, wisps, specks, shadows and ground. Make both parts smaller together if necessary, never using the middle fifth for a roof overhang, beam, paving or connecting stroke. The zones are placement instructions only; do not draw boxes or marks. Both parts must be nonempty with full silhouettes and the same pixels-per-unit, matched seam height, baseline and junctions. The pinned reference is the exact approved original for this sheet; keep the same identifiable construction, profile, palette and proportions, do not make a new design. ':
   'Draw one complete isolated structural prop as a readable dimensional original, not a sprite sheet or montage. Use a three-quarter view that explains its construction and intended joining faces. The pinned background layer is a style reference for palette, light, brushwork and material edges only; do not copy its composition or draw scenery. ';
- const typeDetail=sheet?kindRule[p.propKind]:({
+ const {part,requirements}=structuralPartBrief(p.propKind,p.requirements);
+ const legacy=sheet?kindRule[p.propKind]:({
   roof:'Use one small traditional Korean gate roof with a readable triangular gable and tiled depth return, including mounting beam but no pillars.',
   pillar:'Show one complete aged wood pillar and its square stone plinth, with its front and shallow return visible.',
   wall:'Show one section of low stone-and-plaster compound wall with dark tile coping, including its end return.',
   house:'Show one abandoned Korean hanok in coherent three-quarter view, including its facade, visible side, roof, and foundation.',
  }[p.propKind]);
- return framing+typeDetail+' Use genuine transparent RGBA outside the object, including all margins. No ground plane, scenery, shadows on the canvas, UI, dividers, guides, labels, text, grids, framing or decorations outside the object. Use a restrained painterly finish.\n[Prop construction and materials]\n'+assemblyPropStageBrief(p.requirements,sheet);
+ const typeDetail=part
+  ?(sheet?'This request renders one independent part, not the whole building: '+part.object+'. Left cell: '+part.fixed+'. Right cell: '+part.depth+'. The two images describe different surfaces of that one part.':'Show '+part.object+'.')
+  :legacy;
+ return framing+typeDetail+' Use genuine transparent RGBA outside the object, including all margins. No ground plane, scenery, shadows on the canvas, UI, dividers, guides, labels, text, grids, framing or decorations outside the object. Use a restrained painterly finish.\n[Prop construction and materials]\n'+assemblyPropStageBrief(requirements,sheet);
 }
 
 function publicationMatches(receipt,p,encoded,shape){
