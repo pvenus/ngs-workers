@@ -1020,6 +1020,13 @@ _SPLIT_BACKGROUND_ROLE = {
 def background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
     split_role = None
+    vision_role = data.get("visionRole") if type(data) is dict else None
+    if type(data) is dict and "visionRole" in data:
+        if (type(vision_role) is not str or vision_role not in _SPLIT_BACKGROUND_ROLE or
+                data.get("role") != _SPLIT_BACKGROUND_ROLE[vision_role][0] or
+                any(k in data for k in ("aspectRatio","adaptiveOriginal","splitRole"))):
+            raise ValueError("BACKGROUND_LAYER_VISION_ROLE_INVALID")
+        fields.add("visionRole")
     if type(data) is dict and "splitRole" in data:
         split_role = data["splitRole"]
         if (type(split_role) is not str or split_role not in _SPLIT_BACKGROUND_ROLE or
@@ -1045,9 +1052,10 @@ def background_layer_prompt(data):
          not re.fullmatch(r"[a-f0-9]{64}", pin) or ref.get("sha256") != pin))):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
     design = data["design"]
+    category, heading = ("category.add.2cf78db06e4c4db6b3dfab058936fd7d", "영안 배경 레이어 디자인 설계") if vision_role else ("category.add.f32e8c81a6de299eb8dca2007545cdfc", "배경(레이어) 디자인 설계")
     if (type(design) is not dict or set(design) != {"categoryId", "sha256", "markdown"} or
-        design["categoryId"] != "category.add.f32e8c81a6de299eb8dca2007545cdfc" or
-        type(design["markdown"]) is not str or not design["markdown"].startswith("# 배경(레이어) 디자인 설계\n") or
+        design["categoryId"] != category or
+        type(design["markdown"]) is not str or not design["markdown"].startswith("# "+heading+"\n") or
         not 0 < len(design["markdown"].encode()) <= 24000 or
         hashlib.sha256(design["markdown"].encode()).hexdigest() != design["sha256"]):
         raise ValueError("BACKGROUND_LAYER_NATIVE_DESIGN_INVALID")
@@ -1062,6 +1070,17 @@ def background_layer_prompt(data):
                 "restrained brush detail, fixed camera, readable depth and an open lower-middle play path. Do not paint "
                 "lettering, UI, players or overlays. " + "\n[Title] " + data["title"] + "\n[Scene notes] " + data["prompt"])
     transparent = role not in ("original", "far")
+    if vision_role:
+        return (
+            "Convert the attached exact non-spiritual plate to spiritual sight, not a fresh composition. "
+            "Render exactly one 16:9 plate. Lock the camera, registration, object silhouettes, positions, scale, "
+            "paths, horizon and coverage so switching versions never moves a prop or collision footprint. "
+            "Change only pigment, lighting and atmosphere within this one plate, using the dedicated shared art direction. "
+            "No new objects, symbols, UI, pixel-art treatment or whole-scene additions. "
+            + ("The surroundings must remain genuinely transparent, with matching silhouette and holes." if transparent else
+               "The sky must stay fully opaque and retain its framing.")
+            + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
+            + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if split_role:
         return (
             "Paint one new QHD 16:9 image for this exact layer, not the whole scene or a multi-image layout. "

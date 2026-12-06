@@ -93,3 +93,27 @@ test('authored layer aspect uses crop only, retains native density and supports 
  assert.strictEqual(await cropLayerAspect(near,{ratio:'3:1'}),near);
  assert.notDeepEqual(await cropLayerAspect(png,{ratio:'3:1'}),near);
 });
+
+test('vision layer keeps original edge alpha and rejects a shifted silhouette',async t=>{
+ const ffmpeg='/opt/homebrew/bin/ffmpeg';
+ try{await access(ffmpeg);}catch{return t.skip('local FFmpeg unavailable');}
+ const {lockVisionLayerAlpha}=await import('./background-vision-layer-alpha.mjs');
+ const get=async (alpha,r=45)=>(await run(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','color=black:s=2560x1440',
+  '-vf',`format=rgba,geq=r=${r}:g=40:b=35:a='${alpha}'`,'-frames:v','1','-threads','1','-c:v','png','-f','image2pipe','pipe:1'],
+  {encoding:'buffer',maxBuffer:2*1024*1024})).stdout;
+ const source=await get('255*lt(X,1280)'),candidate=await get('255*lt(X,1260)',55);
+ const result=await lockVisionLayerAlpha(source,candidate,{ffmpeg});
+ assert.notDeepEqual(result,source);
+ assert.notDeepEqual(result,candidate);
+ const expected=await get('255*lt(X,1280)',55);
+ // Encoding varies; decode through a temporary file and compare both RGBA planes.
+ const dir=await mkdtemp(join(tmpdir(),'ngs-vision-alpha-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const rgba=async (name,buf)=>{
+  const file=join(dir,name);await writeFile(file,buf);
+  return (await run(ffmpeg,['-nostdin','-v','error','-i',file,'-frames:v','1','-pix_fmt','rgba',
+   '-threads','1','-f','rawvideo','pipe:1'],{encoding:'buffer',maxBuffer:17*1024*1024})).stdout;
+ };
+ const pixels=await rgba('result.png',result),want=await rgba('want.png',expected);
+ assert.deepEqual(pixels,want);
+ await assert.rejects(lockVisionLayerAlpha(source,await get('255*gte(X,1280)'),{ffmpeg}),/SILHOUETTE_MISMATCH/);
+});

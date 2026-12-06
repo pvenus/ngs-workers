@@ -2,6 +2,7 @@ import {assemblyPngMax,inspectAssemblyPng} from './assembly-prop-png.mjs';
 import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
 import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
+import {lockVisionLayerAlpha} from './background-vision-layer-alpha.mjs';
 import {cropLayerAspect} from './background-layer-aspect.mjs';
 import {validCinematicSourceRenderInput,validBackgroundRenderInput,validSpiritualDesign,sourceGeometry,uiPng,validUiRenderInput} from './cinematic-source-worker.mjs';
 /** Explicit runner for one original portrait, using the pinned legacy native provider. */
@@ -237,8 +238,10 @@ export function createBackgroundLayerRenderer(config){
  return async (input,{signal}={})=>{
   const raw=await call(pinned,'render-background-layer',Buffer.from(JSON.stringify(input)),signal);
   const preserveAlpha=!['original','far'].includes(input.role);
-  return input.aspectRatio?cropLayerAspect(raw,{ratio:input.aspectRatio,anchor:input.role==='near'?'bottom':'center',preserveAlpha,signal}):
-   resizeBackgroundQhd(raw,{providerRounding:true,preserveAlpha,signal});
+  const normalized=await (input.aspectRatio?cropLayerAspect(raw,{ratio:input.aspectRatio,anchor:input.role==='near'?'bottom':'center',preserveAlpha,signal}):
+   resizeBackgroundQhd(raw,{providerRounding:true,preserveAlpha,signal}));
+  if(input.visionRole&&preserveAlpha)return lockVisionLayerAlpha(Buffer.from(input.reference.base64,'base64'),normalized,{signal});
+  return normalized;
  };
 }
 
