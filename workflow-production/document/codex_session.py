@@ -255,7 +255,7 @@ class CodexSession:
                 outcome = "invalid_output"
                 raise SessionError(outcome) from None
             outcome = ("response_" + (value["state"] if type(value) is dict and value.get("state") in ("generated", "blocked") else "invalid")
-                       if self.profile == "image" else "response")
+                       if self.profile == "image" and not local_images else "response")
             return value, thread_id, trace[0]
         except BaseException as error:
             if outcome == "unconfirmed" and isinstance(error, SessionError):
