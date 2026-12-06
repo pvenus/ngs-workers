@@ -37,7 +37,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.task_key===stageKey(i)&&taskId===singleId(officialRequestId,i,l.id)&&
    r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
-  return {r,single:true,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,splitRole:i>0&&['split-six','split-seven'].includes(parent.depthGroup)?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:parent.depthGroup==='split-seven-far'&&['distant-scenery','near-backdrop'].includes(l.id),splitRole:i>0&&['split-six','split-seven','split-seven-far'].includes(parent.depthGroup)?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
@@ -126,6 +126,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    current();signal?.throwIfAborted();
    const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
     ...(claimed.splitRole?{splitRole:claimed.splitRole}:{}),
+    ...(claimed.sharedFar?{sharedFar:true}:{}),
     ...(claimed.vision?{visionRole:p.id}:{}),
     ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};

@@ -36,7 +36,7 @@ export const splitLayerSlots=Object.freeze([
  Object.freeze(['near-path','near']),Object.freeze(['near-props','near']),
 ]);
 export const splitSevenSlots=Object.freeze([...splitLayerSlots.slice(0,2),Object.freeze(['near-backdrop','middle']),...splitLayerSlots.slice(2)]);
-const splits=group=>['split-six','vision-six'].includes(group)?splitLayerSlots:['split-seven','vision-seven'].includes(group)?splitSevenSlots:null;
+const splits=group=>['split-six','vision-six'].includes(group)?splitLayerSlots:['split-seven','split-seven-far','vision-seven'].includes(group)?splitSevenSlots:null;
 export const depthLayerRole=(group,index)=>group==='far'?(index===0?'far':'middle'):'near';
 function validGroup(v){
  const ref=v.reference;
@@ -63,7 +63,7 @@ export function validateLayer(type,v,project='binari'){
   return v;
  }
  if(type===layerUpdateType&&(!setId(v.targetId)||!Number.isSafeInteger(v.expectedRevision)||v.expectedRevision<1))throw Error(layerInvalid);
- if(!text(v.scene,1400)||!Array.isArray(v.layers)||v.layers.length<(grouped?1:2)||v.layers.length>(['split-seven','vision-seven'].includes(v.depthGroup)?7:6))throw Error(layerInvalid);
+ if(!text(v.scene,1400)||!Array.isArray(v.layers)||v.layers.length<(grouped?1:2)||v.layers.length>(['split-seven','split-seven-far','vision-seven'].includes(v.depthGroup)?7:6))throw Error(layerInvalid);
  let previous=-1;
  const seen=new Set();
  for(const row of v.layers){
@@ -99,7 +99,7 @@ const sourceFields={projectId:literal('binari'),title:string(105),scene:string(1
  items:object({id:string(36),role:{enum:layerRoles},direction:string(650)})}};
 export const layerJsonSchemas=Object.freeze({
  [layerCreateType]:{anyOf:[...publicSchema({schemaVersion:literal(layerCreateSchema),...sourceFields}).anyOf,
-  ...['split-six','split-seven','vision-six','vision-seven'].map(group=>splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},group))]},
+  ...['split-six','split-seven','split-seven-far','vision-six','vision-seven'].map(group=>splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},group))]},
  [layerUpdateType]:publicSchema({schemaVersion:literal(layerUpdateSchema),...sourceFields,targetId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},expectedRevision:{type:'integer',minimum:1}}),
  [layerImageType]:object({schemaVersion:literal(layerImageSchema),projectId:literal('binari'),
   parentId:{type:'string',pattern:'^request\\.official\\.[a-f0-9]{64}$'},bundleId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},

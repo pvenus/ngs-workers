@@ -1034,6 +1034,11 @@ def background_layer_prompt(data):
                 "aspectRatio" in data or "adaptiveOriginal" in data):
             raise ValueError("BACKGROUND_SPLIT_ROLE_INVALID")
         fields.add("splitRole")
+    shared_far = type(data) is dict and "sharedFar" in data
+    if shared_far:
+        if data['sharedFar'] is not True or split_role not in ('distant-scenery','near-backdrop') or vision_role:
+            raise ValueError('BACKGROUND_SHARED_FAR_ROLE_INVALID')
+        fields.add("sharedFar")
     adaptive = type(data) is dict and "adaptiveOriginal" in data
     if adaptive:
         if data['adaptiveOriginal'] is not True or data.get('role')!='original' or 'aspectRatio' in data:
@@ -1091,6 +1096,19 @@ def background_layer_prompt(data):
             + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
     if split_role:
+        purpose = _SPLIT_BACKGROUND_ROLE[split_role][1]
+        if shared_far:
+            purpose = (
+                "Both companion plates reference the same preserved far original, which is never stacked in the composite. "
+                "Render only this plate, and leave every region outside its intended scenery transparent. "
+                "Do not add middle or foreground objects, gates, walls, houses, a walkable path or the skyline sky itself. "
+                + ("Keep only the deepest landforms from the reference: the distant ridge and far tree silhouettes. "
+                   "Reconstruct hidden continuation behind the distinct closer background; exclude that closer tree belt or lower hills."
+                   if split_role == 'distant-scenery' else
+                   "Keep only the closer band that already belongs to this far original, such as the lower hillside and the nearer tree belt. "
+                   "It remains behind the playable middle objects; do not reconstruct those objects or reinterpret this as their plane. "
+                   "Do not repeat the distant ridge, and do not fill missing content by borrowing the middle plate.")
+            )
         return (
             "Paint one faithful QHD 16:9 plate for this exact layer, not the whole scene or a multi-image layout. "
             "The attached image is the original of this depth band and the authoritative reference for both "
@@ -1104,7 +1122,7 @@ def background_layer_prompt(data):
             "Do not add UI, lettering, sprites, borders, or lighting filters. "
             + ("Use genuine alpha outside the painted layer, not a checkerboard or painted backdrop. " if transparent else
                "Keep the whole canvas opaque. ")
-            + _SPLIT_BACKGROUND_ROLE[split_role][1] + ground_only
+            + purpose + ground_only
             + "\n[Title] " + data["title"] + "\n[Layer-specific art direction] " + data["prompt"])
     ratio=data.get("aspectRatio")
     canvas=("Produce exactly one "+ratio+" landscape game background PNG. Keep every intended detail in the "+ratio+

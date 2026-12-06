@@ -237,3 +237,24 @@ c=prompt({**base,'splitRole':'middle-props','design':normal})
 assert 'physically attached to its surface' not in c
 `,native],{stdio:'pipe'});
 });
+
+test('shared far source assigns different depth bands and excludes middle props',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import hashlib,runpy,sys
+prompt=runpy.run_path(sys.argv[1])['background_layer_prompt']
+md='# 배경(레이어) 디자인 설계\n\n같은 구도를 유지한다.'
+design={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,'sha256':hashlib.sha256(md.encode()).hexdigest()}
+pin='a'*64
+base={'title':'산문','prompt':'가림을 구분한다.', 'design':design,'role':'middle','originalSha256':pin,'reference':{'sha256':pin},'sharedFar':True}
+far=prompt({**base,'splitRole':'distant-scenery'})
+near=prompt({**base,'splitRole':'near-backdrop'})
+for result in (far,near):
+ assert 'same preserved far original' in result and 'never stacked' in result
+ assert 'gates, walls, houses' in result
+assert 'only the deepest landforms' in far and 'only the closer band' in near and 'borrowing the middle plate' in near
+try:prompt({**base,'splitRole':'middle-path'})
+except ValueError:pass
+else:raise AssertionError('shared-far boundary accepted a different stage')
+`,native],{stdio:'pipe'});
+});
