@@ -96,14 +96,18 @@ design={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':
 pin='a'*64
 for split,role,detail in [
  ('sky','far','every canvas edge'),('distant-scenery','middle','Omit sky and clouds'),
- ('near-backdrop','middle','immediately behind the playable middle props'),('middle-path','middle','finished terrain'),('middle-props','middle','omit the ground or path'),
- ('near-path','near','Reconstruct terrain'),('near-props','near','actual transparent gaps'),
+ ('near-backdrop','middle','immediately behind the playable middle props'),('middle-path','middle','MIDDLE GROUND ONLY'),('middle-props','middle','MIDDLE PROP SILHOUETTES ONLY'),
+ ('near-path','near','NEAR GROUND ONLY'),('near-props','near','NEAR PROP SILHOUETTES ONLY'),
 ]:
  val={'title':'산문','prompt':'먹빛을 유지한다.', 'design':design,'splitRole':split,'role':role,
       'originalSha256':pin,'reference':{'sha256':pin}}
  out=prompt(val)
  assert detail in out
- assert 'original of this depth band' in out and 'not the whole scene' in out
+ if split in ('middle-path','middle-props','near-path','near-props'):
+  assert out.startswith('OUTPUT CONTRACT:') and 'not a reference to copy wholesale' in out
+  assert 'takes priority over compositional fidelity' in out and out.index('OUTPUT CONTRACT:') < out.index('[Notes for allowed content only]')
+ else:
+  assert 'original of this depth band' in out and 'not the whole scene' in out
  assert ('whole canvas opaque' if split=='sky' else 'genuine alpha') in out
  assert 'Unrelated multi-stage production directions' not in out
  for bad in ({**val,'splitRole':'wrong'}, {**val,'splitRole':[]},{**val,'role':'original'},
@@ -276,8 +280,14 @@ for id in (None,'near-path','near-props'):
  text=fn({**p,**({'splitRole':id} if id else {})})
  assert 'Exclude the moon, sun, stars, clouds' in text and 'even if visible in the reference' in text
  assert 'scene depth, not by image row' in text and 'ground-contact footprints' in text
-assert 'Keep only the walking section' in fn({**p,'splitRole':'near-path'})
-assert 'Keep the prop silhouette only' in fn({**p,'splitRole':'near-props'})
+path=fn({**p,'splitRole':'near-path'})
+props=fn({**p,'splitRole':'near-props'})
+assert 'Remove the side trees, bamboo, shrubs, upright rocks' in path
+assert 'Fill the former footprint' in path
+assert 'zero alpha between objects' in props and 'entire path or walkable surface' in props
+mid=fn({**p,'role':'middle','splitRole':'middle-props','prompt':'Keep the forest and all of the road.'})
+assert 'through openings, doorways and gaps, return zero alpha' in mid and 'forested backdrop' in mid
+assert mid.index('takes priority over compositional fidelity') < mid.index('Keep the forest and all of the road.')
 `,native],{stdio:'pipe'});
 });
 

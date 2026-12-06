@@ -1042,6 +1042,24 @@ def prepare_depth_references(data, pairs, root):
     return manifest
 
 
+# The input is a combined depth preview, not an example of permissible contents.
+# Scene fidelity is applied only after the output layer's ownership is decided.
+_SPLIT_PLAYABLE_OWNERSHIP = {
+    "middle-path": "OUTPUT CONTRACT: MIDDLE GROUND ONLY. Repaint the middle walking surface and its flat ground details. "
+                   "Remove the gate, roof, walls, posts, trees, vegetation masses, freestanding rocks and all scenery, including scenery visible through the gate. "
+                   "Continue the same middle ground under removed objects and through the threshold where the ground actually belongs to this depth. "
+                   "Make the entire non-ground area transparent, including upper canvas; do not return the parent preview.",
+    "near-path": "OUTPUT CONTRACT: NEAR GROUND ONLY. Repaint just the near surface and flat ground texture. "
+                 "Remove the side trees, bamboo, shrubs, upright rocks and other objects even if they frame or touch the ground. "
+                 "Fill the former footprint with matching contiguous near ground. Outside the near surface, return zero alpha, not a scene fragment.",
+    "middle-props": "OUTPUT CONTRACT: MIDDLE PROP SILHOUETTES ONLY. Isolate the middle-depth prop group: gate, roof, wall, pillars and other actual middle props. "
+                    "Behind these objects and through openings, doorways and gaps, return zero alpha. Do not paint any walkable ground, pedestal made of terrain, "
+                    "forested backdrop, distant terrain, sky or vegetation behind the wall. Only paint an object's own material within its silhouette.",
+    "near-props": "OUTPUT CONTRACT: NEAR PROP SILHOUETTES ONLY. Return only the near trees, shrubs, upright rocks or grounded silhouette objects of the assigned depth. "
+                  "Use zero alpha between objects, along silhouette gaps and across the entire path or walkable surface, including the central corridor. "
+                  "Never keep a floor slab, ground apron, distant backdrop or the rest of the parent preview.",
+}
+
 _FAR_PANORAMA_ROLES = ("sky", "distant-scenery", "near-backdrop")
 _FAR_PANORAMA_GEOMETRY = (2560, 960, "8:3")
 
@@ -1226,6 +1244,20 @@ def background_layer_prompt(data):
                     "using the full width, and leave the outer top/bottom margins expendable. Do not stretch or place the artwork at the top edge of the outer frame. "
                     "The one attached far plate is the authoritative reference for depth, view and lighting; use it to preserve the palette and brushwork, not to copy its canvas dimensions or foreground. "
                     "Do not draw separate panels, borders or text. " + purpose + "\n[Art brief] " + data["prompt"])
+        if split_role in _SPLIT_PLAYABLE_OWNERSHIP:
+            return (
+                _SPLIT_PLAYABLE_OWNERSHIP[split_role]
+                + " Output one registered QHD 16:9 PNG with genuine alpha. The attached depth preview is an authoritative reference "
+                  "for placement, perspective and brushwork of allowed content only, not a reference to copy wholesale. "
+                  "Preserve the original colors and position of the allowed surfaces and silhouettes; only extend the portions that were hidden "
+                  "within the assigned layer. Do not preserve or reconstruct excluded contents, even if visible in the reference. "
+                  "The layer-only contract takes priority over compositional fidelity, the scene title and every brief. "
+                  "The notes guide allowed materials and appearance, not permission to change the atmosphere or add another layer. "
+                  "No UI, lettering, border or checkerboard."
+                + ground_only + near_no_sky + depth_boundary
+                + "\n[Scene title, context only] " + data["title"] + "\n[Notes for allowed content only] " + data["prompt"]
+                + "\n[Final check] " + _SPLIT_PLAYABLE_OWNERSHIP[split_role]
+            )
         return (
             "Paint one faithful QHD 16:9 plate for this exact layer, not the whole scene or a multi-image layout. "
             "The attached image is the original of this depth band and the authoritative reference for both "
