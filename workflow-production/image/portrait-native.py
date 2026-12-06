@@ -1030,14 +1030,21 @@ _DEPTH_REFERENCE_IDS = {
     "far": ("background-scene",),
     "middle": ("background-scene", "excluded-far"),
     "near": ("background-scene", "excluded-far", "excluded-middle"),
+    "staged-far": ("background-scene",),
+    "staged-near": ("background-scene", "excluded-far"),
+    "staged-middle": ("background-scene", "excluded-far", "excluded-near"),
 }
+
+
+def depth_reference_mode(data):
+    return ("staged-" if data.get("stagedDepth") is True else "") + data["role"]
 
 
 def prepare_depth_references(data, pairs, root):
     images = (data["reference"], *data.get("excludedReferences", []))
     rows = [prepare_reference({"reference": ref}, pairs, root, background=True,
                               background_ref_id=identity)["references"][0]
-            for identity, ref in zip(_DEPTH_REFERENCE_IDS[data["role"]], images)]
+            for identity, ref in zip(_DEPTH_REFERENCE_IDS[depth_reference_mode(data)], images)]
     manifest = {"references": rows}
     manifest["manifestHash"] = pairs.digest(manifest)
     return manifest
@@ -1115,14 +1122,24 @@ def background_layer_prompt(data):
             raise ValueError("BACKGROUND_LAYER_ASPECT_RATIO_INVALID")
         fields.add("aspectRatio")
     depth_stage = type(data) is dict and "depthStage" in data
+    staged_depth = type(data) is dict and "stagedDepth" in data
+    if staged_depth:
+        if data["stagedDepth"] is not True or not depth_stage:
+            raise ValueError("BACKGROUND_DEPTH_REFERENCE_INVALID")
+        fields.add("stagedDepth")
+    staged_split = type(data) is dict and "stagedSplit" in data
+    if staged_split:
+        if data["stagedSplit"] is not True or split_role not in ("sky","distant-scenery","near-path","near-props","middle-path","middle-props") or vision_role or shared_far or panorama:
+            raise ValueError("BACKGROUND_SPLIT_ROLE_INVALID")
+        fields.add("stagedSplit")
     if depth_stage:
         role = data.get("role")
-        if data["depthStage"] is not True or role not in _DEPTH_REFERENCE_IDS or vision_role or split_role or adaptive or "aspectRatio" in data:
+        if data["depthStage"] is not True or role not in ("far","middle","near") or vision_role or split_role or adaptive or "aspectRatio" in data:
             raise ValueError("BACKGROUND_DEPTH_REFERENCE_INVALID")
         fields.add("depthStage")
         if role != "far":
             refs = data.get("excludedReferences")
-            if type(refs) is not list or len(refs) != len(_DEPTH_REFERENCE_IDS[role])-1:
+            if type(refs) is not list or len(refs) != len(_DEPTH_REFERENCE_IDS[depth_reference_mode(data)])-1:
                 raise ValueError("BACKGROUND_DEPTH_REFERENCE_INVALID")
             hashes = [data.get("originalSha256")]
             for ref in refs:
@@ -1182,6 +1199,25 @@ def background_layer_prompt(data):
         "belongs to middle depth. Assign objects by their ground contact, not their top edge or apparent screen height. "
         "Do not place the same object or path segment in both depth bands. "
     ) if role in ("near","middle") and not vision_role else ""
+    if staged_depth:
+        purpose = {
+            "far": "Paint mountains and sky only as an opaque continuous full-canvas background. Attachment 1 is the full scene; "
+                   "use it only for viewpoint, horizon, color and drawing style. Do not preserve or recreate any roads, buildings, structures or separate objects. "
+                   "Repaint the existing sky and mountains through any occlusions. If either is missing or not visible, create it in the same visual style. "
+                   "Fill the entire canvas with natural sky and mountain coverage. No alpha, blank fill or painted checkerboard.",
+            "near": "Redraw only the road and adjacent objects located within the bottom 20 percent of attachment 1. "
+                    "Treat that band as a hard boundary for near content, leaving the rest truly transparent on the registered canvas. "
+                    "Attachment 2 is the assigned mountains and sky, for exclusion only. If no road is present in the band, "
+                    "paint a short walkable continuation compatible with the full scene. Do not claim any mountains or sky.",
+            "middle": "Redraw what remains in attachment 1 after excluding the depicted mountains and sky in attachment 2 and the low foreground in attachment 3. "
+                      "The exclusion is by content ownership, not RGB subtraction or removing all pixels covered by the opaque far plate. "
+                      "Reconstruct a wider connected path, including areas hidden behind objects and extending beneath their footprints. "
+                      "Keep the other middle objects in their registered positions. Use true alpha outside the middle content.",
+        }[role]
+        return ("Paint one registered QHD 16:9 image. Preserve shared viewing angle and drawing style, not the whole source layout. "
+                "Follow the layer ownership above all other art notes. Do not cut out, trace or copy pixels. No lettering or UI. "
+                + purpose + "\n[Depth brief, only within the stated ownership] " + data["prompt"]
+                + "\n[Published master, visual style only]\n" + background_original_style(design["markdown"]))
     if depth_stage:
         purpose = {
             "far": "Attachment 1 is the full original and the sole style and composition authority. "
@@ -1221,6 +1257,18 @@ def background_layer_prompt(data):
             + ground_only + near_no_sky
             + "\n[Plate ID] " + vision_role + "\n[Scene and plate brief] " + data["prompt"]
             + "\n[Published spiritual-sight layer master concept]\n" + design["markdown"])
+    if staged_split:
+        purpose = {
+            "sky": "Paint just the sky and its light and cloud detail. Fill the opaque plate including hidden sky behind mountains. Do not draw any mountains.",
+            "distant-scenery": "Paint all the non-sky contents of this mountains-and-sky source, including all its mountain depths. Leave sky and everything outside the terrain genuinely transparent. Do not add middle objects.",
+            "middle-path": "Paint only the connected middle path and its direct ground surfaces. Extend the path wider under and behind the objects that hide it, preserving walkable continuity. Everything else is transparent.",
+            "near-path": "Paint only the near path and direct ground surfaces in the bottom fifth of the registered canvas. Continue the path under near objects. If it is missing, draw a short coherent path in the same bottom band. Everything outside the near ground is transparent.",
+            "middle-props": "Paint all remaining middle-scene objects and surfaces that are not part of the path layer. Keep position and appearance; omit the path and all distant sky or mountains. Minor contact details may remain. Do not require exact alpha cutouts or transparency in every gap.",
+            "near-props": "Paint everything in the near source except the path and its adjoining walkable ground. Keep near content in the bottom fifth; gaps, the path, and the rest of the canvas stay truly transparent.",
+        }[split_role]
+        return ("Paint a single registered QHD 16:9 PNG from the attached depth source. The layer below owns only the listed content; "
+                "keep the visual style and coordinates, and omit everything owned by the other plate. No cropping, checkerboard or text. "
+                + purpose + "\n[Layer notes, within this role only] " + data["prompt"])
     if panorama:
         width,height,ratio = _FAR_PANORAMA_GEOMETRY
     if split_role:
@@ -1593,7 +1641,7 @@ def run(session, call, path, expected):
         if manifest is not None:
             claim["referenceManifest"] = manifest
         if layer and data.get("depthStage"):
-            claim["depthStage"] = data["role"]
+            claim["depthStage"] = depth_reference_mode(data)
         runner, client = factory(root, stopped)
         try:
             raw, proof = runner.generate(claim)

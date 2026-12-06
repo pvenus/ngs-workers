@@ -366,3 +366,32 @@ for role, split, resolution in [('far','sky','2560 × 960'),('middle','distant-s
  assert resolution in result and '(8:3)' in result and 'The generated PNG is kept as-is' in result
 `,native],{stdio:'pipe'});
 });
+
+test('staged source ownership uses the bottom fifth, fills missing content and matches each depth reference',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import hashlib,runpy,sys
+m=runpy.run_path(sys.argv[1]); fn=m['background_layer_prompt']
+md='# 배경(레이어) 디자인 설계\n\nThin ink.'
+d={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,'sha256':hashlib.sha256(md.encode()).hexdigest()}
+def ref(k):return {'sha256':k*64,'assetId':k*64+'.png','base64':'AA=='}
+base={'title':'새 장소','prompt':'새 여백','design':d,'role':'far','originalSha256':'a'*64,'reference':ref('a'),'depthStage':True,'stagedDepth':True}
+a=fn(base)
+assert 'mountains and sky only' in a and 'create it' in a and 'painted checkerboard' in a
+near={**base,'role':'near','excludedReferences':[ref('b')]}
+assert 'bottom 20 percent' in fn(near) and 'If no road is present' in fn(near)
+assert m['_DEPTH_REFERENCE_IDS'][m['depth_reference_mode'](near)]==('background-scene','excluded-far')
+middle={**base,'role':'middle','excludedReferences':[ref('b'),ref('c')]}
+assert 'wider connected path' in fn(middle) and 'beneath their footprints' in fn(middle)
+assert m['_DEPTH_REFERENCE_IDS'][m['depth_reference_mode'](middle)]==('background-scene','excluded-far','excluded-near')
+for p in ({**near,'excludedReferences':[]},{**middle,'excludedReferences':[ref('c')]}):
+ try: fn(p)
+ except ValueError: pass
+ else: raise AssertionError('wrong exclusion set accepted')
+split={k:v for k,v in base.items() if k not in ('stagedDepth','depthStage')}
+def layer(id,role):return fn({**split,'role':role,'splitRole':id,'stagedSplit':True})
+assert 'all the non-sky contents' in layer('distant-scenery','middle')
+assert 'remaining middle-scene objects' in layer('middle-props','middle')
+assert 'bottom fifth' in layer('near-path','near')
+`,native],{stdio:'pipe'});
+});

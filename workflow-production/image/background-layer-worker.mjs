@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,isFreshLayerPipeline,visionLayerGroup,visionLayerMasterConceptId,layerMasterConceptId,validateLayer} from './background-layer-envelope.mjs';
+import {layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,isFreshLayerPipeline,isStagedDepthPipeline,visionLayerGroup,visionLayerMasterConceptId,layerMasterConceptId,validateLayer} from './background-layer-envelope.mjs';
 import {backgroundPngShape} from './background-qhd.mjs';
 import {isLayerCanvas,isNativeFarCanvas} from './background-layer-aspect.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
@@ -37,8 +37,8 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.task_key===stageKey(i)&&taskId===singleId(officialRequestId,i,l.id)&&
    r.depends_on_task_id===(i?singleId(officialRequestId,i-1,stages[i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
-  const fresh=isFreshLayerPipeline(parent);
-  return {r,single:true,freshOriginal:fresh&&i===0,depthStage:fresh&&i>=1&&i<=3,farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
+  const fresh=isFreshLayerPipeline(parent),staged=isStagedDepthPipeline(parent);
+  return {r,single:true,freshOriginal:(fresh||staged)&&i===0,depthStage:(fresh||staged)&&i>=1&&i<=3,stagedDepth:staged&&i>=1&&i<=3,stagedSplit:i>0&&parent.depthGroup==='split-six',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
@@ -146,7 +146,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     ...(claimed.sharedFar?{sharedFar:true}:{}),
     ...(claimed.farPanorama?{farPanorama:true}:{}),
     ...(claimed.freshOriginal?{adaptiveOriginal:true}:{}),
-    ...(claimed.depthStage?{depthStage:true}:{}),...(excludedCount?{excludedReferences}:{}),
+    ...(claimed.depthStage?{depthStage:true}:{}),...(claimed.stagedDepth?{stagedDepth:true}:{}),...(claimed.stagedSplit?{stagedSplit:true}:{}),...(excludedCount?{excludedReferences}:{}),
     ...(claimed.vision?{visionRole:p.id}:{}),
     ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal});
    const {width,height}=backgroundPngShape(png),encoded={sha256:sha(png),base64:png.toString('base64')};
