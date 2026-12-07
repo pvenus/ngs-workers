@@ -447,6 +447,8 @@ test('current PDS background readiness enables the worker with all published cap
   visionEnabled:true,regenerateEnabled:true,detailSplitEnabled:true};
  const available=data=>localPorts({transport:async()=>data}).capability(undefined,'background.layer.image');
  assert.equal(await available(v),true);
+ assert.equal(await available({...v,replaceEnabled:true}),true);
+ assert.equal(await available({...v,replaceEnabled:1}),false);
  assert.equal(await available({...v,detailSplitEnabled:1}),false);
  assert.equal(await available({...v,alien:true}),false);
  assert.equal(await available({...v,createEnabled:false,updateEnabled:false}),false);

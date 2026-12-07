@@ -93,7 +93,7 @@ export function localPorts({transport=requestLocalJson}={}){
     if(operation==='background.layer.image'){
      const data=await transport({port:8030,path:layerPath+'/readiness',method:'GET',deadline:5000,signal});
      const required=['capability','createEnabled','updateEnabled'];
-     const optional=['visionEnabled','regenerateEnabled','detailSplitEnabled'];
+     const optional=['visionEnabled','regenerateEnabled','detailSplitEnabled','replaceEnabled'];
      return data?.capability==='workflow.background-layer-write.v1'&&
       required.every(k=>Object.hasOwn(data,k))&&Object.keys(data).every(k=>required.includes(k)||optional.includes(k))&&
       [data.createEnabled,data.updateEnabled].every(v=>typeof v==='boolean')&&
