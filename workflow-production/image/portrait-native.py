@@ -1314,10 +1314,16 @@ def _background_layer_prompt(data):
                       "Exclude those subjects, not their pixels. Overlap in coordinates with opaque far scenery is normal. Keep middle objects whole in their original positions. "
                       "Use true alpha outside middle content; do not cut the path or silhouettes along either reference's outline.",
         }[role]
-        return ("Paint one registered QHD 16:9 image. Preserve shared viewing angle and drawing style, not the whole source layout. "
-                "Follow the layer ownership above all other art notes. Do not cut out, trace or copy pixels. No lettering or UI. "
-                + purpose + "\n[Depth brief, only within the stated ownership] " + data["prompt"]
-                + "\n[Published master, visual style only]\n" + background_original_style(design["markdown"]))
+        return ("첨부한 원본 이미지를 편집해 주세요. Edit attachment 1 into one registered QHD 16:9 depth plate. "
+                "This is separation, not a restyle. Attachment 1 defines the atmosphere: preserve its palette, saturation, "
+                "brightness, shadow depth, lighting direction and soft or sharp edges on the visible subjects assigned to this plate. "
+                "Do not brighten, saturate, sharpen, or increase contrast to make this layer read better in isolation. "
+                "Judge the result as a stack: the blended scene should retain the source's mood and relative contrast between depths. "
+                "Reconstruct hidden or missing material only where needed for this plate, matching adjacent source colors and lighting rather than inventing a new look. "
+                "Follow the stated layer ownership and keep the source framing and positions of its visible subjects. "
+                "Do not cut out, trace or copy pixels. No lettering or UI. "
+                + purpose + "\n[Depth brief: content and placement within this layer, not a change of atmosphere] " + data["prompt"]
+                + "\n[Published master: secondary drawing guidance only; source atmosphere wins]\n" + background_original_style(design["markdown"]))
     if depth_stage:
         purpose = {
             "far": "Attachment 1 is the full original and the sole style and composition authority. "

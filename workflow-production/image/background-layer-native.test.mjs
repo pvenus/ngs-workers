@@ -384,6 +384,14 @@ assert 'not a crop line' in fn(near) and 'opaque pixels are not an exclusion mas
 assert m['_DEPTH_REFERENCE_IDS'][m['depth_reference_mode'](near)]==('background-scene','excluded-far')
 middle={**base,'role':'middle','excludedReferences':[ref('b'),ref('c')]}
 assert 'wider connected path' in fn(middle) and 'beneath their footprints' in fn(middle)
+for staged in (base, near, middle):
+ mood=fn(staged)
+ assert mood.startswith('첨부한 원본 이미지를 편집해 주세요.')
+ assert 'This is separation, not a restyle' in mood
+ assert 'palette, saturation, brightness, shadow depth' in mood
+ assert 'Do not brighten, saturate, sharpen, or increase contrast' in mood
+ assert 'matching adjacent source colors and lighting' in mood
+ assert 'source atmosphere wins' in mood
 assert m['_DEPTH_REFERENCE_IDS'][m['depth_reference_mode'](middle)]==('background-scene','excluded-far','excluded-near')
 for p in ({**near,'excludedReferences':[]},{**middle,'excludedReferences':[ref('c')]}):
  try: fn(p)
