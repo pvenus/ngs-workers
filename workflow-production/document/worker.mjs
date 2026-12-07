@@ -1,6 +1,6 @@
 import {retrySqliteBusy,isSqliteBusyExhausted} from './sqlite-busy-retry.mjs';
 import {failUnreservedSave} from './sqlite-busy-retry.mjs';
-import {namedPortraitType,namedPortraitDirectSchema,validateNamedPortrait} from './named-portrait-contract.mjs';
+import {namedPortraitType,namedPortraitIsDirect,validateNamedPortrait} from './named-portrait-contract.mjs';
 import {namedPortraitPlanning} from './named-portrait-plan.mjs';
 import {npcPlanningAddSchema,validateNPCPlanningAdd} from './npc-planning-add-envelope.mjs';
 import {resolvePlanningDocument,resolvePlanningRole} from './planning-document-storage.mjs';
@@ -81,7 +81,7 @@ const roleOperation=Object.freeze({overview:OVERVIEW,'portrait.art':ART,
  'portrait.representative':REPRESENTATIVE,'portrait.idle':IDLE});
 function buildAddPlan(row){
  if(row.requestType===namedPortraitType){
-  if(row.schemaVersion===namedPortraitDirectSchema)throw Error('WORKFLOW_PLAN_ADD_BINDING');
+  if(namedPortraitIsDirect(row.schemaVersion))throw Error('WORKFLOW_PLAN_ADD_BINDING');
   const payload=validateNamedPortrait(row.payload,row.projectId);
   if(sha(payload)!==row.payloadSha256||row.schemaVersion!==row.payload.schemaVersion)throw Error('WORKFLOW_PLAN_ADD_BINDING');
   const spec=namedPortraitPlanning(row.officialRequestId,row.payload);

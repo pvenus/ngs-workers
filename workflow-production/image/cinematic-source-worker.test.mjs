@@ -630,3 +630,28 @@ sys.stdout.buffer.write(base64.b64decode(result["base64"]))
  assert.equal(p.status,0,p.stderr.toString());
  assert.deepEqual(p.stdout,png);
 });
+
+test('image worker issues one stable key for a keyless named portrait and uses it through read and publish',async t=>{
+ const f=fixture(t),operation='npc.portrait.add',stage='npc_portrait_add',schema='ngs.npc-portrait-add.v4';
+ const rid='workflow.task.'+sha(canonical([officialRequestId,stage]));
+ const key='np-'+rid.split('.').at(-1).slice(0,40);
+ const input={npcId:'npc.fixture',name:'같은 표시 이름',requirements:'같은 옷으로 시선만 변경'};
+ const payload=canonical({schemaVersion:schema,projectId:'binari',...input});
+ f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(operation,schema,payload,sha(payload));
+ f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?,depends_on_task_id=NULL').run(rid,stage,operation,canonical(input));
+ const resultRef='binari/npcs/npc.fixture/assets/portraits/'+key+'/image.png';
+ const reference={assetId:sha(png)+'.png',sha256:sha(png),base64:png.toString('base64')};
+ const keys=[];let first=true;
+ const pds={capability:async(_s,k)=>k===operation,readUiAsset:async(_op,_claim,_signal,k)=>{
+  keys.push(k);if(first){first=false;throw Error('mock read failure');}
+  return {...input,key:k,character:{npcId:input.npcId},artDirection:'원본 유지',poseDirection:input.requirements,reference,basis:'d'.repeat(64)};
+ },publishUiAsset:async(_op,_claim,_artifact,k)=>{
+  keys.push(k);f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?,portrait_read_owner_pid=NULL").run(resultRef);
+  return {ok:true,resultRef};
+ }};
+ const run=()=>imageTick({...f,mode:'run',pds,render:async data=>{assert.equal(data.posePreset,key);return png;}},{check:safeCheck});
+ assert.equal((await run()).state,'failed');
+ f.db.prepare("UPDATE workflow_tasks SET updated_at=1").run();
+ assert.deepEqual(await run(),{state:'completed',taskId:rid,resultRef});
+ assert.deepEqual(keys,[key,key,key]);
+});

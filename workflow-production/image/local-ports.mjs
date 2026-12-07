@@ -128,11 +128,11 @@ export function localPorts({transport=requestLocalJson}={}){
    return await transport({port:8030,path:routes[command.operation].path,method:'POST',
     body:{claim:claimOf(command,claimStamp),basis,artifact:JSON.parse(command.artifact)},deadline:120000,signal});
   },
-  readUiAsset(operation,claim,signal){
-   return transport({port:8030,path:uiRoutes[operation].path+'/read',method:'POST',body:{claim},deadline:15000,signal,responseLimit:12*1024*1024});
+  readUiAsset(operation,claim,signal,folderKey){
+   return transport({port:8030,path:uiRoutes[operation].path+'/read',method:'POST',body:{claim,...(folderKey===undefined?{}:{folderKey})},deadline:15000,signal,responseLimit:12*1024*1024});
   },
-  publishUiAsset(operation,claim,artifact){
-   return transport({port:8030,path:uiRoutes[operation].path,method:'POST',body:{claim,artifact},deadline:120000});
+  publishUiAsset(operation,claim,artifact,folderKey){
+   return transport({port:8030,path:uiRoutes[operation].path,method:'POST',body:{claim,artifact,...(folderKey===undefined?{}:{folderKey})},deadline:120000});
   },
   async readCinematicSource(claim,signal){
    return await transport({port:8030,path:cinematicSourcePath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:31*1024*1024});
