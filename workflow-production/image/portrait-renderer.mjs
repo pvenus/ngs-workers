@@ -251,7 +251,7 @@ export function createBackgroundLayerRenderer(config){
   if(onSeparationPhase){
    await onSeparationPhase('separation_preflight');
    const {decision,subjects}=await call(pinned,'check-background-separation',payload,signal);
-   if(decision==='absent')return {skipped:input.splitRole.endsWith('-props')?'no_architecture':'no_nature',originalSha256:input.originalSha256};
+   if(decision==='absent')return {skipped:input.wholePlate==='whole-props'?'no_props':input.splitRole.endsWith('-props')?'no_architecture':'no_nature',originalSha256:input.originalSha256};
    await onSeparationPhase('separation_render');
    payload=Buffer.from(JSON.stringify({...input,separationSubjects:subjects}));
   }

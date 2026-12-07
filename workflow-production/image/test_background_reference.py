@@ -21,6 +21,24 @@ def fixture():
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'IDAT',body)+chunk(b'IEND',b'')
 def digest(value):return sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 class BackgroundReferenceTest(unittest.TestCase):
+    def test_whole_plates_edit_the_same_registered_original(self):
+        master="# 배경(레이어) 디자인 설계\nFixture"
+        design={"categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc","markdown":master,
+                "sha256":sha256(master.encode()).hexdigest()}
+        pin="a"*64
+        request={"title":"Front court","prompt":"Keep dark colors","design":design,
+                 "role":"middle","originalSha256":pin,"reference":{"sha256":pin},"wholePlate":"whole-ground"}
+        prompt=m.background_layer_prompt(request)
+        self.assertIn("Reconstruct matching ground behind all occluding objects",prompt)
+        self.assertIn("Edit the attached exact original",prompt)
+        props={**request,"role":"near","wholePlate":"whole-props",
+               "separationSubjects":[{"kind":"building","zone":"center"},{"kind":"tree","zone":"right"}]}
+        prompt=m.background_layer_prompt(props)
+        self.assertIn("the house",prompt)
+        self.assertIn("building at center, tree at right",prompt)
+        self.assertIn("Do not split foreground from middle ground",prompt)
+        self.assertTrue(m.background_layer_transparent(props))
+
     def test_continuation_uses_viewpoint_without_inheriting_old_composition(self):
         master="# 배경(레이어) 디자인 설계\nFixture"
         design={"categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc","markdown":master,

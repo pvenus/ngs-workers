@@ -1036,7 +1036,7 @@ def layer_conflict_detail(data, arguments):
         r"|\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[a-z0-9_-]{8,}"
         r"|-----BEGIN |\bbearer\s+|\b(?:password|passwd|secret|token|credential|api[_ -]?key)\s*[:=]"
         r"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f])")
-    plate = data.get("visionRole") or data.get("splitRole") or data.get("role")
+    plate = data.get("wholePlate") or data.get("visionRole") or data.get("splitRole") or data.get("role")
     return {"plate": plate, "prompt": None if restricted.search(prompt) else prompt,
             "transparent": arguments["transparent_background"],
             "referenceCount": len(arguments.get("referenced_image_paths", []))}
@@ -1133,10 +1133,10 @@ def background_layer_transparent(data):
 _ARCHITECTURE_KINDS=("building","gate","wall","roof","fence","pillar","bridge","ruin","other built structure")
 _NATURE_KINDS=("tree","bamboo","shrub","grass","rock","woodland edge","other natural feature")
 _ARCHITECTURE_ZONES=("left","center-left","center","center-right","right")
-def architecture_subjects_valid(value,nature=False):
+def architecture_subjects_valid(value,nature=False,whole=False):
     return (type(value) is list and len(value)<=8 and
             all(type(item) is dict and set(item)=={"kind","zone"} and
-                item["kind"] in (_NATURE_KINDS if nature else _ARCHITECTURE_KINDS) and item["zone"] in _ARCHITECTURE_ZONES for item in value))
+                item["kind"] in (_ARCHITECTURE_KINDS+_NATURE_KINDS if whole else _NATURE_KINDS if nature else _ARCHITECTURE_KINDS) and item["zone"] in _ARCHITECTURE_ZONES for item in value))
 
 def background_layer_prompt(data):
     brief = _background_layer_prompt(data)
@@ -1155,6 +1155,11 @@ def background_layer_prompt(data):
 def _background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
     split_role = None
+    whole_plate = data.get("wholePlate") if type(data) is dict else None
+    if type(data) is dict and "wholePlate" in data:
+        if whole_plate not in ("whole-ground","whole-props") or data.get("role") != ("middle" if whole_plate=="whole-ground" else "near") or any(k in data for k in ("visionRole","depthStage","splitRole","adaptiveOriginal","regenerateDepth","aspectRatio")):
+            raise ValueError("BACKGROUND_WHOLE_PLATE_INVALID")
+        fields.add("wholePlate")
     vision_role = data.get("visionRole") if type(data) is dict else None
     if type(data) is dict and "visionRole" in data:
         if (type(vision_role) is not str or vision_role not in _SPLIT_BACKGROUND_ROLE or
@@ -1244,8 +1249,8 @@ def _background_layer_prompt(data):
     architecture_subjects=data.get("separationSubjects")
     nature=split_role in ("middle-background","near-background")
     if "separationSubjects" in data:
-        if not ((middle_three and split_role in ("middle-props","middle-background") or near_three and split_role in ("near-props","near-background")) and
-                architecture_subjects_valid(architecture_subjects,nature)):
+        if not ((whole_plate=='whole-props' or middle_three and split_role in ("middle-props","middle-background") or near_three and split_role in ("near-props","near-background")) and
+                architecture_subjects_valid(architecture_subjects,nature,whole_plate=='whole-props')):
             raise ValueError("BACKGROUND_ARCHITECTURE_CHECK_INVALID")
         fields.add("separationSubjects")
     if type(data) is not dict or set(data) != fields | ({"reference"} if "reference" in data else set()):
@@ -1267,6 +1272,23 @@ def _background_layer_prompt(data):
     if not all(type(data[k]) is str and 0 < len(data[k].strip().encode()) <= n
                for k, n in (("title", 480), ("prompt", 12000))):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
+    if whole_plate:
+        instructions = (
+            "Keep only the continuous traversable foreground and middle-ground ground surface across the full visible area, "
+            "from the left edge to the right edge. Reconstruct matching ground behind all occluding objects without gaps. "
+            "Keep the slope, surface textures, contact shadows and path continuity. Remove the house, walls, plants, rocks, "
+            "all standing objects, mountains, sky and fog; only surface effects are allowed."
+            if whole_plate=="whole-ground" else
+            "Keep only the actual standing objects across the foreground and middle ground as one registered layer: "
+            "the house, walls, columns, vegetation, rocks and other props visible in the original. Preserve each shape, placement, "
+            "edge and exact ground contact. Do not include pieces of ground or draw new objects; exclude distant mountains and sky."
+        )
+        return ("Edit the attached exact original on the fixed full 2560×1440 canvas; do not crop, move, scale or recolor. "
+                + instructions + " Do not split foreground from middle ground. Preserve the source palette, saturation and lighting. "
+                "Use genuine transparent alpha where pixels do not belong to this plate. No grid, captions or guide marks."
+                + ("\n[Observed objects] " + ", ".join(item["kind"]+" at "+item["zone"] for item in architecture_subjects) if architecture_subjects else "")
+                + "\n[Request] " + data["prompt"] +
+                "\n[Published master, style only]\n" + background_original_style(design["markdown"]))
     if scene_reference:
         return ("Edit the attached environment image into the next view along the same traversable route. "
                 "Reframe and repaint it into one complete opaque QHD 16:9 game background. Do not just crop the old picture or retain its old camera. "
@@ -1685,7 +1707,8 @@ def run(session, call, path, expected):
         if "separationSubjects" in data:raise ValueError("BACKGROUND_ARCHITECTURE_CHECK_INVALID")
         role=data.get("splitRole")
         nature=role in ("middle-background","near-background")
-        if (role not in ("middle-props","middle-background") or data.get("stagedMiddleThree") is not True) and (
+        whole=data.get("wholePlate")=="whole-props"
+        if not whole and (role not in ("middle-props","middle-background") or data.get("stagedMiddleThree") is not True) and (
                 role not in ("near-props","near-background") or data.get("stagedNearThree") is not True):
             raise ValueError("BACKGROUND_ARCHITECTURE_CHECK_INVALID")
         ref=data["reference"]
@@ -1696,9 +1719,9 @@ def run(session, call, path, expected):
         schema={"type":"object","additionalProperties":False,"required":["decision","subjects"],
                 "properties":{"decision":{"type":"string","enum":["present","absent","uncertain"]},
                 "subjects":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":False,
-                "required":["kind","zone"],"properties":{"kind":{"type":"string","enum":list(_NATURE_KINDS if nature else _ARCHITECTURE_KINDS)},
+                "required":["kind","zone"],"properties":{"kind":{"type":"string","enum":list(_ARCHITECTURE_KINDS+_NATURE_KINDS if whole else _NATURE_KINDS if nature else _ARCHITECTURE_KINDS)},
                 "zone":{"type":"string","enum":list(_ARCHITECTURE_ZONES)}}}}}}
-        target=("natural scenery and grounded natural elements (e.g. trees, plants, rocks). Road, walkable ground, sky and built structures do not count." if nature else
+        target=("visible standing built and natural objects in the foreground and middle ground, including houses, walls, trees and rocks. Bare ground, distant mountains and sky do not count." if whole else "natural scenery and grounded natural elements (e.g. trees, plants, rocks). Road, walkable ground, sky and built structures do not count." if nature else
                 "built architecture. Gates, walls, roofs, fences and visible remains count even if partly obscured; roads, vegetation and natural rocks do not.")
         classification_prompt=("Inspect the attached game-art reference only. Prepare visual targets for a prompt that separates only "+target+
                 " List observed targets by kind and horizontal position. Return absent only if clearly no target is visible, "
@@ -1709,7 +1732,7 @@ def run(session, call, path, expected):
             root=Path(folder);source=root/"reference.png";source.write_bytes(raw)
             result,_,_=session.run(read_config(path,expected)["binary"],root,classification_prompt,schema,210,100_000,local_images=(source,),classify_only=True)
         if (type(result) is not dict or set(result)!={"decision","subjects"} or
-                result["decision"] not in ("present","absent","uncertain") or not architecture_subjects_valid(result["subjects"],nature) or
+                result["decision"] not in ("present","absent","uncertain") or not architecture_subjects_valid(result["subjects"],nature,whole) or
                 (result["decision"]=="absent" and result["subjects"]) or
                 (result["decision"]=="present" and not result["subjects"])):
             raise ValueError("BACKGROUND_ARCHITECTURE_CHECK_INVALID")
@@ -1839,7 +1862,7 @@ def run(session, call, path, expected):
             claim["referenceManifest"] = manifest
         if layer and data.get("depthStage"):
             claim["depthStage"] = depth_reference_mode(data)
-        if layer and data.get("stagedSplit") is True:
+        if layer and (data.get("stagedSplit") is True or "wholePlate" in data):
             claim["backgroundLayerEdit"] = True
         if layer and "sceneReferenceViewpoint" in data:
             claim["backgroundSceneContinuation"] = True
