@@ -43,7 +43,7 @@ export const depthLayerRole=(group,index)=>group==='far'?(index===0?'far':'middl
 function validGroup(v){
  const ref=v.reference;
  if(!exact(ref,['bundleId','officialRequestId','sha256'])||!setId(ref.bundleId)||!layerOfficial(ref.officialRequestId)||!layerHash(ref.sha256)||!Array.isArray(v.layers))return false;
- const slots=splits(v.depthGroup);
+ const slots=v.depthGroup==='regenerate-three'&&v.layers[1]?.id==='whole-ground'?groundPropSlots:splits(v.depthGroup);
  if(slots)return v.layers.length===slots.length&&slots.every(([id,role],i)=>v.layers[i]?.id===id&&v.layers[i]?.role===role);
  return backgroundDepthGroups.includes(v.depthGroup)&&v.layers.length>=1&&v.layers.length<=6&&v.layers.every((row,i)=>row?.role===depthLayerRole(v.depthGroup,i)&&row.id===v.depthGroup+'-0'+(i+1));
 }
@@ -118,8 +118,8 @@ const digestSchema={type:'string',pattern:'^[a-f0-9]{64}$'};
 const groupFields={depthGroup:{enum:['far','near']},reference:object({
  bundleId:{type:'string',pattern:'^background[.]layers[.][a-f0-9]{64}$'},
  officialRequestId:{type:'string',pattern:'^request[.]official[.][a-f0-9]{64}$'},sha256:digestSchema})};
-const splitSchema=(fields,group)=>object({...fields,...groupFields,depthGroup:literal(group),layers:{type:'array',minItems:splits(group).length,maxItems:splits(group).length,
- prefixItems:splits(group).map(([id,role])=>object({id:literal(id),role:literal(role),direction:string(650)}))}});
+const splitSchema=(fields,group,slots=splits(group))=>object({...fields,...groupFields,depthGroup:literal(group),layers:{type:'array',minItems:slots.length,maxItems:slots.length,
+ prefixItems:slots.map(([id,role])=>object({id:literal(id),role:literal(role),direction:string(650)}))}});
 const publicSchema=fields=>({anyOf:[object(fields),...([false,true].map(ratio=>object({...fields,...groupFields,layers:{...fields.layers,minItems:1},...(ratio?{aspectRatio:{enum:layerAspectRatios}}:{})}))) ]});
 const freshSchema=(fields,slots)=>object({...fields,layers:{type:'array',minItems:slots.length,maxItems:slots.length,
  prefixItems:slots.map(([id,role])=>object({id:literal(id),role:literal(role),direction:string(650)}))}});
@@ -127,6 +127,7 @@ const sourceFields={projectId:literal('binari'),title:string(105),scene:string(1
  items:object({id:string(36),role:{enum:layerRoles},direction:string(650)})}};
 export const layerJsonSchemas=Object.freeze({
  [layerCreateType]:{anyOf:[freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields,sceneReference:object({...groupFields.reference.properties,viewpoint:string(650)})},stagedDepthSlots),freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields,sceneReference:object({...groupFields.reference.properties,viewpoint:string(650)})},groundPropSlots),...publicSchema({schemaVersion:literal(layerCreateSchema),...sourceFields}).anyOf,...[stagedDepthSlots,...freshSequences].map(slots=>freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},slots)),
+  splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},'regenerate-three',groundPropSlots),
   ...['split-six','split-seven','split-seven-far','vision-six','vision-seven','regenerate-three','detail-three','detail-middle-three','detail-prop-sheet'].map(group=>splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},group))]},
  [layerUpdateType]:publicSchema({schemaVersion:literal(layerUpdateSchema),...sourceFields,targetId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},expectedRevision:{type:'integer',minimum:1}}),
  [layerImageType]:object({schemaVersion:literal(layerImageSchema),projectId:literal('binari'),
