@@ -1690,9 +1690,9 @@ def npc_spritesheet_prompt(data):
             raise ValueError("IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID")
         return ("Edit the first attached image, an existing square 4x4 game animation sprite sheet. Retain all 16 poses in order, "
                 "reading left to right then top to bottom. Match the first and last source poses exactly in their respective cells. "
-                "The second attached image is solely the selected original portrait: use it to restore the same character identity, "
-                "facial features, costume colors, rendering style, and equipment; do not include the portrait itself, alter the movement, "
-                "or copy its viewpoint. Preserve the motion sheet's facing (" + directions[data["direction"]] + "), "
+                "The second attached image is solely the original portrait reference: keep the same overall character design "
+                "and illustration style. Take viewpoint, facing and pose only from the motion sheet, not the portrait. "
+                "Preserve the motion sheet's facing (" + directions[data["direction"]] + "), "
                 "timing, silhouette, pose placement and a consistent foot anchor. Restore clean 2D illustration without pixelation. "
                 "Keep the original square, 1024 by 1024 canvas and four equal columns and rows. In each cell fit one complete pose "
                 "without crossing its borders; leave margins, and remove all grids, gutters drawn as lines, numbers, shadows outside "
