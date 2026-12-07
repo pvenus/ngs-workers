@@ -280,6 +280,8 @@ def bind(path, expected, session):
                         "the old framing is not a constraint. Follow the exact ImageGen prompt for which geography to preserve and "
                         "which new space to reveal. Keep output opaque. Execute the exact cell once and return the verified PNG. "
                         "Do not substitute sources, modify the prompt, or publish. Exact code:\n" + code)
+            if claim.get("backgroundPropSheetEdit") is True:
+                return background_prop_sheet_execution_instruction(code)
             if claim.get("backgroundLayerEdit") is True:
                 return ("Edit the attached existing source image for this layer separation. It is the edit target, "
                         "not an inspiration image for a brand-new scene. Omitting source content assigned to other "
@@ -1036,7 +1038,7 @@ def layer_conflict_detail(data, arguments):
         r"|\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[a-z0-9_-]{8,}"
         r"|-----BEGIN |\bbearer\s+|\b(?:password|passwd|secret|token|credential|api[_ -]?key)\s*[:=]"
         r"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f])")
-    plate = data.get("wholePlate") or data.get("visionRole") or data.get("splitRole") or data.get("role")
+    plate = ("prop-sheet" if data.get("propSheet") is True else None) or data.get("wholePlate") or data.get("visionRole") or data.get("splitRole") or data.get("role")
     return {"plate": plate, "prompt": None if restricted.search(prompt) else prompt,
             "transparent": arguments["transparent_background"],
             "referenceCount": len(arguments.get("referenced_image_paths", []))}
@@ -1123,6 +1125,15 @@ def background_original_style(markdown):
         return style
     return ("Use Korean fine, variable ink lines, broad muted value masses and restrained material detail."
             if by_heading else sections[0].partition("\n")[2].strip())
+
+
+def background_prop_sheet_execution_instruction(code):
+    return ("Edit the attached pinned whole-prop PNG into one transparent sprite atlas. "
+            "Move the intact clusters to the atlas positions in the image prompt; "
+            "their original absolute scene positions and full-scene framing are not atlas constraints. "
+            "Within each group, preserve source scale, form, materials, and colors as closely as possible. "
+            "Inspect the pinned PNG, then execute the exact ImageGen cell once. Do not replace the source, "
+            "rewrite the prompt, split into multiple tool calls, or publish. Return the verified PNG path. Exact code:\n" + code)
 
 
 def background_layer_transparent(data):
@@ -1876,7 +1887,9 @@ def run(session, call, path, expected):
             claim["referenceManifest"] = manifest
         if layer and data.get("depthStage"):
             claim["depthStage"] = depth_reference_mode(data)
-        if layer and (data.get("stagedSplit") is True or "wholePlate" in data or data.get("propSheet") is True):
+        if layer and data.get("propSheet") is True:
+            claim["backgroundPropSheetEdit"] = True
+        elif layer and (data.get("stagedSplit") is True or "wholePlate" in data):
             claim["backgroundLayerEdit"] = True
         if layer and "sceneReferenceViewpoint" in data:
             claim["backgroundSceneContinuation"] = True

@@ -51,6 +51,11 @@ class BackgroundReferenceTest(unittest.TestCase):
         self.assertIn("COLOR LOCK",prompt)
         self.assertIn("actual source RGB",prompt)
         self.assertIn("will place the crops manually",prompt)
+        cli=m.background_prop_sheet_execution_instruction("exact edit cell")
+        self.assertIn("Move the intact clusters",cli)
+        self.assertIn("absolute scene positions and full-scene framing are not atlas constraints",cli)
+        self.assertNotIn("Preserve the source framing",cli)
+        self.assertTrue(cli.endswith("exact edit cell"))
         self.assertTrue(m.background_layer_transparent(data))
 
     def test_continuation_uses_viewpoint_without_inheriting_old_composition(self):
