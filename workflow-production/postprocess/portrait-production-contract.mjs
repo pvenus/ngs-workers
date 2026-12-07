@@ -1,25 +1,15 @@
 import {directionRepairSchema,validateDirectionRepair} from './portrait-eight-contract.mjs';
-export const productionSchema='ngs.npc-portrait-add.v2';
 export const productionType='npc.portrait.production-stage';
 export const productionDirections=['center','n','ne','e','se','s','sw','w','nw'];
 export const productionStages=['original','quarter','pixel-source','pixel'];
 export const spritePortraitStages=Object.freeze(['sprite-quarter','sprite-pixel']);
 export const productionKey=(stage,direction)=>'portrait_prod_'+stage.replace('-','_')+'_'+direction;
-const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
-export const productionInput=v=>exact(v,['npcId','key','stage','direction'])&&typeof v.npcId==='string'&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u.test(v.npcId)&&
- typeof v.key==='string'&&/^[a-z0-9][a-z0-9_-]{0,47}$/u.test(v.key)&&! /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/u.test(v.key)&&
- productionStages.includes(v.stage)&&productionDirections.includes(v.direction)&&!(v.stage==='original'&&v.direction==='center');
 export function productionGraph(payload){
  if(payload.schemaVersion===directionRepairSchema)return directionRepairGraph(payload);
  if([eightExpansionSchema,sixExpansionSchema].includes(payload.schemaVersion))return expansionGraph(payload);
- return productionDirections.flatMap(direction=>productionStages.flatMap((stage,i)=>{
-  const input={npcId:payload.npcId,key:payload.key,stage,direction};
-  if(!productionInput(input))return [];
-  const depends=i<=1&&(i===0||direction==='center')?'npc_portrait_add':productionKey(productionStages[i-1],direction);
-  return [{key:productionKey(stage,direction),input,depends,workerType:(stage==='quarter'||stage==='pixel')?'postprocess':'image'}];
- }));
+ return [];
 }
-export const productionRef=({npcId,key,sourceId,direction,stage})=>'binari/npcs/'+npcId+'/assets/portraits/'+(sourceId?'expansions/'+sourceId:'production/'+key)+'/'+direction+'/'+stage+'.png';
+export const productionRef=({npcId,sourceId,direction,stage})=>'binari/npcs/'+npcId+'/assets/portraits/expansions/'+sourceId+'/'+direction+'/'+stage+'.png';
 
 export const eightExpansionSchema='ngs.npc-portrait-eight-way.v2';
 export const sixExpansionSchema='ngs.npc-portrait-six-way.v1';

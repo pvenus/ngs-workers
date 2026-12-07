@@ -156,7 +156,7 @@ export function createPortraitRenderer(config){
   if(!exact(input,[...base,...(eight?['generationId']:[]),...(ref?['reference']:[]),...(direction?['direction']:[]),...(styled?['imageStyle','posePreset']:[])])||
      (styled&&(!ref||!(input.imageStyle==='pixel-sprite.v1'&&['idle','combat'].includes(input.posePreset)||
       input.imageStyle==='original-portrait.v1'&&input.posePreset==='combat'&&!direction||
-      modern&&input.imageStyle==='named-portrait.v1'&&/^[a-z0-9][a-z0-9_-]{0,47}$/u.test(input.posePreset)&&!direction||eight)))||
+      modern&&input.imageStyle==='named-portrait'&&/^[a-z0-9][a-z0-9_-]{0,47}$/u.test(input.posePreset)&&!direction||eight)))||
      (direction&&(!ref||!['n','ne','e','se','s','sw','w','nw',...(prodPixel?['center']:[])].includes(direction)))||
      (ref&&(!exact(ref,['assetId','sha256','base64'])||typeof ref.base64!=='string'||!(/^[a-f0-9]{64}$/).test(ref.sha256)||ref.assetId!==ref.sha256+'.png'))||
      !exact(input.character,['npcId','slug','name','role','actId','chapterId'])||

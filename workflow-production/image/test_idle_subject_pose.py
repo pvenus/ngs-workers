@@ -10,7 +10,7 @@ class IdleSubjectPromptTests(unittest.TestCase):
         for art, pose in [('Weasel with four paws and tail', 'Natural low crouch'),
                           ('Human in a robe', 'Relaxed upright pose'),
                           ('Small hovering light', 'Hold shape just off ground')]:
-            for style in ['', 'named-portrait.v1', 'pixel-sprite.v1']:
+            for style in ['', 'named-portrait', 'pixel-sprite.v1']:
                 with self.subTest(art=art, style=style):
                     value = api['prompt']({'character': {'name': 'NPC'}, 'reference': {},
                         'artDirection': art, 'poseDirection': pose, 'imageStyle': style, 'posePreset': 'idle'}, None, {})

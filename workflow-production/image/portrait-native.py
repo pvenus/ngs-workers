@@ -495,7 +495,7 @@ def prompt(data, pairs, direction_views):
                         "Keep the same pose, age, face, proportions, outfit, colors and carried objects. "
                         "Respect rear occlusion and never put front features on the back. Preserve the full resolution "
                         "and original drawing style, no pixel art or stylization change, transparent background. ")
-        elif data.get("imageStyle") == "named-portrait.v1":
+        elif data.get("imageStyle") == "named-portrait":
             guidance = ("Render one new original full-body NPC pose reference on a transparent background. "
                         "Preserve the reference's recognizable identity, anatomy, silhouette, markings and palette. "
                         "Use the original art direction for identity and visual style only, not its background or original pose. "
@@ -1800,7 +1800,7 @@ def run(session, call, path, expected):
         if styled:
             pixel = data.get("imageStyle") == "pixel-sprite.v1" and data.get("posePreset") in ("idle", "combat")
             original = modern and data.get("imageStyle") == "original-portrait.v1" and data.get("posePreset") == "combat" and "direction" not in data
-            named = (modern and data.get("imageStyle") == "named-portrait.v1" and "direction" not in data and
+            named = (modern and data.get("imageStyle") == "named-portrait" and "direction" not in data and
                      isinstance(data.get("posePreset"), str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,47}", data["posePreset"]))
             prod_pixel = modern and data.get("imageStyle") == "production-pixel.v1"
             eight = (modern and (data.get("imageStyle") in ("original-eight-way.v1", "direction-repair.v1") or prod_pixel) and

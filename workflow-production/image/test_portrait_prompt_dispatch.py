@@ -17,7 +17,7 @@ class PromptDispatch(unittest.TestCase):
         class Session:
             stopped=Event()
         base={"character":{},"artDirection":"Preserve art","poseDirection":"Standing"}
-        for extra in ({},{"reference":{},"imageStyle":"named-portrait.v1","posePreset":"portrait"},
+        for extra in ({},{"reference":{},"imageStyle":"named-portrait","posePreset":"portrait"},
                       {"reference":{},"direction":"n","generationId":"request.official."+"1"*64,
                        "imageStyle":"original-eight-way.v1","posePreset":"standard-idle"}):
             with self.subTest(extra=extra),patch.object(native,"bind",return_value=(None,None,None,None,{"n":"north"},None,None)):

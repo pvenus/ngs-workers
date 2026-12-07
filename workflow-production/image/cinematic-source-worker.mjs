@@ -1,6 +1,5 @@
-import {productionSchema} from './portrait-production-contract.mjs';
 import {eightType,eightSchema,eightInputs,eightInput,eightRef,validateEight} from './portrait-eight-contract.mjs';
-import {namedPortraitType,namedPortraitSchema,namedPortraitDirectSchema,namedPortraitAutoSchema,namedPortraitIsDirect,namedPortraitTask,namedPortraitInput,namedPortraitFieldsFor,namedPortraitWorkerKey,namedPortraitRef} from './named-portrait-contract.mjs';
+import {namedPortraitType,namedPortraitAddSchema,namedPortraitTask,namedPortraitInput,namedPortraitAddFields,namedPortraitWorkerKey,namedPortraitRef} from './named-portrait-contract.mjs';
 import {backgroundQhdBytes,isBackgroundStill} from './background-qhd.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 /** Official cinematic source lane. Native ImageGen output, no video generation. */
@@ -50,7 +49,7 @@ export function uiPng(raw){
 }
 const sourceProfiles=Object.freeze({
  [eightType]:{type:eightType,schema:eightSchema,eight:true},
- [namedPortraitType]:{type:namedPortraitType,schema:namedPortraitSchema,key:namedPortraitTask,named:true},
+ [namedPortraitType]:{type:namedPortraitType,schema:namedPortraitAddSchema,key:namedPortraitTask,named:true},
  [uiGen]:{type:uiGen,schema:'ngs.ui-asset-generate.v1',key:'ui_asset_generate',ui:true},
  [sourceType]:{type:sourceType,schema:sourceSchema,key:sourceKey,collection:'sources'},
  [backgroundCineOperation]:{type:backgroundChainType,schema:backgroundChainSchema,key:chainKeys[0],collection:'backgrounds',chain:1},
@@ -217,14 +216,10 @@ function nextNamed(dbPath){
   protectSchema(db);
   return db.prepare(`SELECT t.task_id AS taskId,t.official_request_id AS officialRequestId
    FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
-   WHERE r.state='planned' AND r.reason IS NULL AND r.request_type=? AND r.schema_version IN (?,?,?,?)
+   WHERE r.state='planned' AND r.reason IS NULL AND r.request_type=? AND r.schema_version=?
    AND t.task_type=? AND t.task_key=? AND t.worker_type='image' AND t.result_ref IS NULL AND ${workflowTaskEligibleSql(db,'t')}
-   AND ((r.schema_version IN (?,?) AND t.depends_on_task_id IS NULL) OR (r.schema_version NOT IN (?,?) AND EXISTS(
-    SELECT 1 FROM workflow_tasks p WHERE p.task_id=t.depends_on_task_id AND p.official_request_id=t.official_request_id
-    AND p.task_key='planning_add' AND p.status='completed')))
-   ORDER BY r.registered_at,t.official_request_id LIMIT 1`)
-   .get(namedPortraitType,namedPortraitSchema,productionSchema,namedPortraitDirectSchema,namedPortraitAutoSchema,namedPortraitType,namedPortraitTask,
-    namedPortraitDirectSchema,namedPortraitAutoSchema,namedPortraitDirectSchema,namedPortraitAutoSchema)??null;
+   AND t.depends_on_task_id IS NULL ORDER BY r.registered_at,t.official_request_id LIMIT 1`)
+   .get(namedPortraitType,namedPortraitAddSchema,namedPortraitType,namedPortraitTask)??null;
  }finally{db.close();}
 }
 export function nextCinematicSourceFromPath(dbPath,operation=sourceType){
@@ -262,9 +257,9 @@ function tx(db,fn){
 function candidate(db,t,stamp){
  const running=stamp!==undefined;
  const row=db.prepare(`SELECT t.*,r.payload,r.payload_sha256,r.registered_at
-  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${t.profile.named?scope.replace('r.schema_version=?','r.schema_version IN (?,?,?,?)'):t.profile.chain===2?scope.replace('r.schema_version=?','r.schema_version IN (?,?)'):scope}
+  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) WHERE ${t.profile.chain===2?scope.replace('r.schema_version=?','r.schema_version IN (?,?)'):scope}
   AND t.task_id=? AND t.official_request_id=? AND ${running?"t.status='running' AND t.updated_at=?":workflowTaskEligibleSql(db,'t')}`)
-  .get(...(t.profile.named?[projectId,t.profile.type,t.profile.schema,productionSchema,namedPortraitDirectSchema,namedPortraitAutoSchema,workerType,t.profile.type,t.profile.key]:t.profile.chain===2?[projectId,t.profile.type,t.profile.schema,chainV2Schema,workerType,t.profile.type,t.profile.key]:args(t.profile)),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
+  .get(...(t.profile.chain===2?[projectId,t.profile.type,t.profile.schema,chainV2Schema,workerType,t.profile.type,t.profile.key]:args(t.profile)),t.taskId,t.officialRequestId,...(running?[stamp]:[]));
  if(!row)return null;
  const p=JSON.parse(row.payload),background=Boolean(t.profile.chain||t.profile.v2);
  if(t.profile.eight){
@@ -275,15 +270,15 @@ function candidate(db,t,stamp){
  }
  let parentSha256=null;
  const split=t.profile.vision||p.schemaVersion===chainV2Schema&&Object.hasOwn(p,'spiritualRequirements');
- const fields=t.profile.named?namedPortraitFieldsFor(p.schemaVersion):t.profile.ui?uiInputKeys:background?[...Object.keys(backgroundLims),...(split?['spiritualRequirements']:[])]:[...inputKeys,...(Object.hasOwn(p,'references')?['references']:[])];
+ const fields=t.profile.named?namedPortraitAddFields:t.profile.ui?uiInputKeys:background?[...Object.keys(backgroundLims),...(split?['spiritualRequirements']:[])]:[...inputKeys,...(Object.hasOwn(p,'references')?['references']:[])];
  const valid=t.profile.named?namedPortraitInput:t.profile.ui?uiInput:background?validBackground:validCinematicSource;
  const v2=t.profile.vision||p.schemaVersion===chainV2Schema;
  const referenceKeys=v2&&Object.hasOwn(p,'sourceSceneSha256')?['sourceSceneSha256']:[];
- require(exact(p,['schemaVersion','projectId',...fields,...referenceKeys])&&(!referenceKeys.length||digest(p.sourceSceneSha256))&&(p.schemaVersion===t.profile.schema||t.profile.chain===2&&v2||t.profile.named&&[productionSchema,namedPortraitDirectSchema,namedPortraitAutoSchema].includes(p.schemaVersion))&&p.projectId===projectId&&
+ require(exact(p,['schemaVersion','projectId',...fields,...referenceKeys])&&(!referenceKeys.length||digest(p.sourceSceneSha256))&&(p.schemaVersion===t.profile.schema||t.profile.chain===2&&v2)&&p.projectId===projectId&&
   canonical(p)===row.payload&&sha(row.payload)===row.payload_sha256);
  const input=Object.fromEntries(fields.map(k=>[k,p[k]]));
  const taskInput=v2?{...input,sourceSceneSha256:p.sourceSceneSha256??null}:input;
- require((t.profile.named?valid(input,p.schemaVersion):valid(input))&&canonical(taskInput)===row.task_input);
+ require((t.profile.named?valid(input):valid(input))&&canonical(taskInput)===row.task_input);
  const tasks=db.prepare(`SELECT task_id,task_key,task_type,worker_type,task_input,depends_on_task_id,status,result_ref FROM workflow_tasks
   WHERE official_request_id=? AND (?=0 OR task_key IN ('planning_add','npc_portrait_add')) LIMIT 5`).all(t.officialRequestId,Number(Boolean(t.profile.named)));
  if(v2){
@@ -306,17 +301,8 @@ function candidate(db,t,stamp){
     q.depends_on_task_id===(i?id(chainKeys[i-1]):null)&&
     (i>=t.profile.chain-1||q.status==='completed');
   }));
- }else if(t.profile.named){
-  if(namedPortraitIsDirect(p.schemaVersion)){
-   require(tasks.length===1&&tasks[0].task_id===t.taskId&&row.depends_on_task_id===null);
-  }else{
-   const parent=tasks.find(v=>v.task_key==='planning_add');
-   require(tasks.length===2&&parent?.task_id===taskIdFor(t.officialRequestId,{key:'planning_add'})&&
-    parent.task_type==='npc.planning.add'&&parent.worker_type==='document'&&parent.status==='completed'&&
-    row.depends_on_task_id===parent.task_id);
-  }
  }else require(tasks.length===1&&tasks[0].task_id===t.taskId&&row.depends_on_task_id===null);
- return {input,row,v2,parentSha256,sourceSceneSha256:p.sourceSceneSha256??null,direct:namedPortraitIsDirect(p.schemaVersion),autoKey:p.schemaVersion===namedPortraitAutoSchema};
+ return {input,row,v2,parentSha256,sourceSceneSha256:p.sourceSceneSha256??null};
 }
 function claimSource(db,t){
  require(official(t.officialRequestId)&&t.taskId===taskIdFor(t.officialRequestId,t.profile));
@@ -495,7 +481,7 @@ export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,re
   const {input,claim}=found;
   let stage='read',sent=false;
   try{
-   const folderKey=named&&found.autoKey?namedPortraitWorkerKey(taskId):undefined;
+   const folderKey=named?namedPortraitWorkerKey(taskId):undefined;
    const bound=await pds.readUiAsset(operation,claim,signal,folderKey);
    let artifact;
    if(eight){
@@ -511,13 +497,13 @@ export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,re
     artifact={basis,sha256:sha(png),base64:png.toString('base64')};
    }else if(named){
     const {basis,character,artDirection,reference,poseDirection,...fields}=bound??{};
-    require(namedPortraitInput(fields)&&canonical(fields)===canonical(folderKey===undefined?input:{...input,key:folderKey})&&/^[a-f0-9]{64}$/u.test(basis??'')&&
+    require(canonical(fields)===canonical({...input,key:folderKey})&&/^[a-f0-9]{64}$/u.test(basis??'')&&
      character?.npcId===input.npcId&&typeof artDirection==='string'&&typeof poseDirection==='string'&&poseDirection.trim()&&
-     (!found.direct||poseDirection===input.requirements)&&typeof reference?.base64==='string'&&
+     poseDirection===input.requirements&&typeof reference?.base64==='string'&&
      /^[a-f0-9]{64}$/u.test(reference.sha256??'')&&sha(Buffer.from(reference.base64,'base64'))===reference.sha256,
      'NPC_NAMED_PORTRAIT_INPUT_MISMATCH');
     stage='render';
-    const png=await render({character,artDirection,poseDirection,reference,imageStyle:'named-portrait.v1',posePreset:folderKey??input.key},{signal});
+    const png=await render({character,artDirection,poseDirection,reference,imageStyle:'named-portrait',posePreset:folderKey},{signal});
     sourceGeometry(png);
     artifact={basis,sha256:sha(png),base64:png.toString('base64')};
    }else{
@@ -530,7 +516,7 @@ export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,re
    signal?.throwIfAborted();
    stage='publish';
    sent=true;
-   const ref=eight?eightRef(input):named?namedPortraitRef(folderKey===undefined?input:{...input,key:folderKey}):projectId+'/ui/assets/'+officialRequestId+'/manifest.json';
+   const ref=eight?eightRef(input):named?namedPortraitRef({...input,key:folderKey}):projectId+'/ui/assets/'+officialRequestId+'/manifest.json';
    const response=await pds.publishUiAsset(operation,claim,artifact,folderKey);
    require(validAck(response,ref),'UI_ASSET_PUBLISH_UNCONFIRMED');
    return {state:'completed',taskId,resultRef:ref};

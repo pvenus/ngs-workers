@@ -27,7 +27,7 @@ const chainPath=Object.freeze({
  'background.vision.workflow.spiritual':backgroundSourcePath+'-spiritual',
  'background.pixel.workflow.draft':backgroundSourcePath+'-pixel-draft'
 });
-const uiRoutes=Object.freeze({'npc.portrait.eight-way':{path:'/v1/npcs/ownership/workflow-portrait-eight-way',schema:'workflow.npc-portrait-eight-way.v1'},'npc.portrait.add':{path:'/v1/npcs/ownership/workflow-portrait-add',schema:'workflow.npc-portrait-add.v1'},'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
+const uiRoutes=Object.freeze({'npc.portrait.eight-way':{path:'/v1/npcs/ownership/workflow-portrait-eight-way',schema:'workflow.npc-portrait-eight-way.v1'},'npc.portrait.add':{path:'/v1/npcs/ownership/workflow-portrait-add',schema:'workflow.npc-portrait-add'},'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
 const routes={...uiRoutes,
  'npc.animation.spritesheet.frame.redraw.render':{path:spriteRedrawPath,schema:'workflow.npc-spritesheet-frame-redraw.v1'},
  'npc.animation.spritesheet.render':{path:npcSpritesheetPath,schema:'workflow.npc-spritesheet-write.v1'},...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),

@@ -273,35 +273,17 @@ assert r["code"]==0
  assert.equal(r.status,0,r.stderr);
 });
 
-test('named portrait sends one referenced render and leaves completion to PDS',async t=>{
- const fields={npcId:'npc.fixture',key:'combat',name:'전투',requirements:'대표 복장을 유지하고 낮게 검을 든 방어 자세'};
- const f=fixture(t),operation='npc.portrait.add',key='npc_portrait_add',schema='ngs.npc-portrait-add.v1';
- const id='workflow.task.'+sha(canonical([officialRequestId,key])),payload=canonical({schemaVersion:schema,projectId:'binari',...fields});
- f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(operation,schema,payload,sha(payload));
- f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?').run(id,key,operation,canonical(fields));
- const doc='workflow.task.'+sha(canonical([officialRequestId,'planning_add']));
- f.db.prepare("INSERT INTO workflow_tasks VALUES(?,?,'planning_add','npc.planning.add','document','{}',NULL,2,NULL,'completed',0,NULL,NULL)").run(doc,officialRequestId);
- f.db.prepare('UPDATE workflow_tasks SET depends_on_task_id=? WHERE task_id=?').run(doc,id);
- const ref='binari/npcs/npc.fixture/assets/portraits/combat/image.png',basis='d'.repeat(64);
- const reference={assetId:sha(png)+'.png',sha256:sha(png),base64:png.toString('base64')};
- const character={npcId:fields.npcId},artDirection='현재 대표 기획';
- let rendered=0;
- const pds={capability:async(_s,kind)=>kind===operation,readUiAsset:async(kind,claim)=>{
-  assert.equal(kind,operation);assert.equal(claim.taskId,id);
-  return {...fields,character,artDirection,reference,basis,poseDirection:'기획 문서 본문'};
- },publishUiAsset:async(kind,claim,artifact)=>{
-  assert.equal(f.state().status,'running');
-  assert.equal(kind,operation);assert.equal(claim.taskId,id);
-  assert.deepEqual(artifact,{basis,sha256:sha(png),base64:reference.base64});
-  f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?,portrait_read_owner_pid=NULL").run(ref);
-  return {ok:true,resultRef:ref};
- }};
- const result=await imageTick({...f,mode:'run',pds,render:async data=>{
-  rendered++;assert.deepEqual(data,{character,artDirection,reference,poseDirection:'기획 문서 본문',imageStyle:'named-portrait.v1',posePreset:'combat'});
-  return png;
- }},{check:safeCheck});
- assert.deepEqual(result,{state:'completed',taskId:id,resultRef:ref});
- assert.equal(rendered,1);
+test('retired named portrait versions never reach PDS or image generation',async t=>{
+ for(let v=1;v<=4;v++){
+  const f=fixture(t),operation='npc.portrait.add',key='npc_portrait_add',schema='ngs.npc-portrait-add.v'+v;
+  const input={npcId:'npc.fixture',...(v===4?{}:{key:'quiet'}),name:'차분',requirements:'같은 요청'};
+  const id='workflow.task.'+sha(canonical([officialRequestId,key])),payload=canonical({schemaVersion:schema,projectId:'binari',...input});
+  f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(operation,schema,payload,sha(payload));
+  f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?').run(id,key,operation,canonical(input));
+  const fail=async()=>{assert.fail('retired worker made a live call');};
+  await imageTick({...f,mode:'run',pds:{capability:async()=>true,readUiAsset:fail,publishUiAsset:fail},render:fail},{check:safeCheck});
+  assert.equal(f.state().status,'pending');
+ }
 });
 
 test('eight-way worker renders one original with the exact pinned source and acknowledges PDS publication',async t=>{
@@ -326,28 +308,6 @@ test('eight-way worker renders one original with the exact pinned source and ack
   assert.equal(data.direction,input.direction);assert.equal(data.generationId,officialRequestId);return png;
  }},{check:safeCheck});
  assert.deepEqual(result,{state:'completed',taskId:id,resultRef});assert.equal(calls,1);
-});
-
-test('direct named portrait dispatches without a document and renders the exact approved pose text',async t=>{
- const input={npcId:'npc.fixture',key:'direct-focus',name:'집중',requirements:'대표 의복을 유지하고 고개를 옆으로 돌립니다.'};
- const f=fixture(t),operation='npc.portrait.add',key='npc_portrait_add',schema='ngs.npc-portrait-add.v3';
- const rid='workflow.task.'+sha(canonical([officialRequestId,key])),
-  payload=canonical({schemaVersion:schema,projectId:'binari',...input});
- f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(operation,schema,payload,sha(payload));
- f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?,depends_on_task_id=NULL').run(rid,key,operation,canonical(input));
- const reference={assetId:sha(png)+'.png',sha256:sha(png),base64:png.toString('base64')};
- const resultRef='binari/npcs/npc.fixture/assets/portraits/direct-focus/image.png';
- let rendered=0;
- const pds={capability:async(_s,k)=>k===operation,readUiAsset:async()=>({...input,character:{npcId:input.npcId},
-  artDirection:'먹과 한지 질감',poseDirection:input.requirements,reference,basis:'d'.repeat(64)}),publishUiAsset:async()=>{
-   f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?,portrait_read_owner_pid=NULL").run(resultRef);
-   return {ok:true,resultRef};
- }};
- assert.deepEqual(await imageTick({...f,mode:'run',pds,render:async data=>{
-  rendered++;assert.equal(data.poseDirection,input.requirements);return png;
- }},{check:safeCheck}),{state:'completed',taskId:rid,resultRef});
- assert.equal(rendered,1);
- assert.equal(f.db.prepare("SELECT count(*) n FROM workflow_tasks WHERE worker_type='document'").get().n,0);
 });
 
 test('v2 pins the selected scene and gives spiritual and pixel independent copies of the original',async t=>{
@@ -632,7 +592,7 @@ sys.stdout.buffer.write(base64.b64decode(result["base64"]))
 });
 
 test('image worker issues one stable key for a keyless named portrait and uses it through read and publish',async t=>{
- const f=fixture(t),operation='npc.portrait.add',stage='npc_portrait_add',schema='ngs.npc-portrait-add.v4';
+ const f=fixture(t),operation='npc.portrait.add',stage='npc_portrait_add',schema='ngs.npc-portrait-add';
  const rid='workflow.task.'+sha(canonical([officialRequestId,stage]));
  const key='np-'+rid.split('.').at(-1).slice(0,40);
  const input={npcId:'npc.fixture',name:'같은 표시 이름',requirements:'같은 옷으로 시선만 변경'};
