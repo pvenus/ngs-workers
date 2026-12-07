@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
-import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,nativeGrid,pngSheetShape,packV2vReferenceSheet,upscaleV2vSpritesheet,upscaleSpriteRgba4x} from '../postprocess/npc-spritesheet-layout.mjs';
+import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,nativeGrid,pngSheetShape,packV2vReferenceSheet,normalizeV2vOutput,upscaleV2vSpritesheet,upscaleSpriteRgba4x} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
 
@@ -232,12 +232,13 @@ test('V2V worker pins both references; one 4x task consumes only its direction',
  const inputPds={readNpcSpritesheet:async()=>({...payload,direction:'nw',variants:['quarter'],referenceSha256:refSha,
   reference:{referencePath:'npcs/npc.seojin/assets/portraits/center.png',sha256:refSha,direction:'center',stage:'original'},v2vFrames}),
  readNpcSpritesheetAsset:async(claim,signal,index)=>index===undefined?reference:available[indices.indexOf(index)]};
- const generated=placeholder(1024,1024);
+ const generated=placeholder(1024,1024),providerNative=placeholder(1254,1254);
  assert.equal(db.prepare('SELECT COUNT(*) AS count from workflow_tasks').get().count,16);
  const failed=await runSpritePostprocess({dbPath,taskId:id('se','quarter','split'),officialRequestId:oid,checkpointRoot,stage:'split'});
  assert.equal(failed.state,'not_claimable');
  const render=await runNpcSpritesheetFromPath({dbPath,taskId:id('nw','quarter'),officialRequestId:oid,checkpointRoot,
   pds:inputPds,packV2v:async frames=>{assert.deepEqual(frames,available);return generated;},
+  normalizeV2v:async raw=>{assert.deepEqual(raw,providerNative);return generated;},
   renderSpriteSheet:async input=>{
    assert.equal(input.motionReference.sha256,sha(generated));
    assert.equal(input.reference.sha256,refSha);
@@ -245,7 +246,7 @@ test('V2V worker pins both references; one 4x task consumes only its direction',
    assert.equal(input.direction,'nw');
    assert.equal(input.v2vItemId,payload.v2vItemId);
    assert.equal('motionPrompt' in input,false);
-   return generated;
+   return providerNative;
   }});
  assert.equal(render.state,'completed');
  assert.equal(nextSpritePostprocess(dbPath,{scale:false}).taskId,id('nw','quarter','split'));
@@ -293,4 +294,29 @@ test('real FFmpeg motion-sheet packing and 4x per-frame PNG output preserve orde
  assert.deepEqual(pngSheetShape(results[0]),{width:16,height:16});
  assert.equal(decode(results[0])[0],0);
  assert.equal(decode(results[15])[0],225);
+});
+
+test('a provider-native 1254px square becomes an ordered 1024px transparent edit before 4x',async t=>{
+ const ffmpeg='/opt/homebrew/bin/ffmpeg';
+ try{statSync(ffmpeg);}catch{t.skip('FFmpeg is not installed in the deployment path');return;}
+ const {execFileSync}=await import('node:child_process');
+ const n=1254,raw=Buffer.alloc(n*n*4);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const p=(y*n+x)*4,c=Math.floor(4*y/n)*4+Math.floor(4*x/n);
+  const inside=(x*4/n)%1>.17&&(x*4/n)%1<.83&&(y*4/n)%1>.17&&(y*4/n)%1<.83;
+  raw[p]=inside?15*c:249;raw[p+1]=inside?17:255;raw[p+3]=inside?255:0;
+ }
+ const input=execFileSync(ffmpeg,['-v','error','-f','rawvideo','-pixel_format','rgba','-video_size','1254x1254','-i','pipe:0','-frames:v','1','-threads','1','-f','image2pipe','-vcodec','png','pipe:1'],{input:raw,maxBuffer:8*1024*1024});
+ const plate=await normalizeV2vOutput(input);
+ assert.deepEqual(pngSheetShape(plate),{width:1024,height:1024});
+ const frames=await upscaleV2vSpritesheet(plate);
+ assert.equal(frames.length,16);
+ for(let i=0;i<16;i++){
+  const f=frames[i];
+  assert.deepEqual(pngSheetShape(f),{width:1024,height:1024});
+  const pixel=execFileSync(ffmpeg,['-v','error','-i','pipe:0','-frames:v','1','-threads','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],{input:f,maxBuffer:8*1024*1024});
+  assert.deepEqual([...pixel.subarray(0,4)],[0,0,0,0]);
+  const center=4*(1024*512+512);
+  assert.deepEqual([...pixel.subarray(center,center+4)],[15*i,17,0,255]);
+ }
 });

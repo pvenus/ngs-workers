@@ -1,11 +1,11 @@
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
 import {hex,need,validRawPng} from './npc-spritesheet-checkpoint.mjs';
-import {packV2vReferenceSheet,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
+import {normalizeV2vOutput,packV2vReferenceSheet,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {nextSprite,runSprite} from './npc-spritesheet-tasks.mjs';
 export {npcSpritesheetOperation,spriteDirections} from './npc-spritesheet-tasks.mjs';
 export const nextNpcSpritesheetFromPath=dbPath=>nextSprite(dbPath);
-export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=packV2vReferenceSheet,signal,...options}){
+export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=packV2vReferenceSheet,normalizeV2v=normalizeV2vOutput,signal,...options}){
  return runSprite({...options,signal,perform:async({input,claim,checkpoint})=>{
   try{return (await checkpoint.read(claim,input)).reference;}catch(error){if(error.code!=='ENOENT')throw error;}
   const basis=await pds.readNpcSpritesheet(claim,signal).catch(()=>{throw Error('NPC_SPRITESHEET_REFERENCE_READ_FAILED');});
@@ -41,6 +41,11 @@ export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=p
   }
   const raw=await renderSpriteSheet({npcId:input.npcId,...motionSource,direction:input.direction,
    referenceDirection:reference.direction,variant,reference:asset(ref)},{signal});
-  return checkpoint.put(claim,input,referenceSha256,raw,signal);
+  const rendered=v2v?await normalizeV2v(raw,{signal}):raw;
+  if(v2v){
+   const {width,height}=pngSheetShape(rendered);
+   need(width===1024&&height===1024,'NPC_SPRITESHEET_V2V_NORMALIZE_OUTPUT_INVALID');
+  }
+  return checkpoint.put(claim,input,referenceSha256,rendered,signal);
  }});
 }

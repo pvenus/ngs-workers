@@ -129,6 +129,42 @@ export async function packV2vReferenceSheet(frames,{signal,ffmpeg='/opt/homebrew
  }finally{await rm(d,{recursive:true,force:true});}
 }
 
+// The generator returns a provider-native square (often 1254 px).
+// Normalize the complete edit without shifting or individually cropping poses.
+export const v2vRolloutGeometry=Object.freeze(nativeGrid(1024,1024));
+export function normalizeV2vRgba(bytes,w,h,geometry=v2vRolloutGeometry){
+ if(!Buffer.isBuffer(bytes)||!Number.isInteger(w)||w<4||w!==h||bytes.length!==w*h*4||
+    geometry.width!==1024||geometry.height!==1024)throw bad('V2V_NORMALIZE_INPUT_INVALID');
+ if(w===1024)return bytes;
+ // Resize in straight grid coordinates using premultiplied interpolation.
+ const out=Buffer.alloc(1024*1024*4);
+ const axis=Array.from({length:1024},(_,i)=>{
+  const v=Math.max(0,Math.min(w-1,(i+.5)*w/1024-.5));
+  const lo=Math.floor(v);
+  return [lo,Math.min(lo+1,w-1),v-lo];
+ });
+ for(let y=0;y<1024;y++){
+  const [y0,y1,ty]=axis[y];
+  for(let x=0;x<1024;x++){
+   const [x0,x1,tx]=axis[x];
+   const p00=(y0*w+x0)*4,p10=(y0*w+x1)*4,p01=(y1*w+x0)*4,p11=(y1*w+x1)*4;
+   const a00=bytes[p00+3]*(1-tx)*(1-ty),a10=bytes[p10+3]*tx*(1-ty),
+     a01=bytes[p01+3]*(1-tx)*ty,a11=bytes[p11+3]*tx*ty;
+   const alpha=a00+a10+a01+a11,d=(y*1024+x)*4;
+   if(Math.round(alpha)===0)continue;
+   for(let k=0;k<3;k++)out[d+k]=Math.round((bytes[p00+k]*a00+bytes[p10+k]*a10+bytes[p01+k]*a01+bytes[p11+k]*a11)/alpha);
+   out[d+3]=Math.round(alpha);
+  }
+ }
+ return out;
+}
+export async function normalizeV2vOutput(raw,{signal,ffmpeg}={}){
+ const {width,height}=pngSheetShape(raw);
+ if(width!==height||width<4)throw bad('V2V_NORMALIZE_INPUT_INVALID');
+ if(width===1024)return raw;
+ return packSpritesheet(raw,{signal,ffmpeg,geometry:v2vRolloutGeometry,transform:normalizeV2vRgba});
+}
+
 // Bicubic in premultiplied alpha per sprite, so transparent RGB cannot bleed
 // into edges or across cells. Clamp reconstruction to premultiplied bounds.
 export function upscaleSpriteRgba4x(bytes,w,h){
