@@ -178,15 +178,17 @@ export function createPortraitRenderer(config){
 export function createNpcSpritesheetRenderer(config){
  const pinned=options(config), directions=['n','ne','e','se','s','sw','w','nw'];
  return async (input,{signal}={})=>{
-  const ref=input?.reference;
-  if(!exact(input,['npcId','motionPrompt','direction','referenceDirection','variant','reference'])||
+  const v2v=Object.hasOwn(input??{},'v2vItemId');
+  const validRef=ref=>exact(ref,['assetId','sha256','base64'])&&typeof ref.sha256==='string'&&/^[a-f0-9]{64}$/u.test(ref.sha256)&&
+   ref.assetId===ref.sha256+'.png'&&typeof ref.base64==='string'&&ref.base64.length<=Math.ceil(maxPNG/3)*4;
+  if(!exact(input,['npcId','direction','referenceDirection','variant','reference',...(v2v?['v2vItemId','motionReference']:['motionPrompt'])])||
      typeof input.npcId!=='string'||!/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u.test(input.npcId)||
-     typeof input.motionPrompt!=='string'||!input.motionPrompt.isWellFormed()||!input.motionPrompt.trim()||input.motionPrompt.length>1000||Buffer.byteLength(input.motionPrompt)>2000||
-     !directions.includes(input.direction)||!directions.includes(input.referenceDirection)||
-     input.direction!==input.referenceDirection&&!(input.direction==='e'&&input.referenceDirection==='se')&&!(input.direction==='w'&&input.referenceDirection==='sw')||
-     !['quarter','pixel'].includes(input.variant)||
-     !exact(ref,['assetId','sha256','base64'])||typeof ref.sha256!=='string'||!/^[a-f0-9]{64}$/u.test(ref.sha256)||
-     ref.assetId!==ref.sha256+'.png'||typeof ref.base64!=='string'||ref.base64.length>Math.ceil(maxPNG/3)*4)
+     !directions.includes(input.direction)||!validRef(input.reference)||
+     (v2v?typeof input.v2vItemId!=='string'||!input.v2vItemId||input.referenceDirection!=='center'||input.variant!=='quarter'||!validRef(input.motionReference):
+       typeof input.motionPrompt!=='string'||!input.motionPrompt.isWellFormed()||!input.motionPrompt.trim()||input.motionPrompt.length>1000||Buffer.byteLength(input.motionPrompt)>2000||
+       !directions.includes(input.referenceDirection)||
+       input.direction!==input.referenceDirection&&!(input.direction==='e'&&input.referenceDirection==='se')&&!(input.direction==='w'&&input.referenceDirection==='sw')||
+       !['quarter','pixel'].includes(input.variant)))
    throw fail('WORKFLOW_IMAGE_SPRITESHEET_INPUT_INVALID');
   const raw=await call(pinned,'render-npc-spritesheet',Buffer.from(JSON.stringify(input)),signal);
   if(!raw.subarray(0,8).equals(signature))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');

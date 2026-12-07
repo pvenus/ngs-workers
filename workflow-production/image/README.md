@@ -304,22 +304,22 @@ the spirit lane continues to use the original cinematic detail.
 
 ## NPC SpriteSheet
 
-Local official request `npc.animation.spritesheet` plans a serial chain of eight
-cardinal and diagonal `npc.animation.spritesheet.render` tasks. The Image Worker
-claims one task only after its same-request predecessor is complete. It reads a
-claim-pinned portrait from PDS, uses the established restricted Codex CLI
-ImageGen bridge, then stores the requested quarter and/or pixel sheets through
-PDS. Selecting both renders the two editions serially in the same direction;
-east/west can use southeast/southwest identity input only when PDS explicitly
-binds that fallback. The target pose always uses its own requested facing.
+The one official `npc.animation.spritesheet` request has portrait-and-brief and
+V2V inputs. The portrait-and-brief branch retains its existing directional
+portrait binding and selected presentations. V2V uses the selected animation's
+reduced frames and the selected original representative portrait. PDS snapshots
+16 chronological frame indices, including the first and last, and authorizes
+the worker to retrieve those exact PNGs. The Image Worker assembles one
+aspect-preserving, row-major 4×4 motion reference and edits it with the original
+portrait as identity-only input in one ImageGen call per direction.
 
-Every emitted sheet is RGBA PNG: 20 poses at 320×320 px, five columns and four
-rows. Packing aligns the ground anchor without resampling visual art, rejects
-missing/overlapping frames, and is not the project's downscale or pixel
-postprocessing pipeline. A storage error can replay only identical bytes for
-the exact claim, never trigger a new render to recover an ambiguous publication.
-The owner-private `npc-spritesheet-ready.json` in each Image Worker slot proves
-that the installed worker has the feature and an available layout tool.
+For V2V there are eight independently claimable image tasks, each paired with
+one postprocess task that depends only on its same-direction render. No pixel
+stage is planned. Postprocess cuts the RGBA sheet in order and performs local
+4× premultiplied-alpha bicubic upscaling per cell, not a learned model. The
+published manifest records the source sheet dimensions, scaled frame geometry,
+and `upscaleFactor: 4`. Only the exact task/claim can store the result.
+The owner-private `npc-spritesheet-ready.json` records Image Worker readiness.
 
 ### SpriteSheet single-frame redraw
 

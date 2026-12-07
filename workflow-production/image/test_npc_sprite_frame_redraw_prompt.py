@@ -50,3 +50,20 @@ class SpriteFrameRedrawTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_REDRAW_REFERENCE_INVALID"):
                 references({"current": ref, "previous": None}, Path(directory), digest)
+
+
+class V2vSpritesheetTest(unittest.TestCase):
+    def test_motion_sheet_is_edit_target_portrait_identity_only(self):
+        v2v_prompt = native["npc_spritesheet_prompt"]
+        data = {"npcId": "npc.seojin", "v2vItemId": "v2v.walk", "direction": "se",
+                "referenceDirection": "center", "variant": "quarter", "reference": {}, "motionReference": {}}
+        instruction = v2v_prompt(data)
+        self.assertIn("Edit the first attached image", instruction)
+        self.assertIn("second attached image is solely", instruction)
+        self.assertIn("first and last source poses", instruction)
+        self.assertIn("4x4", instruction)
+        self.assertIn("transparent RGBA PNG", instruction)
+        with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
+            v2v_prompt({**data, "variant": "pixel"})
+        with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
+            v2v_prompt({**data, "referenceDirection": "se"})

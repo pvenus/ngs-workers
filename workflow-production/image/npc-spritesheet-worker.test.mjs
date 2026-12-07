@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
-import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,nativeGrid,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
+import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,nativeGrid,pngSheetShape,packV2vReferenceSheet,upscaleV2vSpritesheet,upscaleSpriteRgba4x} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
 
@@ -28,7 +28,7 @@ function fixture(t,payload=request,split=false){
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',1,'npc.animation.spritesheet','binari',?,?,?,NULL)")
   .run(oid,payload.schemaVersion,body,sha(body));
  const add=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id) VALUES(?,?,?,?,?,'pending',?,?)");
- for(const direction of spriteDirections)for(const variant of payload.variants)for(const finish of (split?(variant==='pixel'?[false,'pixel','split']:[false,'split']):[false,true])){
+ for(const direction of spriteDirections)for(const variant of payload.variants??['quarter'])for(const finish of (split?(variant==='pixel'?[false,'pixel','split']:[false,'split']):[false,true])){
   add.run(id(direction,variant,finish),oid,key(direction,variant,finish),finish?'npc.animation.spritesheet.'+(finish===true?'postprocess':finish):npcSpritesheetOperation,
    finish?'postprocess':'image',canonical({...payload,direction,variant}),finish?id(direction,variant,finish==='split'&&variant==='pixel'?'pixel':false):null);
  }
@@ -218,4 +218,79 @@ test('sprite PDS diagnostics preserve safe HTTP rejection, uncertainty, and tran
   e.diagnostic.pdsStatus===409&&e.diagnostic.pdsCode==='PDS_UNRECOGNIZED_RESPONSE');
  reply=[0,null];
  await assert.rejects(publish({},'x',{}),{message:'POSTPROCESS_PDS_TRANSPORT'});
+});
+
+test('V2V worker pins both references; one 4x task consumes only its direction',async t=>{
+ const {variants,motionPrompt,...source}=request;
+ const payload={...source,v2vItemId:'v2v.walk'};
+ const {dbPath,d,db}=fixture(t,payload,true),checkpointRoot=join(d,'checkpoint');
+ const available=Array.from({length:16},(_,i)=>{
+  const frame=placeholder(24,18);frame[60]=i;return frame;
+ });
+ const indices=Array.from({length:16},(_,i)=>i*5);
+ const v2vFrames=available.map((f,i)=>({index:indices[i],sha256:sha(f),width:24,height:18}));
+ const inputPds={readNpcSpritesheet:async()=>({...payload,direction:'nw',variants:['quarter'],referenceSha256:refSha,
+  reference:{referencePath:'npcs/npc.seojin/assets/portraits/center.png',sha256:refSha,direction:'center',stage:'original'},v2vFrames}),
+ readNpcSpritesheetAsset:async(claim,signal,index)=>index===undefined?reference:available[indices.indexOf(index)]};
+ const generated=placeholder(1024,1024);
+ assert.equal(db.prepare('SELECT COUNT(*) AS count from workflow_tasks').get().count,16);
+ const failed=await runSpritePostprocess({dbPath,taskId:id('se','quarter','split'),officialRequestId:oid,checkpointRoot,stage:'split'});
+ assert.equal(failed.state,'not_claimable');
+ const render=await runNpcSpritesheetFromPath({dbPath,taskId:id('nw','quarter'),officialRequestId:oid,checkpointRoot,
+  pds:inputPds,packV2v:async frames=>{assert.deepEqual(frames,available);return generated;},
+  renderSpriteSheet:async input=>{
+   assert.equal(input.motionReference.sha256,sha(generated));
+   assert.equal(input.reference.sha256,refSha);
+   assert.equal(input.referenceDirection,'center');
+   assert.equal(input.direction,'nw');
+   assert.equal(input.v2vItemId,payload.v2vItemId);
+   assert.equal('motionPrompt' in input,false);
+   return generated;
+  }});
+ assert.equal(render.state,'completed');
+ assert.equal(nextSpritePostprocess(dbPath,{scale:false}).taskId,id('nw','quarter','split'));
+ const post=await runSpritePostprocess({dbPath,taskId:id('nw','quarter','split'),officialRequestId:oid,checkpointRoot,stage:'split',
+  upscale:async raw=>{assert.deepEqual(raw,generated);return Array(16).fill(generated);},
+  pds:{publish:async (claim,hash,artifact)=>{
+   assert.equal(hash,refSha);
+   assert.equal(artifact.upscaleFactor,4);
+   assert.equal(artifact.frames.length,16);
+   assert.equal(artifact.width,1024);
+   assert.equal(artifact.sourceWidth,1024);
+   return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/nw/quarter/metadata.json`};
+  }}});
+ assert.equal(post.state,'completed');
+ assert.equal(db.prepare("SELECT count(*) AS n FROM workflow_tasks WHERE status='pending'").get().n,14);
+});
+
+test('V2V local upscale keeps alpha and ignores fully transparent hidden RGB',()=>{
+ const bytes=Buffer.from([255,0,0,255,0,255,0,0]);
+ const out=upscaleSpriteRgba4x(bytes,2,1);
+ assert.equal(out.length,8*4*4);
+ for(let i=0;i<out.length;i+=4)assert.deepEqual([...out.subarray(i,i+3)],out[i+3]?[255,0,0]:[0,0,0]);
+ assert.ok(out.some((n,i)=>i%4===3&&n>0&&n<255));
+});
+
+test('real FFmpeg motion-sheet packing and 4x per-frame PNG output preserve ordered endpoints',async t=>{
+ const ffmpeg='/opt/homebrew/bin/ffmpeg';
+ try{statSync(ffmpeg);}catch{t.skip('FFmpeg is not installed in the deployment path');return;}
+ const {execFileSync}=await import('node:child_process');
+ const encode=(raw,w,h)=>execFileSync(ffmpeg,['-hide_banner','-loglevel','error','-f','rawvideo','-pixel_format','rgba','-video_size',w+'x'+h,'-i','pipe:0','-frames:v','1','-threads','1','-f','image2pipe','-vcodec','png','pipe:1'],{input:raw,maxBuffer:8*1024*1024});
+ const decode=raw=>execFileSync(ffmpeg,['-hide_banner','-loglevel','error','-i','pipe:0','-frames:v','1','-threads','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],{input:raw,maxBuffer:8*1024*1024});
+ const source=Array.from({length:16},(_,i)=>encode(Buffer.from([15*i,17,60,255,15*i,17,60,255]),2,1));
+ const cellMiddle=((128*1024+128)*4);
+ const plate=await packV2vReferenceSheet(source);
+ assert.deepEqual(pngSheetShape(plate),{width:1024,height:1024});
+ const atlas=decode(plate);
+ assert.equal(atlas[cellMiddle],0);
+ assert.equal(atlas[cellMiddle+(768*1024+768)*4],225);
+ const miniature=Buffer.alloc(16*16*4);
+ for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+  const i=(y*16+x)*4;miniature[i]=(Math.floor(y/4)*4+Math.floor(x/4))*15;miniature[i+3]=255;
+ }
+ const results=await upscaleV2vSpritesheet(encode(miniature,16,16));
+ assert.equal(results.length,16);
+ assert.deepEqual(pngSheetShape(results[0]),{width:16,height:16});
+ assert.equal(decode(results[0])[0],0);
+ assert.equal(decode(results[15])[0],225);
 });

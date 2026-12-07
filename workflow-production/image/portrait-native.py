@@ -374,6 +374,14 @@ def bind(path, expected, session):
                               "})).image_url);\n" for ref in refs)
             return path, code.replace("const generated =", inspect + "const generated =", 1)
 
+    class V2vSpriteReferenceRunner(SpriteFrameRedrawRunner):
+        def execution_instruction(self, claim, code):
+            self.checked(claim)
+            return ("Edit the first supplied sprite sheet using the second image solely for character identity. "
+                    "These different roles are intentional. Run the pinned built-in ImageGen cell once without "
+                    "rewriting the prompt. Do not use other sources or tools, retry, or publish. Return the actual "
+                    "PNG path only after verified success. Exact code:\n" + code)
+
     class UiAssetRunner(native.NativeNodeImageRunner):
         def valid_background(self, claim, args):
             return args.get("transparent_background") is True
@@ -390,6 +398,7 @@ def bind(path, expected, session):
     portrait_factory.ui_asset = make_factory(UiAssetRunner)
     portrait_factory.spritesheet = make_factory(SpritesheetReferenceRunner)
     portrait_factory.sprite_frame_redraw = make_factory(SpriteFrameRedrawRunner)
+    portrait_factory.v2v_spritesheet = make_factory(V2vSpriteReferenceRunner)
     full_scene_factory = make_factory(native.NativeNodeImageRunner)
     full_scene_factory.cinematic_reference = make_factory(CinematicReferenceRunner)
     full_scene_factory.layer_reference = make_factory(LayerReferenceRunner)
@@ -1673,6 +1682,21 @@ def npc_spritesheet_prompt(data):
                   "e": "east, side profile facing screen-right", "se": "southeast, front three-quarter facing screen-right",
                   "s": "south, front seen from slightly above", "sw": "southwest, front three-quarter facing screen-left",
                   "w": "west, side profile facing screen-left", "nw": "northwest, rear three-quarter"}
+    if type(data) is dict and "v2vItemId" in data:
+        if (set(data) != {"npcId", "v2vItemId", "direction", "referenceDirection", "variant", "reference", "motionReference"} or
+                not isinstance(data["npcId"], str) or not re.fullmatch(r"(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}", data["npcId"]) or
+                not isinstance(data["v2vItemId"], str) or not data["v2vItemId"] or data["direction"] not in directions or
+                data["referenceDirection"] != "center" or data["variant"] != "quarter"):
+            raise ValueError("IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID")
+        return ("Edit the first attached image, an existing square 4x4 game animation sprite sheet. Retain all 16 poses in order, "
+                "reading left to right then top to bottom. Match the first and last source poses exactly in their respective cells. "
+                "The second attached image is solely the selected original portrait: use it to restore the same character identity, "
+                "facial features, costume colors, rendering style, and equipment; do not include the portrait itself, alter the movement, "
+                "or copy its viewpoint. Preserve the motion sheet's facing (" + directions[data["direction"]] + "), "
+                "timing, silhouette, pose placement and a consistent foot anchor. Restore clean 2D illustration without pixelation. "
+                "Keep the original square, 1024 by 1024 canvas and four equal columns and rows. In each cell fit one complete pose "
+                "without crossing its borders; leave margins, and remove all grids, gutters drawn as lines, numbers, shadows outside "
+                "the character, and scenery. Return one genuine transparent RGBA PNG with all 16 visible sprites.")
     keys = {"npcId", "motionPrompt", "direction", "referenceDirection", "variant", "reference"}
     if (type(data) is not dict or set(data) != keys or
             not isinstance(data["npcId"], str) or
@@ -1835,7 +1859,7 @@ def run(session, call, path, expected):
             factory = full_scene_factory.cinematic_reference
     elif mode == "render-npc-spritesheet":
         instruction = npc_spritesheet_prompt(data)
-        factory = factory.spritesheet
+        factory = factory.v2v_spritesheet if "v2vItemId" in data else factory.spritesheet
     elif mode == "render-npc-spritesheet-frame-redraw":
         instruction = npc_sprite_frame_redraw_prompt(data)
         factory = factory.sprite_frame_redraw
@@ -1888,6 +1912,8 @@ def run(session, call, path, expected):
                            if mode == "render-npc-spritesheet" else data)
         if mode == "render-npc-spritesheet-frame-redraw":
             manifest = npc_sprite_frame_redraw_refs(data, root, digest)
+        elif mode == "render-npc-spritesheet" and "v2vItemId" in data:
+            manifest = npc_sprite_frame_redraw_refs({"current": data["motionReference"], "previous": data["reference"]}, root, digest)
         elif green_prop and "environmentReference" in data:
             manifest = prop_pair_reference(data, root, digest)
         elif mode == "render-cinematic-source" and data.get("referenceContext", {}).get("images"):

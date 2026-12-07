@@ -84,7 +84,7 @@ async function main(){
     const finishReady=Boolean(finish)&&await sequence.ready(stop.signal);
     const npcFinish=renderScale&&nextNpcStage(options.dbPath,'finish');
     const spriteEdit=nextSpriteEdit(options.dbPath);
-    const spriteFinish=renderScale&&nextSpritePostprocess(options.dbPath);
+    const spriteFinish=nextSpritePostprocess(options.dbPath,{scale:Boolean(renderScale)});
     ready=frames||portraits||motion||Boolean(props)||cropReady||effectReady||productionReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;

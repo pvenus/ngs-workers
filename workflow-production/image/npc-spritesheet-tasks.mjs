@@ -39,7 +39,7 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
    need(row.project_id==='binari'&&payload.projectId===row.project_id&&row.schema_version==='ngs.npc-animation-spritesheet.v1'&&
     payload.schemaVersion===row.schema_version&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u.test(payload.npcId??'')&&
     hex.test(row.payload_sha256)&&sha(row.payload)===row.payload_sha256&&canonical(payload)===row.payload&&
-    spriteDirections.includes(direction)&&spriteVariants.includes(variant)&&payload.variants.includes(variant)&&
+    spriteDirections.includes(direction)&&spriteVariants.includes(variant)&&(Object.hasOwn(payload,'v2vItemId')?typeof payload.v2vItemId==='string'&&variant==='quarter'&&['render','split'].includes(stage):Array.isArray(payload.variants)&&payload.variants.includes(variant))&&
     row.task_input===canonical({...payload,direction,variant})&&row.task_key===taskKey(direction,variant,stage)&&
     taskId===taskIdFor(officialRequestId,row.task_key)&&row.depends_on_task_id===(before(variant,stage)?taskIdFor(officialRequestId,taskKey(direction,variant,before(variant,stage))):null));
    const claimStamp=Math.max(Date.now(),row.stamp+1);

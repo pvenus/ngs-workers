@@ -112,3 +112,58 @@ async function framePngs(raw,transform,outputSize,{signal,ffmpeg='/opt/homebrew/
 }
 export const cutSpritesheet=(raw,{geometry,...options}={})=>framePngs(raw,(p,w,h)=>cutSpriteRgba(p,w,h,geometry),(w,h)=>{const g=geometry??sheetGeometryForSize(w,h);return [Math.floor(w/g.columns),Math.floor(h/g.rows)];},options);
 export const translateFrame=async(raw,offset,options)=>(await framePngs(raw,(bytes,w,h)=>[translateFrameRgba(bytes,w,h,offset)],(w,h)=>[w,h],options))[0];
+
+// Source motion plate: preserve the input aspect ratio in each square cell.
+export async function packV2vReferenceSheet(frames,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+ if(!Array.isArray(frames)||frames.length!==16)throw bad('V2V_FRAME_COUNT_INVALID');
+ const d=await mkdtemp(join(tmpdir(),'npc-v2v-reference-'));
+ try{
+  await Promise.all(frames.map((bytes,i)=>writeFile(join(d,'frame-'+i+'.png'),bytes,{flag:'wx',mode:0o600})));
+  const dst=join(d,'4x4.png');
+  await run(ffmpeg,['-nostdin','-v','error','-filter_threads','1','-threads','1','-start_number','0','-i',join(d,'frame-%d.png'),
+   '-vf','format=rgba,scale=256:256:force_original_aspect_ratio=decrease:flags=lanczos,pad=256:256:(ow-iw)/2:(oh-ih)/2:color=black@0,tile=4x4',
+   '-frames:v','1','-pix_fmt','rgba','-threads','1',dst],{signal,timeout:30000,maxBuffer:65536});
+  const result=await readFile(dst), {width,height}=pngSheetShape(result);
+  if(width!==1024||height!==1024)throw bad('V2V_REFERENCE_LAYOUT_INVALID');
+  return result;
+ }finally{await rm(d,{recursive:true,force:true});}
+}
+
+// Bicubic in premultiplied alpha per sprite, so transparent RGB cannot bleed
+// into edges or across cells. Clamp reconstruction to premultiplied bounds.
+export function upscaleSpriteRgba4x(bytes,w,h){
+ if(!Buffer.isBuffer(bytes)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>256||h>256||bytes.length!==w*h*4)throw bad('V2V_UPSCALE_INPUT_INVALID');
+ const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+ const kernel=x=>{x=Math.abs(x);return x<=1?((1.5*x-2.5)*x)*x+1:x<2?((-.5*x+2.5)*x-4)*x+2:0;};
+ const axis=n=>Array.from({length:n*4},(_,i)=>{
+  const center=(i+.5)/4-.5,start=Math.floor(center)-1;
+  return Array.from({length:4},(_,k)=>[clamp(start+k,0,n-1),kernel(center-start-k)]);
+ });
+ const xs=axis(w),ys=axis(h),ow=w*4,out=Buffer.alloc(ow*h*4*4);
+ const horizontal=new Float32Array(ow*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<ow;x++){
+  const p=(y*ow+x)*4;
+  for(const [sx,weight] of xs[x]){
+   const b=(y*w+sx)*4,a=bytes[b+3]*weight;
+   horizontal[p]+=bytes[b]*a/255;horizontal[p+1]+=bytes[b+1]*a/255;horizontal[p+2]+=bytes[b+2]*a/255;horizontal[p+3]+=a;
+  }
+ }
+ for(let y=0;y<h*4;y++)for(let x=0;x<ow;x++){
+  let r=0,g=0,b=0,a=0;
+  for(const [sy,weight] of ys[y]){
+   const p=(sy*ow+x)*4;
+   r+=horizontal[p]*weight;g+=horizontal[p+1]*weight;b+=horizontal[p+2]*weight;a+=horizontal[p+3]*weight;
+  }
+  const d=(y*ow+x)*4,alpha=Math.round(clamp(a,0,255));
+  if(!alpha)continue;
+  out[d]=Math.round(clamp(r/a,0,1)*255);out[d+1]=Math.round(clamp(g/a,0,1)*255);
+  out[d+2]=Math.round(clamp(b/a,0,1)*255);out[d+3]=alpha;
+ }
+ return out;
+}
+export function upscaleV2vSpritesheet(raw,{geometry,...options}={}){
+ const {width,height}=pngSheetShape(raw),g=geometry??nativeGrid(width,height);
+ if(g.columns!==4||g.rows!==4||g.frameCount!==16||width%4!==0||height%4!==0||width!==height||width>1024)
+  throw bad('V2V_UPSCALE_LAYOUT_INVALID');
+ return framePngs(raw,(px,w,h)=>cutSpriteRgba(px,w,h,g).map(cell=>upscaleSpriteRgba4x(cell,w/4,h/4)),(w,h)=>[w,h],options);
+}
