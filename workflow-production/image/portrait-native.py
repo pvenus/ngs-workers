@@ -1163,6 +1163,20 @@ def background_layer_prompt(data):
     )
 
 
+FIRST_SEPARATION_COLOR_POLICY = (
+    "[Top-priority source color lock] Attachment 1, the complete original image, is the only color and lighting authority. "
+    "For retained visible material, keep the original hue, saturation, brightness, local contrast, and shadow and highlight levels "
+    "at the same positions. Keep muted colors muted and deep shadows deep. "
+    "Do not color-grade, white-balance, normalize a layer, boost vibrance or contrast, lift blacks, warm or cool the scene, "
+    "or sharpen edges. The layer does not need to look punchy or well-exposed on its own. "
+    "Only where hidden material must be reconstructed, match colors and lighting to the same material next to it in the original. "
+    "Ignore any color or lighting drift in the other attachments; they only identify already-assigned subjects. "
+    "If notes or master style guidance suggest a different palette or lighting, follow Attachment 1 for color. "
+    "Before delivering, compare the colors of the retained subjects with Attachment 1 in the context of the reassembled scene, "
+    "and correct visible drift without changing layer ownership.\n"
+)
+
+
 def _background_layer_prompt(data):
     fields = {"title", "prompt", "design", "role", "originalSha256"}
     split_role = None
@@ -1308,8 +1322,8 @@ def _background_layer_prompt(data):
             "the house, walls, columns, vegetation, rocks and other props visible in the original. Preserve each shape, placement, "
             "edge and exact ground contact. Do not include pieces of ground or draw new objects; exclude distant mountains and sky."
         )
-        return ("Edit the attached exact original on the fixed full 2560×1440 canvas; do not crop, move, scale or recolor. "
-                + instructions + " Do not split foreground from middle ground. Preserve the source palette, saturation and lighting. "
+        return ("Edit the attached exact original on the fixed full 2560×1440 canvas; do not crop, move, scale or recolor.\n"
+                + FIRST_SEPARATION_COLOR_POLICY + instructions + " Do not split foreground from middle ground. Preserve the source palette, saturation and lighting. "
                 "Use genuine transparent alpha where pixels do not belong to this plate. No grid, captions or guide marks."
                 + ("\n[Observed objects] " + ", ".join(item["kind"]+" at "+item["zone"] for item in architecture_subjects) if architecture_subjects else "")
                 + "\n[Request] " + data["prompt"] +
@@ -1384,8 +1398,8 @@ def _background_layer_prompt(data):
                       "Exclude those subjects, not their pixels. Overlap in coordinates with opaque far scenery is normal. Keep middle objects whole in their original positions. "
                       "Use true alpha outside middle content; do not cut the path or silhouettes along either reference's outline.",
         }[role]
-        return ("첨부한 원본 이미지를 편집해 주세요. Edit attachment 1 into one registered QHD 16:9 depth plate. "
-                "This is separation, not a restyle. Attachment 1 defines the atmosphere: preserve its palette, saturation, "
+        return ("첨부한 원본 이미지를 편집해 주세요. Edit attachment 1 into one registered QHD 16:9 depth plate.\n"
+                + FIRST_SEPARATION_COLOR_POLICY + "This is separation, not a restyle. Attachment 1 defines the atmosphere: preserve its palette, saturation, "
                 "brightness, shadow depth, lighting direction and soft or sharp edges on the visible subjects assigned to this plate. "
                 "Do not brighten, saturate, sharpen, or increase contrast to make this layer read better in isolation. "
                 "Judge the result as a stack: the blended scene should retain the source's mood and relative contrast between depths. "

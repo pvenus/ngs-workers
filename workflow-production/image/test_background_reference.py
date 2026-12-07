@@ -39,6 +39,26 @@ class BackgroundReferenceTest(unittest.TestCase):
         self.assertIn("Do not split foreground from middle ground",prompt)
         self.assertTrue(m.background_layer_transparent(props))
 
+    def test_first_separation_uses_same_source_color_authority_for_all_plates(self):
+        master="# 배경(레이어) 디자인 설계\nUse a warmer, brighter palette."
+        design={"categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc","markdown":master,
+                "sha256":sha256(master.encode()).hexdigest()}
+        pin="a"*64
+        ref={"title":"Front court","prompt":"Emphasize the saturated colors","design":design,
+             "originalSha256":pin,"reference":{"sha256":pin}}
+        for plate in ({"role":"far","depthStage":True,"stagedDepth":True},
+                      {"role":"middle","wholePlate":"whole-ground"},
+                      {"role":"near","wholePlate":"whole-props"}):
+            with self.subTest(plate=plate):
+                prompt=m.background_layer_prompt({**ref,**plate})
+                self.assertIn("the only color and lighting authority",prompt)
+                self.assertIn("Only where hidden material must be reconstructed",prompt)
+                self.assertIn("follow Attachment 1 for color",prompt)
+                self.assertIn("reassembled scene",prompt)
+                self.assertLess(prompt.index("[Top-priority source color lock]"),prompt.index(ref["prompt"]))
+        variant=m.background_layer_prompt({**ref,"role":"far","regenerateDepth":True})
+        self.assertNotIn("[Top-priority source color lock]",variant)
+
     def test_prop_sheet_is_single_edit_with_color_lock(self):
         master="# 배경(레이어) 디자인 설계\nFixture"
         pin="a"*64
