@@ -1476,7 +1476,9 @@ def _background_layer_prompt(data):
                                "Leave sky and everything outside the terrain genuinely transparent.",
         }[split_role]
         return ("Paint a single registered QHD 16:9 PNG from the attached depth source. "
-                "Treat the layer description as composition guidance. Match the visual style and coordinates. "
+                "Treat the layer description as composition guidance. Keep the visible content in its original coordinates. "
+                "Match the reference's exact palette, saturation, exposure, contrast, time of day and brushwork. "
+                "Do not brighten, sharpen, recolor or increase vibrancy; where hidden sky is filled, match adjacent original colors. "
                 "Use shared notes only where relevant to this plate and leave the rest as context for its companion. "
                 "No cropping, checkerboard or text. " + purpose + "\n[Layer notes] " + data["prompt"])
     if panorama:

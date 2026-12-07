@@ -475,3 +475,25 @@ assert result=={'code':25,'blockReason':'source_conflict','blockPrompt':{
     'prompt':observed['args']['prompt'],'plate':'original','transparent':False,'referenceCount':0}},result
 `,native],{stdio:'pipe'});
 });
+
+test('detailed far pair splits the pinned reference into opaque sky and all non-sky, preserving source colors',()=>{
+ const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
+ execFileSync('python3',['-B','-c',String.raw`
+import hashlib,runpy,sys
+m=runpy.run_path(sys.argv[1])
+md='# 배경(레이어) 디자인 설계\n원본.'
+base={'title':'폐가','prompt':'분위기 유지','design':{
+    'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc',
+    'markdown':md,'sha256':hashlib.sha256(md.encode()).hexdigest()
+},'originalSha256':'a'*64,'reference':{'sha256':'a'*64},'stagedSplit':True}
+for id,role,detail,transparent in (
+    ('sky','far','Fill the opaque plate including hidden sky',False),
+    ('distant-scenery','middle','Paint all the non-sky contents',True),
+):
+    payload={**base,'splitRole':id,'role':role}
+    prompt=m['background_layer_prompt'](payload)
+    assert prompt.startswith('첨부한 원본 이미지를 편집해 주세요.')
+    assert detail in prompt and 'exact palette, saturation, exposure' in prompt
+    assert m['background_layer_transparent'](payload) == transparent
+`,native],{stdio:'pipe'});
+});
