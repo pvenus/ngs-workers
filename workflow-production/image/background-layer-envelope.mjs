@@ -27,6 +27,7 @@ const text=(v,max)=>typeof v==='string'&&v===v.trim()&&v.isWellFormed()&&[...v].
 const id=v=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,35}$/u.test(v)&&v!=='original';
 const publicKeys=['schemaVersion','projectId','title','scene','layers'];
 const updateKeys=[...publicKeys,'targetId','expectedRevision'];
+export const replacementIndices=section=>section==='far'?[1,2]:section==='props'?[3]:null;
 const groupedKeys=['depthGroup','reference'];
 export const layerAspectRatios=Object.freeze(['2:1','3:1','4:1']);
 export const backgroundDepthGroups=Object.freeze(['far','near']);
@@ -65,16 +66,18 @@ const imageKeys=['schemaVersion','projectId','parentId','bundleId','masterConcep
 export function validateLayer(type,v,project='binari'){
  const grouped=layerPublicTypes.includes(type)&&(Object.hasOwn(v??{},'depthGroup')||Object.hasOwn(v??{},'reference'));
  const base=type===layerCreateType?publicKeys:type===layerUpdateType?updateKeys:imageKeys;
+ const replacement=Object.hasOwn(v??{},'replaceSection');
+ if(replacement&&(type!==layerUpdateType||v.depthGroup!=='detail-prop-sheet'||!replacementIndices(v.replaceSection)||v.targetId===v.reference?.bundleId))throw Error(layerInvalid);
  const ratio=Object.hasOwn(v??{},'aspectRatio');
  const sceneReference=Object.hasOwn(v??{},'sceneReference');
  if(isGroundPropPipeline(v)&&(!sceneReference||type!==layerCreateType||grouped||ratio))throw Error(layerInvalid);
- const expected=[...base,...(grouped?groupedKeys:[]),...(ratio?['aspectRatio']:[]),...(sceneReference?['sceneReference']:[])];
+ const expected=[...base,...(grouped?groupedKeys:[]),...(ratio?['aspectRatio']:[]),...(sceneReference?['sceneReference']:[]),...(replacement?['replaceSection']:[])];
  if(sceneReference){
   const x=v.sceneReference;
   if(type!==layerCreateType||grouped||ratio||!(isStagedDepthPipeline(v)||isGroundPropPipeline(v))||!exact(x,['bundleId','officialRequestId','sha256','viewpoint'])||
     !setId(x.bundleId)||!layerOfficial(x.officialRequestId)||!layerHash(x.sha256)||!text(x.viewpoint,650))throw Error(layerInvalid);
  }
- if(!layerTypes.includes(type)||!exact(v,expected)||grouped&&(!validGroup(v)||splits(v.depthGroup)&&(type!==layerCreateType||ratio))||ratio&&(!layerAspectRatios.includes(v.aspectRatio)||!grouped&&(type!==layerImageType||v.index===0))||
+ if(!layerTypes.includes(type)||!exact(v,expected)||grouped&&(!validGroup(v)||splits(v.depthGroup)&&((type!==layerCreateType&&!replacement)||ratio))||ratio&&(!layerAspectRatios.includes(v.aspectRatio)||!grouped&&(type!==layerImageType||v.index===0))||
     v.projectId!==project||project!=='binari'||v.schemaVersion!==layerSchemas[type]||!text(v.title,105))throw Error(layerInvalid);
  if(type===layerImageType){
   if(!layerOfficial(v.parentId)||!setId(v.bundleId)||![layerMasterConceptId,visionLayerMasterConceptId].includes(v.masterConceptId)||!layerHash(v.masterSha256)||
@@ -107,6 +110,7 @@ export function validateLayerChildAgainstParent(parentType,parent,child,clientKe
     child.bundleId!==(parentType===layerUpdateType?parent.targetId:layerSetId(child.parentId))||child.title!==parent.title)
   throw Error(layerChildUnauthorized);
  const slot=child.index===0?{id:'original',role:'original',direction:parent.scene}:parent.layers[child.index-1];
+ if(parent.replaceSection&&!replacementIndices(parent.replaceSection).includes(child.index))throw Error(layerChildUnauthorized);
  if(!slot||child.id!==slot.id||child.role!==slot.role||child.direction!==slot.direction)throw Error(layerChildUnauthorized);
  return child;
 }
@@ -123,13 +127,15 @@ const splitSchema=(fields,group,slots=splits(group))=>object({...fields,...group
 const publicSchema=fields=>({anyOf:[object(fields),...([false,true].map(ratio=>object({...fields,...groupFields,layers:{...fields.layers,minItems:1},...(ratio?{aspectRatio:{enum:layerAspectRatios}}:{})}))) ]});
 const freshSchema=(fields,slots)=>object({...fields,layers:{type:'array',minItems:slots.length,maxItems:slots.length,
  prefixItems:slots.map(([id,role])=>object({id:literal(id),role:literal(role),direction:string(650)}))}});
+const updateFields={schemaVersion:literal(layerUpdateSchema),targetId:{type:'string',pattern:'^background[.]layers[.][a-f0-9]{64}$'},expectedRevision:{type:'integer',minimum:1}};
 const sourceFields={projectId:literal('binari'),title:string(105),scene:string(1400),layers:{type:'array',minItems:2,maxItems:6,
  items:object({id:string(36),role:{enum:layerRoles},direction:string(650)})}};
 export const layerJsonSchemas=Object.freeze({
  [layerCreateType]:{anyOf:[freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields,sceneReference:object({...groupFields.reference.properties,viewpoint:string(650)})},stagedDepthSlots),freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields,sceneReference:object({...groupFields.reference.properties,viewpoint:string(650)})},groundPropSlots),...publicSchema({schemaVersion:literal(layerCreateSchema),...sourceFields}).anyOf,...[stagedDepthSlots,...freshSequences].map(slots=>freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},slots)),
   splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},'regenerate-three',groundPropSlots),
   ...['split-six','split-seven','split-seven-far','vision-six','vision-seven','regenerate-three','detail-three','detail-middle-three','detail-prop-sheet'].map(group=>splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},group))]},
- [layerUpdateType]:publicSchema({schemaVersion:literal(layerUpdateSchema),...sourceFields,targetId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},expectedRevision:{type:'integer',minimum:1}}),
+ [layerUpdateType]:{anyOf:[...publicSchema({...updateFields,...sourceFields}).anyOf,
+  freshSchema({...updateFields,...sourceFields,depthGroup:literal('detail-prop-sheet'),reference:groupFields.reference,replaceSection:{enum:['far','props']}},splits('detail-prop-sheet'))]},
  [layerImageType]:object({schemaVersion:literal(layerImageSchema),projectId:literal('binari'),
   parentId:{type:'string',pattern:'^request\\.official\\.[a-f0-9]{64}$'},bundleId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},
   masterConceptId:{enum:[layerMasterConceptId,visionLayerMasterConceptId]},masterSha256:digestSchema,index:{type:'integer',minimum:0,maximum:11},id:string(36),
