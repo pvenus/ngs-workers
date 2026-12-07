@@ -275,6 +275,11 @@ def bind(path, expected, session):
 
         def execution_instruction(self, claim, code):
             self.checked(claim)
+            if claim.get("backgroundSceneContinuation") is True:
+                return ("Use Edit with the attached prior environment as the edit target. Reframe it to the requested next viewpoint; "
+                        "the old framing is not a constraint. Follow the exact ImageGen prompt for which geography to preserve and "
+                        "which new space to reveal. Keep output opaque. Execute the exact cell once and return the verified PNG. "
+                        "Do not substitute sources, modify the prompt, or publish. Exact code:\n" + code)
             if claim.get("backgroundLayerEdit") is True:
                 return ("Edit the attached existing source image for this layer separation. It is the edit target, "
                         "not an inspiration image for a brand-new scene. Omitting source content assigned to other "
@@ -1179,6 +1184,13 @@ def _background_layer_prompt(data):
         if data['adaptiveOriginal'] is not True or data.get('role')!='original' or 'aspectRatio' in data:
             raise ValueError('BACKGROUND_ADAPTIVE_ORIGINAL_INVALID')
         fields.add('adaptiveOriginal')
+    scene_reference = type(data) is dict and "sceneReferenceViewpoint" in data
+    if scene_reference:
+        view=data["sceneReferenceViewpoint"]
+        if (not adaptive or type(data.get("reference")) is not dict or type(view) is not str or
+                not 0<len(view)<=650 or view!=view.strip() or any(ord(c)<32 or c in "\u2028\u2029" for c in view)):
+            raise ValueError("BACKGROUND_SCENE_REFERENCE_INVALID")
+        fields.add("sceneReferenceViewpoint")
     regenerate = type(data) is dict and "regenerateDepth" in data
     if regenerate:
         if data["regenerateDepth"] is not True or data.get("role") not in ("far","middle","near") or vision_role or split_role or adaptive or "depthStage" in data or "aspectRatio" in data:
@@ -1240,7 +1252,7 @@ def _background_layer_prompt(data):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
     role, ref, pin = data["role"], data.get("reference"), data["originalSha256"]
     if (role not in ("original", "far", "middle", "near", "occluder") or
-        (role == "original" and (ref is not None or pin is not None or "reference" in data)) or
+        (role == "original" and (pin is not None or ("reference" in data) != scene_reference)) or
         (role != "original" and (type(ref) is not dict or type(pin) is not str or
          not re.fullmatch(r"[a-f0-9]{64}", pin) or ref.get("sha256") != pin))):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
@@ -1255,6 +1267,17 @@ def _background_layer_prompt(data):
     if not all(type(data[k]) is str and 0 < len(data[k].strip().encode()) <= n
                for k, n in (("title", 480), ("prompt", 12000))):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
+    if scene_reference:
+        return ("Edit the attached environment image into the next view along the same traversable route. "
+                "Reframe and repaint it into one complete opaque QHD 16:9 game background. Do not just crop the old picture or retain its old camera. "
+                "Keep the place recognizable: preserve connected path approach, relative positions of persistent landmarks, shared terrain, light and art direction. "
+                "Use the reference viewpoint to decide where the player/camera stands and looks; use the scene notes for the new framing, visible space and mood. "
+                "Show newly revealed areas when the new view needs them. Do not draw the player character; their position is camera guidance only. "
+                "Keep readable depth and room for the intended route. No labels, UI, stickers, or transparency. "
+                "Depth plates are handled later.\n[Title] " + data["title"] +
+                "\n[Reference viewpoint and looking direction] " + data["sceneReferenceViewpoint"] +
+                "\n[New scene composition request] " + data["prompt"] +
+                "\n[Published master art data, style only]\n" + background_original_style(design["markdown"]))
     if adaptive:
         return ("Draw one complete new opaque QHD 16:9 painterly game environment. This step needs no source, reference PNG, "
                 "output layer, cutout or transparency. If the scene notes mention splitting, alpha or a number of layers, "
@@ -1818,6 +1841,8 @@ def run(session, call, path, expected):
             claim["depthStage"] = depth_reference_mode(data)
         if layer and data.get("stagedSplit") is True:
             claim["backgroundLayerEdit"] = True
+        if layer and "sceneReferenceViewpoint" in data:
+            claim["backgroundSceneContinuation"] = True
         runner, client = factory(root, stopped)
         try:
             raw, proof = runner.generate(claim)

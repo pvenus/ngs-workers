@@ -21,6 +21,24 @@ def fixture():
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',header)+chunk(b'IDAT',body)+chunk(b'IEND',b'')
 def digest(value):return sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 class BackgroundReferenceTest(unittest.TestCase):
+    def test_continuation_uses_viewpoint_without_inheriting_old_composition(self):
+        master="# 배경(레이어) 디자인 설계\nFixture"
+        design={"categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc","markdown":master,
+                "sha256":sha256(master.encode()).hexdigest()}
+        request={"title":"Front court","prompt":"Ritual court fills the middle.","design":design,
+                 "role":"original","originalSha256":None,"adaptiveOriginal":True}
+        self.assertIn("needs no source",m.background_layer_prompt(request))
+        with self.assertRaises(ValueError):
+            m.background_layer_prompt({**request,"sceneReferenceViewpoint":"Inside the gate, face the house."})
+        ref={**request,"sceneReferenceViewpoint":"Inside the gate, face the house.","reference":{"sha256":"a"*64}}
+        prompt=m.background_layer_prompt(ref)
+        self.assertIn("Edit the attached environment image",prompt)
+        self.assertIn("[Reference viewpoint and looking direction] Inside the gate, face the house.",prompt)
+        self.assertIn("[New scene composition request] Ritual court fills the middle.",prompt)
+        self.assertNotIn("needs no source",prompt)
+        self.assertFalse(m.background_layer_transparent(ref))
+
+
     def test_detail_alpha_wording_matches_native_option(self):
         master="# 배경(레이어) 디자인 설계\nTest master"
         pin="a"*64

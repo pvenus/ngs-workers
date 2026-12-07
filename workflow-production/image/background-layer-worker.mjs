@@ -63,7 +63,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.depends_on_task_id===(i?singleId(officialRequestId,independent?0:i-1,stages[independent?0:i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
   const fresh=isFreshLayerPipeline(parent),staged=isStagedDepthPipeline(parent);
-  return {r,single:true,freshOriginal:(fresh||staged)&&i===0,depthStage:(fresh||staged)&&i>=1&&i<=3,stagedDepth:staged&&i>=1&&i<=3,stagedSplit:i>0&&(parent.depthGroup==='split-six'||independent),middleThree:independent&&l.id.startsWith('middle-'),nearThree:nearThree&&l.id.startsWith('near-'),regenerateDepth:i>0&&parent.depthGroup==='regenerate-three',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far','detail-middle-three'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,freshOriginal:(fresh||staged)&&i===0,depthStage:(fresh||staged)&&i>=1&&i<=3,stagedDepth:staged&&i>=1&&i<=3,stagedSplit:i>0&&(parent.depthGroup==='split-six'||independent),middleThree:independent&&l.id.startsWith('middle-'),nearThree:nearThree&&l.id.startsWith('near-'),regenerateDepth:i>0&&parent.depthGroup==='regenerate-three',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,sceneReference:i===0?parent.sceneReference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far','detail-middle-three'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
@@ -196,9 +196,9 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    }
    expect((single||canonical(bound?.input??null)===claimed.r.payload)&&design?.categoryId===p.masterConceptId&&
     design.sha256===p.masterSha256&&typeof design.markdown==='string'&&sha(design.markdown)===design.sha256);
-   const expectedRef=reuse?.sha256??p.originalSha256;
+   const expectedRef=reuse?.sha256??claimed.sceneReference?.sha256??p.originalSha256;
    let referenceBytes;
-   if(p.index||reuse)referenceBytes=readPinnedReference(reference,expectedRef);
+   if(p.index||reuse||claimed.sceneReference)referenceBytes=readPinnedReference(reference,expectedRef);
    else expect(reference===undefined);
    const excludedCount=claimed.depthStage?p.index-1:0;
    if(excludedCount){
@@ -225,6 +225,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     ...(claimed.sharedFar?{sharedFar:true}:{}),
     ...(claimed.farPanorama?{farPanorama:true}:{}),
     ...(claimed.freshOriginal?{adaptiveOriginal:true}:{}),
+    ...(claimed.sceneReference?{sceneReferenceViewpoint:claimed.sceneReference.viewpoint}:{}),
     ...(claimed.depthStage?{depthStage:true}:{}),...(claimed.stagedDepth?{stagedDepth:true}:{}),...(claimed.stagedSplit?{stagedSplit:true}:{}),...(claimed.middleThree?{stagedMiddleThree:true}:{}),...(claimed.nearThree?{stagedNearThree:true}:{}),...(claimed.regenerateDepth?{regenerateDepth:true}:{}),...(excludedCount?{excludedReferences}:{}),
     ...(claimed.vision?{visionRole:p.id}:{}),
     ...(p.aspectRatio?{aspectRatio:p.aspectRatio}:{}),...(reference?{reference}:{})},{signal,...(checkSeparation?{onSeparationPhase:phase}:{})});
@@ -235,7 +236,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    else{
     const {width,height}=backgroundPngShape(png);
     encoded={sha256:sha(png),base64:png.toString('base64')};
-    expect(acceptedGeometry(width,height,p,claimed.farPanorama)&&encoded.sha256!==p.originalSha256&&!excludedReferences?.some(ref=>ref.sha256===encoded.sha256));
+    expect(acceptedGeometry(width,height,p,claimed.farPanorama)&&encoded.sha256!==p.originalSha256&&encoded.sha256!==claimed.sceneReference?.sha256&&!excludedReferences?.some(ref=>ref.sha256===encoded.sha256));
    }
    current();signal?.throwIfAborted();
    if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
