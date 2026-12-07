@@ -220,7 +220,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
     expect(db.prepare('UPDATE workflow_tasks SET blocked_detail=? WHERE task_id=? AND official_request_id=? AND updated_at=?')
      .run(claim.claimStamp+':'+value,taskId,officialRequestId,claim.claimStamp).changes===1);
    }),taskId);
-   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:(claimed.wholePlate||claimed.depthStage||claimed.regenerateDepth)?p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
+   const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:(claimed.propSheet||claimed.wholePlate||claimed.depthStage||claimed.regenerateDepth)?p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
     ...(claimed.wholePlate?{wholePlate:claimed.wholePlate}:{}),...(claimed.propSheet?{propSheet:true}:{}),
     ...(claimed.splitRole?{splitRole:claimed.splitRole}:{}),
     ...(claimed.sharedFar?{sharedFar:true}:{}),
