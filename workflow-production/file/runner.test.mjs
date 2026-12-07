@@ -8,8 +8,8 @@ import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {PlannerStore} from './vendor/planner-f24d23a/planner.mjs';
 import {localPorts,deletePath,heartbeatPath,requestLocalJson} from './local-ports.mjs';
 import {executeOnce,parseArgs,watchOnce,pollOnce} from './runner.mjs';
-import {actorDeleteRoot} from './file-delete-envelope.mjs';
-import {fileDeleteTargetRootFromPath} from './workflow-ready.mjs';
+import {actorDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,fileDeleteRoots} from './file-delete-envelope.mjs';
+import {fileDeleteTargetRootFromPath,nextWorkflowTaskFromPath} from './workflow-ready.mjs';
 
 function setup(t){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'file-worker-runner-'))),dbPath=join(root,'workflow.sqlite');
@@ -194,4 +194,17 @@ test('resident selects an exact Actor delete and uses scoped readiness without a
  }});
  assert.deepEqual(result,{state:'selected'});
  assert.deepEqual(operations,[['GET','/v1/storage/delete-target/actor']]);
+});
+
+test('every registered delete root is polled; layer and assembly deletes reach exact claim',async t=>{
+ const f=setup(t);
+ const observed=[];
+ const r=await pollOnce({dbPath:f.dbPath,pds:localPorts({singleTarget:true}),select(path,scope){
+  if(scope.targetRoot){observed.push(scope.targetRoot);assert.equal(nextWorkflowTaskFromPath(path,scope),null);}
+  return null;
+ }});
+ assert.equal(r.state,'idle');
+ assert.deepEqual(observed,fileDeleteRoots);
+ assert.ok(observed.includes(backgroundLayerDeleteRoot));
+ assert.ok(observed.includes(assemblyPropDeleteRoot));
 });

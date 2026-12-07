@@ -1,4 +1,4 @@
-import {actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot} from './file-delete-envelope.mjs';
+import {fileDeleteRoots} from './file-delete-envelope.mjs';
 import {saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {lstatSync,realpathSync} from 'node:fs';
@@ -45,7 +45,6 @@ export function workflowTaskEligibleSql(db,alias=''){
 // SQLite SET expressions read the old state, and this assignment runs inside the exact claim UPDATE.
 export const workflowTaskRetrySetSql="retry_count=retry_count+CASE WHEN status='failed' THEN 1 ELSE 0 END";
 
-const fileDeleteRoots=Object.freeze(['canonical-files/binari/props','canonical-files/binari/npcs','canonical-files/binari/cinematics/backgrounds','canonical-files/binari/cinematics','canonical-files/binari/cinematics/maps','canonical-files/binari/cinematics/assemblies',actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot]);
 
 /** Candidate discovery is read only; the exact claim transaction is authoritative. */
 export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,predecessorKey,targetRoot=null}){

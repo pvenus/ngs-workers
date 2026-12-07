@@ -24,6 +24,10 @@ const background=/^[a-f0-9]{64}\.(?:png|json)$/u;
 const source=/^request\.official\.[a-f0-9]{64}$/u;
 export const uiTitleDeleteId=id=>typeof id==='string'&&id.length===81&&source.test(id);
 export const cinematicDeleteRoot='canonical-files/binari/cinematics';
+// All consumers, including the resident poller and exact-task preflight, use this same scope list.
+export const fileDeleteRoots=Object.freeze([propDeleteRoot,npcDeleteRoot,backgroundDeleteRoot,cinematicDeleteRoot,
+ mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,
+ motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot]);
 const sourcePath=/^sources\/([a-f0-9]{64})\.(png|json)$/u;
 const sequencePath=/^sequences\/request\.official\.[a-f0-9]{64}$/u;
 export function cinematicSequenceDeleteTarget(path,kind,sourceSha256,sequenceId){
