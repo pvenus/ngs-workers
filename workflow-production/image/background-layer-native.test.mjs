@@ -400,6 +400,8 @@ for p in ({**near,'excludedReferences':[]},{**middle,'excludedReferences':[ref('
 split={k:v for k,v in base.items() if k not in ('stagedDepth','depthStage')}
 def layer(id,role):return fn({**split,'role':role,'splitRole':id,'stagedSplit':True})
 assert 'all the non-sky contents' in layer('distant-scenery','middle')
+assert 'Leave sky and everything outside the terrain genuinely transparent' in layer('distant-scenery','middle')
+assert 'Fill the full canvas with opaque sky' not in layer('distant-scenery','middle')
 assert layer('distant-scenery','middle').startswith('첨부한 원본 이미지를 편집해 주세요.')
 for band in ['middle','near']:
  ground=layer(band+'-path',band)
@@ -487,7 +489,7 @@ base={'title':'폐가','prompt':'분위기 유지','design':{
     'markdown':md,'sha256':hashlib.sha256(md.encode()).hexdigest()
 },'originalSha256':'a'*64,'reference':{'sha256':'a'*64},'stagedSplit':True}
 for id,role,detail,transparent in (
-    ('sky','far','Fill the opaque plate including hidden sky',False),
+    ('sky','far','remove every mountain, ridge silhouette',False),
     ('distant-scenery','middle','Paint all the non-sky contents',True),
 ):
     payload={**base,'splitRole':id,'role':role}
@@ -495,5 +497,14 @@ for id,role,detail,transparent in (
     assert prompt.startswith('첨부한 원본 이미지를 편집해 주세요.')
     assert detail in prompt and 'exact palette, saturation, exposure' in prompt
     assert m['background_layer_transparent'](payload) == transparent
+    if id == 'sky':
+        assert 'Replace the entire area formerly covered by land with continuous reconstructed sky' in prompt
+        assert 'Fill the full canvas with opaque sky' in prompt
+        assert 'Preserve only the existing sky, moon and clouds' in prompt
+        assert 'cannot override removal of land' in prompt and 'no visible mountain, land or ridge silhouettes anywhere' in prompt
+        assert 'Keep the visible content in its original coordinates' not in prompt
+    else:
+        assert 'Leave sky and everything outside the terrain genuinely transparent' in prompt
+        assert 'Fill the full canvas with opaque sky' not in prompt
 `,native],{stdio:'pipe'});
 });

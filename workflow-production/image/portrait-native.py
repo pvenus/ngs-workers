@@ -1153,6 +1153,9 @@ def background_layer_prompt(data):
     brief = _background_layer_prompt(data)
     if data.get("stagedSplit") is not True:
         return brief
+    if data.get("splitRole") == "sky":
+        # Keep the edit command, but do not tell this pass to preserve all visible subjects.
+        return "첨부한 원본 이미지를 편집해 주세요. 하늘·달·구름만 유지하고 산과 능선은 전부 제거해 주세요.\n" + brief
     return (
         "첨부한 원본 이미지를 편집해 주세요. 원본의 캔버스 비율, 카메라 시점, "
         "유지할 대상의 화면상 위치와 크기를 그대로 유지해 주세요. 편집한 영역만 잘라내거나 화면 중앙에 재배치하지 마세요. "
@@ -1484,11 +1487,23 @@ def _background_layer_prompt(data):
                    "so the objects still fit naturally into the scene. ") +
                 "Keep the same framing, no text or painted checkerboard."
                 + ("\n[Notes for this output] " if middle_three or near_three else "\n[Shared depth notes, interpret for this plate] ") + data["prompt"])
-        purpose = {
-            "sky": "Paint the sky and its light and cloud detail. Fill the opaque plate including hidden sky behind mountains.",
-            "distant-scenery": "Paint all the non-sky contents of this mountains-and-sky source, including its mountain depths. "
-                               "Leave sky and everything outside the terrain genuinely transparent.",
-        }[split_role]
+        if split_role == "sky":
+            return (
+                "Edit attachment 1 into a standalone sky-only layer on the same registered QHD 16:9 canvas. "
+                "First remove every mountain, ridge silhouette, hillside, treeline and other landform from the source, "
+                "including hazy or barely visible outlines. Do not merely obscure or darken them. "
+                "Replace the entire area formerly covered by land with continuous reconstructed sky, using the neighboring "
+                "sky colors, cloud texture and atmospheric lighting as the guide. Fill the full canvas with opaque sky. "
+                "Preserve only the existing sky, moon and clouds at their original positions, scale and color; "
+                "match the source’s exact palette, saturation, exposure, contrast, time of day and brushwork. "
+                "Do not retain the terrain skyline as a hard edge, and do not add new celestial objects. "
+                "The mountains belong exclusively to the separate distant-scenery layer. "
+                "Use layer notes only for compatible sky appearance; they cannot override removal of land. "
+                "No crop, transparency, painted checkerboard or text. "
+                "Final check on the sky PNG alone: no visible mountain, land or ridge silhouettes anywhere. "
+                "\n[Layer notes] " + data["prompt"])
+        purpose = ("Paint all the non-sky contents of this mountains-and-sky source, including its mountain depths. "
+                   "Leave sky and everything outside the terrain genuinely transparent.")
         return ("Paint a single registered QHD 16:9 PNG from the attached depth source. "
                 "Treat the layer description as composition guidance. Keep the visible content in its original coordinates. "
                 "Match the reference's exact palette, saturation, exposure, contrast, time of day and brushwork. "
