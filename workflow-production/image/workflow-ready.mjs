@@ -54,10 +54,11 @@ export function workflowTaskEligibleSql(db,alias=''){
 export const workflowTaskRetrySetSql="retry_count=retry_count+CASE WHEN status='failed' THEN 1 ELSE 0 END";
 
 /** Candidate discovery is read only; the exact claim transaction is authoritative. */
-export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,predecessorKey,alsoCompleted=null}){
+export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,predecessorKey,alsoCompleted=null,requestType=null}){
  const name=value=>typeof value==='string'&&/^[a-z][a-z0-9._-]*$/.test(value);
  if(!name(workerType)||!name(taskType)||!name(taskKey)||(predecessorKey!==null&&!name(predecessorKey)))
   throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
+ if(requestType!==null&&!name(requestType))throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
  if(alsoCompleted!==null&&(!name(alsoCompleted.taskKey)||!name(alsoCompleted.taskType)||!name(alsoCompleted.workerType)))
   throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
  assertDatabasePath(dbPath);
@@ -69,13 +70,14 @@ export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,pre
   return db.prepare(`SELECT t.task_id AS taskId, t.official_request_id AS officialRequestId
    FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
    WHERE r.state='planned' AND ${workflowTaskEligibleSql(db,'t')} AND t.result_ref IS NULL
+    AND (? IS NULL OR r.request_type=?)
     AND t.worker_type=? AND t.task_type=? AND t.task_key=?
     AND ((? IS NULL AND t.depends_on_task_id IS NULL) OR
      EXISTS (SELECT 1 FROM workflow_tasks p WHERE p.task_id=t.depends_on_task_id
       AND p.official_request_id=t.official_request_id AND p.task_key=? AND p.status='completed'))
     ${alsoCompleted?`AND EXISTS (SELECT 1 FROM workflow_tasks a WHERE a.official_request_id=t.official_request_id
      AND a.task_key=? AND a.task_type=? AND a.worker_type=? AND a.status='completed')`:''}
-   ORDER BY r.registered_at,t.official_request_id,t.task_id LIMIT 1`).get(workerType,taskType,taskKey,predecessorKey,predecessorKey,...extra)??null;
+   ORDER BY r.registered_at,t.official_request_id,t.task_id LIMIT 1`).get(requestType,requestType,workerType,taskType,taskKey,predecessorKey,predecessorKey,...extra)??null;
  }finally{db.close();}
 }
 

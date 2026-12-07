@@ -207,6 +207,28 @@ test('split-six ledger adopts only the original, then renders and verifies each 
  }
  assert.deepEqual(indexReads,[0,1,2,3,4,5,6]);assert.deepEqual(published,indexReads);
  assert.deepEqual(rendered,layers.map(x=>x.id));assert.equal(nextBackgroundLayerImage(dbPath),null);
+
+ // Runtime discovery, not a direct call to the renderer, must see both
+ // independent far replacement tasks and the independent prop replacement.
+ const createRun=db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',?,?,'binari',?,?,?,null)");
+ const insert=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id) VALUES(?,?,?,?,'image','pending',?,NULL)");
+ const probes=[['far',1,'sky','far'],['far',2,'distant-scenery','middle'],['props',3,'prop-sheet','near']];
+ const malformed='request.official.'+'0'.repeat(64),ids={far:'request.official.'+'d'.repeat(64),props:'request.official.'+'e'.repeat(64)};
+ const full=probes.map(([, ,id,role])=>({id,role,direction:'선택 레이어만 교체'}));
+ createRun.run(malformed,2,layerCreateType,layerCreateSchema,body,sha(body));
+ insert.run('workflow.task.'+'0'.repeat(64),malformed,'background_layer_render_1',layerImageType,'{}');
+ for(const scope of ['far','props']){
+  const replacement={...parent,layers:full,depthGroup:'detail-prop-sheet',schemaVersion:layerUpdateSchema,targetId:bundleId,expectedRevision:1,replaceSection:scope};
+  assert.equal(validateLayer(layerUpdateType,replacement),replacement);
+  const json=canonical(replacement);createRun.run(ids[scope],scope==='far'?3:4,layerUpdateType,layerUpdateSchema,json,sha(json));
+ }
+ for(const [scope,index,id,role] of probes){
+  const taskId='workflow.task.'+sha(canonical([ids[scope],'background.layer.render-image',index,id]));
+  insert.run(taskId,ids[scope],'background_layer_render_'+index,layerImageType,canonical({index,id,role}));
+  assert.deepEqual({...nextBackgroundLayerImage(dbPath)},{taskId,officialRequestId:ids[scope]});
+  db.prepare("UPDATE workflow_tasks SET status='completed' WHERE task_id=?").run(taskId);
+ }
+ assert.equal(nextBackgroundLayerImage(dbPath),null);
 });
 
 test('worker accepts the live layer capability with or without the vision flag',async()=>{

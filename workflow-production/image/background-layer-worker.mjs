@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,isFreshLayerPipeline,isStagedDepthPipeline,isGroundPropPipeline,replacementIndices,visionLayerGroup,visionLayerMasterConceptId,layerMasterConceptId,validateLayer} from './background-layer-envelope.mjs';
+import {layerUpdateType,layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,isFreshLayerPipeline,isStagedDepthPipeline,isGroundPropPipeline,replacementIndices,visionLayerGroup,visionLayerMasterConceptId,layerMasterConceptId,validateLayer} from './background-layer-envelope.mjs';
 import {backgroundPngShape} from './background-qhd.mjs';
 import {isLayerCanvas,isNativeFarCanvas} from './background-layer-aspect.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
@@ -25,6 +25,9 @@ export const nextBackgroundLayerImage=dbPath=>oldestRunnable(dbPath,[
  nextWorkflowTaskFromPath(dbPath,{workerType,taskType:layerImageType,taskKey:layerImageKey,predecessorKey:null}),
  ...Array.from({length:12},(_,i)=>nextWorkflowTaskFromPath(dbPath,
   {workerType,taskType:layerImageType,taskKey:stageKey(i),predecessorKey:i?stageKey(i-1):null})),
+ // Replacement deliberately keeps semantic indices without scheduling the original.
+ ...[1,2,3].map(i=>nextWorkflowTaskFromPath(dbPath,
+  {workerType,taskType:layerImageType,taskKey:stageKey(i),predecessorKey:null,requestType:layerUpdateType})),
  ...Array.from({length:7},(_,i)=>nextWorkflowTaskFromPath(dbPath,
   {workerType,taskType:layerImageType,taskKey:stageKey(i+2),predecessorKey:stageKey(0)})),
 ])[0]??null;
