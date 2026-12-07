@@ -1246,6 +1246,10 @@ def _background_layer_prompt(data):
         if data["stagedNearThree"] is not True or not staged_split or split_role not in ("near-path","near-background","near-props"):
             raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
         fields.add("stagedNearThree")
+    if "propSheet" in data:
+        if data["propSheet"] is not True or data.get("role")!="near" or fields!={"title","prompt","design","role","originalSha256"}:
+            raise ValueError("BACKGROUND_PROP_SHEET_INPUT_INVALID")
+        fields.add("propSheet")
     architecture_subjects=data.get("separationSubjects")
     nature=split_role in ("middle-background","near-background")
     if "separationSubjects" in data:
@@ -1272,6 +1276,16 @@ def _background_layer_prompt(data):
     if not all(type(data[k]) is str and 0 < len(data[k].strip().encode()) <= n
                for k, n in (("title", 480), ("prompt", 12000))):
         raise ValueError("BACKGROUND_LAYER_NATIVE_INPUT_INVALID")
+    if data.get("propSheet") is True:
+        return ("Edit this exact attached whole-prop PNG into ONE transparent sprite atlas. "
+                "Use exactly three coherent positional clusters, not individual props. Put the main scene group across the top. In the tested gate composition this is the joined house, entrance walls, and left raised hillside. "
+                "In the bottom row isolate the actual left and right foreground groups. In the tested gate composition each rock and its own rooted plants stay together. If the scene differs, choose equivalent existing groups by location; do not invent a building, rock or plant. "
+                "Leave a completely EMPTY horizontal alpha gutter between rows, and a completely EMPTY vertical alpha gutter between the two bottom clusters. "
+                "No fixed-size cells, do not twist, mirror, enlarge, or remove artwork to fit. Leave a wide transparent margin. Nothing may cross a gutter. "
+                "COLOR LOCK: retain the actual source RGB as closely as possible for all visible material, especially source saturation, hue and luminance. "
+                "Never adjust contrast, sharpen, recolor, relight, harmonize, darken or increase saturation. Keep original silhouettes and close-fitting rooted elements. "
+                "Do not draw any new objects, walking ground, sky, mountains, guides, or text. The transparent sheet is the only output. "
+                "The user will place the crops manually.\n[Request] " + data["prompt"])
     if whole_plate:
         instructions = (
             "Keep only the continuous traversable foreground and middle-ground ground surface across the full visible area, "
@@ -1862,7 +1876,7 @@ def run(session, call, path, expected):
             claim["referenceManifest"] = manifest
         if layer and data.get("depthStage"):
             claim["depthStage"] = depth_reference_mode(data)
-        if layer and (data.get("stagedSplit") is True or "wholePlate" in data):
+        if layer and (data.get("stagedSplit") is True or "wholePlate" in data or data.get("propSheet") is True):
             claim["backgroundLayerEdit"] = True
         if layer and "sceneReferenceViewpoint" in data:
             claim["backgroundSceneContinuation"] = True

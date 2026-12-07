@@ -38,7 +38,7 @@ export const splitLayerSlots=Object.freeze([
 export const splitSevenSlots=Object.freeze([...splitLayerSlots.slice(0,2),Object.freeze(['near-backdrop','middle']),...splitLayerSlots.slice(2)]);
 const detailMiddleSlots=Object.freeze([...splitLayerSlots.slice(0,3),Object.freeze(['middle-background','middle']),...splitLayerSlots.slice(3)]);
 const regenerateRoles=Object.freeze(['far','middle','near'].map(role=>Object.freeze([role,role])));
-const splits=group=>group==='detail-middle-three'?detailMiddleSlots:group==='regenerate-three'?regenerateRoles:['split-six','detail-three','vision-six'].includes(group)?splitLayerSlots:['split-seven','split-seven-far','vision-seven'].includes(group)?splitSevenSlots:null;
+const splits=group=>group==='detail-prop-sheet'?[['prop-sheet','near']]:group==='detail-middle-three'?detailMiddleSlots:group==='regenerate-three'?regenerateRoles:['split-six','detail-three','vision-six'].includes(group)?splitLayerSlots:['split-seven','split-seven-far','vision-seven'].includes(group)?splitSevenSlots:null;
 export const depthLayerRole=(group,index)=>group==='far'?(index===0?'far':'middle'):'near';
 function validGroup(v){
  const ref=v.reference;
@@ -127,7 +127,7 @@ const sourceFields={projectId:literal('binari'),title:string(105),scene:string(1
  items:object({id:string(36),role:{enum:layerRoles},direction:string(650)})}};
 export const layerJsonSchemas=Object.freeze({
  [layerCreateType]:{anyOf:[freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields,sceneReference:object({...groupFields.reference.properties,viewpoint:string(650)})},stagedDepthSlots),freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields,sceneReference:object({...groupFields.reference.properties,viewpoint:string(650)})},groundPropSlots),...publicSchema({schemaVersion:literal(layerCreateSchema),...sourceFields}).anyOf,...[stagedDepthSlots,...freshSequences].map(slots=>freshSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},slots)),
-  ...['split-six','split-seven','split-seven-far','vision-six','vision-seven','regenerate-three','detail-three','detail-middle-three'].map(group=>splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},group))]},
+  ...['split-six','split-seven','split-seven-far','vision-six','vision-seven','regenerate-three','detail-three','detail-middle-three','detail-prop-sheet'].map(group=>splitSchema({schemaVersion:literal(layerCreateSchema),...sourceFields},group))]},
  [layerUpdateType]:publicSchema({schemaVersion:literal(layerUpdateSchema),...sourceFields,targetId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},expectedRevision:{type:'integer',minimum:1}}),
  [layerImageType]:object({schemaVersion:literal(layerImageSchema),projectId:literal('binari'),
   parentId:{type:'string',pattern:'^request\\.official\\.[a-f0-9]{64}$'},bundleId:{type:'string',pattern:'^background\\.layers\\.[a-f0-9]{64}$'},

@@ -2,6 +2,7 @@ import {assemblyPngMax,inspectAssemblyPng} from './assembly-prop-png.mjs';
 import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
 import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
+import {prepareBackgroundPropSheet} from './background-prop-sheet.mjs';
 import {lockVisionLayerAlpha} from './background-vision-layer-alpha.mjs';
 import {cropLayerAspect} from './background-layer-aspect.mjs';
 import {validCinematicSourceRenderInput,validBackgroundRenderInput,validSpiritualDesign,sourceGeometry,uiPng,validUiRenderInput} from './cinematic-source-worker.mjs';
@@ -258,6 +259,7 @@ export function createBackgroundLayerRenderer(config){
   const raw=await call(pinned,'render-background-layer',payload,signal);
   // Final far assets keep the provider's exact PNG bytes and dimensions.
   if(input.farPanorama)return raw;
+  if(input.propSheet)return prepareBackgroundPropSheet(raw,{signal});
   const preserveAlpha=!['original','far'].includes(input.role);
   const normalized=await (input.aspectRatio?cropLayerAspect(raw,{ratio:input.aspectRatio,anchor:input.role==='near'?'bottom':'center',preserveAlpha,signal}):
    resizeBackgroundQhd(raw,{providerRounding:true,preserveAlpha,signal}));

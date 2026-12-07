@@ -63,7 +63,7 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
    r.depends_on_task_id===(i?singleId(officialRequestId,fromOriginal?0:i-1,stages[fromOriginal?0:i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
   const fresh=isFreshLayerPipeline(parent),staged=isStagedDepthPipeline(parent);
-  return {r,single:true,freshOriginal:(fresh||staged||twoPlate)&&i===0,depthStage:(twoPlate&&i===1)||((fresh||staged)&&i>=1&&i<=3),stagedDepth:(twoPlate&&i===1)||(staged&&i>=1&&i<=3),wholePlate:twoPlate&&i>=2?l.id:null,stagedSplit:i>0&&(parent.depthGroup==='split-six'||independent),middleThree:independent&&l.id.startsWith('middle-'),nearThree:nearThree&&l.id.startsWith('near-'),regenerateDepth:i>0&&parent.depthGroup==='regenerate-three',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,sceneReference:i===0?parent.sceneReference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far','detail-middle-three'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
+  return {r,single:true,freshOriginal:(fresh||staged||twoPlate)&&i===0,depthStage:(twoPlate&&i===1)||((fresh||staged)&&i>=1&&i<=3),stagedDepth:(twoPlate&&i===1)||(staged&&i>=1&&i<=3),wholePlate:twoPlate&&i>=2?l.id:null,propSheet:parent.depthGroup==='detail-prop-sheet'&&l.id==='prop-sheet',stagedSplit:i>0&&(parent.depthGroup==='split-six'||independent),middleThree:independent&&l.id.startsWith('middle-'),nearThree:nearThree&&l.id.startsWith('near-'),regenerateDepth:i>0&&parent.depthGroup==='regenerate-three',farPanorama:fresh&&i>=4&&i<=6,reuse:i===0?parent.reference:null,sceneReference:i===0?parent.sceneReference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:(fresh||parent.depthGroup==='split-seven-far')&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(fresh?i>=4:i>0&&['split-six','split-seven','split-seven-far','detail-middle-three'].includes(parent.depthGroup))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
    ...(i&&parent.aspectRatio?{aspectRatio:parent.aspectRatio}:{}),
    bundleId:parent.targetId??'background.layers.'+sha(canonical(['background.layer.workflow',officialRequestId]))}};
  }
@@ -221,7 +221,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
      .run(claim.claimStamp+':'+value,taskId,officialRequestId,claim.claimStamp).changes===1);
    }),taskId);
    const png=reuse?referenceBytes:await renderBackgroundLayer({title:p.title,prompt:claimed.vision?claimed.scene+' / '+p.direction:(claimed.wholePlate||claimed.depthStage||claimed.regenerateDepth)?p.direction:layerPrompt(p,claimed.splitRole??null),design,role:p.role,originalSha256:p.originalSha256,
-    ...(claimed.wholePlate?{wholePlate:claimed.wholePlate}:{}),
+    ...(claimed.wholePlate?{wholePlate:claimed.wholePlate}:{}),...(claimed.propSheet?{propSheet:true}:{}),
     ...(claimed.splitRole?{splitRole:claimed.splitRole}:{}),
     ...(claimed.sharedFar?{sharedFar:true}:{}),
     ...(claimed.farPanorama?{farPanorama:true}:{}),

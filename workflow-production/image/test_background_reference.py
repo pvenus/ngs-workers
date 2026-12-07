@@ -39,6 +39,20 @@ class BackgroundReferenceTest(unittest.TestCase):
         self.assertIn("Do not split foreground from middle ground",prompt)
         self.assertTrue(m.background_layer_transparent(props))
 
+    def test_prop_sheet_is_single_edit_with_color_lock(self):
+        master="# 배경(레이어) 디자인 설계\nFixture"
+        pin="a"*64
+        design={"categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc","markdown":master,
+                "sha256":sha256(master.encode()).hexdigest()}
+        data={"title":"Props","prompt":"Test","design":design,"role":"near","originalSha256":pin,
+              "reference":{"sha256":pin},"propSheet":True}
+        prompt=m.background_layer_prompt(data)
+        self.assertIn("ONE transparent sprite atlas",prompt)
+        self.assertIn("COLOR LOCK",prompt)
+        self.assertIn("actual source RGB",prompt)
+        self.assertIn("will place the crops manually",prompt)
+        self.assertTrue(m.background_layer_transparent(data))
+
     def test_continuation_uses_viewpoint_without_inheriting_old_composition(self):
         master="# 배경(레이어) 디자인 설계\nFixture"
         design={"categoryId":"category.add.f32e8c81a6de299eb8dca2007545cdfc","markdown":master,
