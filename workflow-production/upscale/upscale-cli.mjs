@@ -11,6 +11,7 @@ import {createNpcAnimationUpscaler} from './npc-animation-scale-render.mjs';
 import {cinematicSequencePorts} from '../animation/cinematic-sequence-worker.mjs';
 import {npcAnimationScalePorts} from '../animation/npc-animation-scale.mjs';
 import {assertDatabasePath,protectSchema} from '../animation/workflow-ready.mjs';
+import {createNpcSpriteUpscale} from './npc-spritesheet-upscale.mjs';
 import {acquireUpscaleSlot,upscaleTick} from './upscale-worker.mjs';
 
 async function main(){
@@ -30,6 +31,7 @@ async function main(){
   const model=createSeedVR2Upscaler({binding:{modelsRoot,comfyRoot:binding.comfyRoot,python:binding.python}});
   const renderNpc=createNpcAnimationUpscaler(binding.python,job=>model.render(job));
   let ownershipUncertain=false;
+  const sprites=createNpcSpriteUpscale({call:local});
   const sequence=cinematicSequencePorts(local),npc=npcAnimationScalePorts(local);
   db=new DatabaseSync(dbPath);protectSchema(db);db.exec('PRAGMA busy_timeout=5000');
   readiness=cinematicUpscaleReadiness({assertKnown:()=>{if(ownershipUncertain)throw Error('UPSCALE_OWNERSHIP_UNCONFIRMED');},path:process.env.WORKFLOW_CINEMATIC_SEQUENCE_UPSCALE_READY_FILE,
@@ -43,7 +45,7 @@ async function main(){
    let idle=true;
    if(!ownershipUncertain&&readiness.ready()){
     try{
-     const result=await upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,local,acquireResource:tryModelResourceSlot,
+     const result=await upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,sprites,local,acquireResource:tryModelResourceSlot,
       onIndependent:job=>console.log(JSON.stringify({state:'gpu_independent',lane:'npc-upscale',taskId:job.taskId})),
       onUncertain:async()=>{ownershipUncertain=true;await readiness.invalidate();}});
      idle=result.state==='idle'||result.state==='stale';

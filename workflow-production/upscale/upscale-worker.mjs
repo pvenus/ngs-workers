@@ -9,7 +9,7 @@ export const acquireUpscaleSlot=(port=18077)=>acquireHostSlot(port);
 
 // This worker has no entry point for text-to-image, text-to-video, pixel polish,
 // final resize, or general task execution.
-export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,local,acquireResource,onUncertain,onIndependent},
+export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,sprites,local,acquireResource,onUncertain,onIndependent},
  {nextStaged=nextNpcStage,nextSequence=chooseCinematicSequence,nextNpc=nextNpcAnimationScale,pick=oldestRunnable,
   executeSequence=executeCinematicSequence,executeNpc=runNpcAnimationScale,executeStaged=runNpcStage}={}){
  signal.throwIfAborted();
@@ -22,6 +22,10 @@ export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpoin
  if(await npc.ready(signal)){
   const selected=nextNpc(dbPath,'up');
   if(selected)candidates.push({...selected,lane:'npc'});
+ }
+ if(sprites&&await sprites.ready(signal)){
+  const selected=sprites.next(dbPath);
+  if(selected)candidates.push({...selected,lane:'sprite'});
  }
  const job=pick(dbPath,candidates)[0];
  if(!job)return {state:'idle'};
@@ -43,6 +47,7 @@ export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpoin
  if(lane==='sequence')return executeSequence(db,claim,signal,{checkpointRoot,lane:'upscale',ports:sequence,
   runUpscale:job=>model.render(job),probeUpscale:()=>model.probe()});
  if(lane==='staged-npc')return executeStaged({db,job:claim,stage:'upscale',render:renderNpc,local,signal});
+ if(lane==='sprite')return sprites.run({dbPath,...claim,renderNpc,signal});
  if(lane==='npc')return executeNpc({dbPath,...claim,mode:'up',ports:npc,render:renderNpc,signal});
  throw Error('UPSCALE_WORKER_TASK_LANE');
 }

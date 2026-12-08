@@ -1,7 +1,7 @@
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
 import {hex,need,validRawPng} from './npc-spritesheet-checkpoint.mjs';
-import {normalizeV2vOutput,packV2vReferenceSheet,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
+import {normalizeV2vOutput,packV2vReferenceSheet,pngSheetShape,validRecordedMargins} from '../postprocess/npc-spritesheet-layout.mjs';
 import {nextSprite,runSprite} from './npc-spritesheet-tasks.mjs';
 export {npcSpritesheetOperation,spriteDirections} from './npc-spritesheet-tasks.mjs';
 export const nextNpcSpritesheetFromPath=dbPath=>nextSprite(dbPath);
@@ -22,7 +22,7 @@ export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=p
   need(validRawPng(ref)&&sha(ref)===referenceSha256,'NPC_SPRITESHEET_REFERENCE_BYTES_CHANGED');
   const asset=bytes=>{const sha256=sha(bytes);return {assetId:sha256+'.png',sha256,base64:bytes.toString('base64')};};
   let motionSource={motionPrompt:input.motionPrompt};
-  let motionReference;
+  let motionReference,marginByFrame;
   if(v2v){
    need(Array.isArray(v2vFrames)&&v2vFrames.length===16&&v2vFrames.every((frame,n)=>
     exact(frame,['index','sha256','width','height'])&&Number.isSafeInteger(frame.index)&&frame.index>=0&&
@@ -38,7 +38,9 @@ export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=p
     need(shape.width===frame.width&&shape.height===frame.height,'NPC_SPRITESHEET_V2V_FRAME_SIZE_CHANGED');
     frames.push(bytes);
    }
-   motionReference=await packV2v(frames,{signal});
+   const prepared=await packV2v(frames,{signal});
+   ({png:motionReference,margins:marginByFrame}=prepared);
+   need(validRawPng(motionReference)&&validRecordedMargins(marginByFrame),'NPC_SPRITESHEET_REFERENCE_MARGINS_INVALID');
    motionSource={v2vItemId:input.v2vItemId,motionReference:asset(motionReference)};
   }
   const raw=await renderSpriteSheet({npcId:input.npcId,...motionSource,direction:input.direction,
@@ -48,6 +50,6 @@ export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=p
    const {width,height}=pngSheetShape(rendered);
    need(width===1024&&height===1024,'NPC_SPRITESHEET_V2V_NORMALIZE_OUTPUT_INVALID');
   }
-  return checkpoint.put(claim,input,referenceSha256,rendered,signal,motionReference);
+  return checkpoint.put(claim,input,referenceSha256,rendered,signal,motionReference,marginByFrame);
  }});
 }

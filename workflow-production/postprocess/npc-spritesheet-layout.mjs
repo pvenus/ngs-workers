@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
-import {alignSpriteRgba} from "./npc-spritesheet-align.mjs";
+import {prepareMotionReferenceFrame,matchRecordedMargins} from "./npc-spritesheet-align.mjs";
 
 const run=promisify(execFile);
 const signature=Buffer.from('89504e470d0a1a0a','hex'), maxBytes=8*1024*1024;
@@ -126,7 +126,7 @@ export async function packV2vReferenceSheet(frames,{signal,ffmpeg='/opt/homebrew
    '-frames:v','1','-pix_fmt','rgba','-threads','1',dst],{signal,timeout:30000,maxBuffer:65536});
   const result=await readFile(dst), {width,height}=pngSheetShape(result);
   if(width!==1024||height!==1024)throw bad('V2V_REFERENCE_LAYOUT_INVALID');
-  return result;
+  return prepareMotionReferenceSheet(result,{signal,ffmpeg});
  }finally{await rm(d,{recursive:true,force:true});}
 }
 
@@ -166,71 +166,59 @@ export async function normalizeV2vOutput(raw,{signal,ffmpeg}={}){
  return packSpritesheet(raw,{signal,ffmpeg,geometry:v2vRolloutGeometry,transform:normalizeV2vRgba});
 }
 
-// Bicubic in premultiplied alpha per sprite, so transparent RGB cannot bleed
-// into edges or across cells. Clamp reconstruction to premultiplied bounds.
-export function upscaleSpriteRgba4x(bytes,w,h){
- if(!Buffer.isBuffer(bytes)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>256||h>256||bytes.length!==w*h*4)throw bad('V2V_UPSCALE_INPUT_INVALID');
- const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
- const kernel=x=>{x=Math.abs(x);return x<=1?((1.5*x-2.5)*x)*x+1:x<2?((-.5*x+2.5)*x-4)*x+2:0;};
- const axis=n=>Array.from({length:n*4},(_,i)=>{
-  const center=(i+.5)/4-.5,start=Math.floor(center)-1;
-  return Array.from({length:4},(_,k)=>[clamp(start+k,0,n-1),kernel(center-start-k)]);
- });
- const xs=axis(w),ys=axis(h),ow=w*4,out=Buffer.alloc(ow*h*4*4);
- const horizontal=new Float32Array(ow*h*4);
- for(let y=0;y<h;y++)for(let x=0;x<ow;x++){
-  const p=(y*ow+x)*4;
-  for(const [sx,weight] of xs[x]){
-   const b=(y*w+sx)*4,a=bytes[b+3]*weight;
-   horizontal[p]+=bytes[b]*a/255;horizontal[p+1]+=bytes[b+1]*a/255;horizontal[p+2]+=bytes[b+2]*a/255;horizontal[p+3]+=a;
-  }
+function writeCellGrid(out,cellBytes,n,cell,i){
+ for(let y=0;y<cell;y++){
+  const dst=((Math.floor(i/4)*cell+y)*n+(i%4)*cell)*4;
+  cellBytes.copy(out,dst,y*cell*4,(y+1)*cell*4);
  }
- for(let y=0;y<h*4;y++)for(let x=0;x<ow;x++){
-  let r=0,g=0,b=0,a=0;
-  for(const [sy,weight] of ys[y]){
-   const p=(sy*ow+x)*4;
-   r+=horizontal[p]*weight;g+=horizontal[p+1]*weight;b+=horizontal[p+2]*weight;a+=horizontal[p+3]*weight;
-  }
-  const d=(y*ow+x)*4,alpha=Math.round(clamp(a,0,255));
-  if(!alpha)continue;
-  out[d]=Math.round(clamp(r/a,0,1)*255);out[d+1]=Math.round(clamp(g/a,0,1)*255);
-  out[d+2]=Math.round(clamp(b/a,0,1)*255);out[d+3]=alpha;
- }
- return out;
 }
-export function upscaleV2vSpritesheet(raw,{geometry,...options}={}){
- const {width,height}=pngSheetShape(raw),g=geometry??nativeGrid(width,height);
- if(g.columns!==4||g.rows!==4||g.frameCount!==16||width%4!==0||height%4!==0||width!==height||width>1024)
-  throw bad('V2V_UPSCALE_LAYOUT_INVALID');
- return framePngs(raw,(px,w,h)=>cutSpriteRgba(px,w,h,g).map(cell=>upscaleSpriteRgba4x(cell,w/4,h/4)),(w,h)=>[w,h],options);
+export function validRecordedMargins(value){
+ return Array.isArray(value)&&value.length===16&&value.every(v=>v&&Object.keys(v).length===3&&
+  [v.left,v.right,v.foot].every(Number.isFinite)&&v.left>=0&&v.right>=0&&v.left+v.right<1&&v.foot>0&&v.foot<=1);
+}
+export async function prepareMotionReferenceSheet(raw,{signal,ffmpeg}={}){
+ const geometry=v2vRolloutGeometry,cell=geometry.width/4, margins=[];
+ const png=await packSpritesheet(raw,{signal,ffmpeg,geometry,transform:(p,w,h)=>{
+  const out=Buffer.alloc(p.length);
+  cutSpriteRgba(p,w,h,geometry).forEach((bytes,i)=>{
+   signal?.throwIfAborted();
+   const prepared=prepareMotionReferenceFrame(bytes,cell,cell,i);
+   margins.push(prepared.margins);
+   writeCellGrid(out,prepared.frame,w,cell,i);
+  });
+  return out;
+ }});
+ return {png,margins};
+}
+export async function alignV2vSpritesheet(raw,margins,{signal,ffmpeg}={}){
+ const geometry=v2vRolloutGeometry, n=geometry.width, cell=n/4;
+ if(!validRecordedMargins(margins))throw bad('V2V_ALIGNMENT_MARGINS_INVALID');
+ const {width,height}=pngSheetShape(raw);
+ if(width!==n||height!==n)throw bad('V2V_ALIGNMENT_LAYOUT_INVALID');
+ return packSpritesheet(raw,{signal,ffmpeg,geometry,transform:(p,w,h)=>{
+  const out=Buffer.alloc(p.length);
+  cutSpriteRgba(p,w,h,geometry).forEach((frame,i)=>{
+   signal?.throwIfAborted();
+   writeCellGrid(out,matchRecordedMargins(frame,margins[i],cell,cell,i),w,cell,i);
+  });
+  return out;
+ }});
 }
 
-export async function alignV2vSpritesheet(raw,reference,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
- const geometry=v2vRolloutGeometry,n=geometry.width,cell=n/4;
- if(!reference)throw bad('V2V_ALIGNMENT_REFERENCE_MISSING');
- for(const png of [raw,reference]){
-  const {width,height}=pngSheetShape(png);
-  if(width!==n||height!==n)throw bad('V2V_ALIGNMENT_LAYOUT_INVALID');
- }
- const d=await mkdtemp(join(tmpdir(),'npc-sprite-align-'));
+
+// Produce an overview directly from ordered cells. No encoded 8192px atlas is
+// ever needed, even when the source cells are full 8× frames.
+export async function makeV2vSpritePreview({width,height,frames,signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}){
+ if(!Array.isArray(frames)||frames.length!==16||width!==height||![256,512,1024,2048].includes(width)||
+    frames.some(frame=>{const size=pngSheetShape(frame);return size.width!==width||size.height!==height;}))
+  throw bad('V2V_PREVIEW_LAYOUT_INVALID');
+ const dir=await mkdtemp(join(tmpdir(),'npc-v2v-preview-'));
  try{
-  const path=join(d,'reference.png');
-  await writeFile(path,reference,{flag:'wx',mode:0o600});
-  const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-threads','1','-i',path,'-frames:v','1',
-   '-f','rawvideo','-pix_fmt','rgba','-threads','1','pipe:1'],
-   {signal,timeout:30000,maxBuffer:n*n*4+4096,encoding:'buffer'});
-  const targets=cutSpriteRgba(stdout,n,n,geometry);
-  return await packSpritesheet(raw,{signal,ffmpeg,geometry,transform:(p,w,h)=>{
-   const out=Buffer.alloc(p.length);
-   cutSpriteRgba(p,w,h,geometry).forEach((frame,i)=>{
-    signal?.throwIfAborted();
-    const adjusted=alignSpriteRgba(frame,targets[i],cell,cell,i);
-    for(let y=0;y<cell;y++){
-     const dst=((Math.floor(i/4)*cell+y)*w+(i%4)*cell)*4;
-     adjusted.copy(out,dst,y*cell*4,(y+1)*cell*4);
-    }
-   });
-   return out;
-  }});
- }finally{await rm(d,{recursive:true,force:true});}
+  await Promise.all(frames.map((frame,i)=>writeFile(join(dir,'frame-'+i+'.png'),frame,{flag:'wx',mode:0o600,signal})));
+  const output=join(dir,'preview.png');
+  await run(ffmpeg,['-nostdin','-v','error','-filter_threads','1','-threads','1','-start_number','0','-i',
+   join(dir,'frame-%d.png'),'-vf','format=rgba,scale=256:256:flags=neighbor,tile=4x4','-frames:v','1',
+   '-pix_fmt','rgba','-threads','1',output],{signal,timeout:30000,maxBuffer:65536});
+  return await readFile(output,{signal});
+ }finally{await rm(dir,{recursive:true,force:true});}
 }

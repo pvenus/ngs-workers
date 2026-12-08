@@ -50,3 +50,21 @@ test('non-NPC stages preserve their existing lease and do not execute if busy',a
   executeSequence:async()=>assert.fail('must not render')});
  assert.deepEqual(result,{state:'idle'});
 });
+
+test('V2V cannot claim until the storage capability is ready and the GPU lease is acquired',async()=>{
+ const signal=new AbortController().signal,history=[];
+ let ready=false,available=false;
+ const args={dbPath:'/fixture',signal,model:{},sequence:{readyUpscale:async()=>false},npc:{ready:async()=>false},
+  sprites:{ready:async()=>ready,next:()=>{history.push('candidate');return {taskId:'v2v'};},
+   run:async ({taskId})=>{history.push(taskId);return {state:'completed'};}},
+  acquireResource:async()=>available?{release:async()=>history.push('released')}:null};
+ const ports={pick:(_db,jobs)=>jobs};
+ assert.deepEqual(await upscaleTick(args,ports),{state:'idle'});
+ assert.deepEqual(history,[]);
+ ready=true;
+ assert.deepEqual(await upscaleTick(args,ports),{state:'idle'});
+ assert.deepEqual(history,['candidate']);
+ available=true;
+ assert.deepEqual(await upscaleTick(args,ports),{state:'completed'});
+ assert.deepEqual(history,['candidate','candidate','v2v','released']);
+});
