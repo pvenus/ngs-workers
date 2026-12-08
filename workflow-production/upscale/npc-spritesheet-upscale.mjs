@@ -9,6 +9,7 @@ import {need,official,hex,spriteDirections} from '../image/npc-spritesheet-check
 const route='/v1/npcs/ownership/workflow-spritesheet-upscale';
 const taskType='npc.animation.spritesheet.upscale', taskKey='npc_spritesheet_upscale';
 const schema='ngs.npc-animation-spritesheet-upscale';
+const capabilitySchema='workflow.npc-spritesheet-upscale-write';
 const fields=['schemaVersion','projectId','npcId','name','sourceItemId','direction','sourceVariant','sourceFrameSha256'];
 const taskIdFor=oid=>'workflow.task.'+sha(canonical([oid,taskKey]));
 const valid=p=>exact(p,fields)&&p.schemaVersion===schema&&p.projectId==='binari'&&
@@ -28,7 +29,7 @@ function tx(db,fn){
 export function createNpcSpriteUpscale({call}){
  return {
   async ready(signal){
-   try {const capability=await call(route,{signal,timeout:5000,maxJsonBytes:2048});return capability?.enabled===true&&capability.schemaVersion===schema;}
+   try {const capability=await call(route,{signal,timeout:5000,maxJsonBytes:2048});return capability?.enabled===true&&capability.schemaVersion===capabilitySchema;}
    catch(error){signal?.throwIfAborted();return false;}
   },
   next:dbPath=>nextWorkflowTaskFromPath(dbPath,{workerType:'upscale',taskType,taskKey,predecessorKey:null}),

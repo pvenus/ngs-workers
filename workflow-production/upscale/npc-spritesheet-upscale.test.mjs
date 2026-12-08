@@ -42,7 +42,7 @@ function fixture(t){
 test('explicit 2× renders one ordered pinned 16-frame sequence to a new item',async t=>{
  const {dbPath,db,payload,frames,manifest}=fixture(t),order=[];
  const out=createNpcSpriteUpscale({async call(path,{body,binary}){
-  if(!body){assert.equal(path,route);return {enabled:true,schemaVersion:schema};}
+  if(!body){assert.equal(path,route);return {enabled:true,schemaVersion:'workflow.npc-spritesheet-upscale-write'};}
   assert.equal(body.claim.officialRequestId,oid);assert.equal(body.claim.taskId,taskId);
   if(path.endsWith('/read'))return {...payload,manifestSha256:hash,frames:manifest};
   assert.equal(body.manifestSha256,hash);
@@ -72,4 +72,11 @@ test('source changed after picking edition: refuses before SeedVR2 or publish',a
  }});
  const done=await out.run({dbPath,taskId,officialRequestId:oid,renderNpc:()=>assert.fail('must not render')});
  assert.equal(done.state,'failed');assert.equal(done.code,'NPC_SPRITESHEET_UPSCALE_SOURCE_CHANGED');
+});
+
+test('upscale capability refuses request DTO schema even when enabled',async()=>{
+ const out=createNpcSpriteUpscale({call:async path=>{
+  assert.equal(path,route);return {enabled:true,schemaVersion:schema};
+ }});
+ assert.equal(await out.ready(),false);
 });
