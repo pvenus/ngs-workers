@@ -54,11 +54,11 @@ export function workflowTaskEligibleSql(db,alias=''){
 export const workflowTaskRetrySetSql="retry_count=retry_count+CASE WHEN status='failed' THEN 1 ELSE 0 END";
 
 /** Candidate discovery is read only; the exact claim transaction is authoritative. */
-export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,predecessorKey,alsoCompleted=null,requestType=null}){
+export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,predecessorKey,alsoCompleted=null,requestType=null,accept=null}){
  const name=value=>typeof value==='string'&&/^[a-z][a-z0-9._-]*$/.test(value);
  if(!name(workerType)||!name(taskType)||!name(taskKey)||(predecessorKey!==null&&!name(predecessorKey)))
   throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
- if(requestType!==null&&!name(requestType))throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
+ if(requestType!==null&&!name(requestType)||accept!==null&&typeof accept!=='function')throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
  if(alsoCompleted!==null&&(!name(alsoCompleted.taskKey)||!name(alsoCompleted.taskType)||!name(alsoCompleted.workerType)))
   throw Error('WORKFLOW_POLL_SCOPE_REQUIRED');
  assertDatabasePath(dbPath);
@@ -67,9 +67,9 @@ export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,pre
   protectSchema(db);
   const extra=alsoCompleted?
    [alsoCompleted.taskKey,alsoCompleted.taskType,alsoCompleted.workerType]:[];
-  return db.prepare(`SELECT t.task_id AS taskId, t.official_request_id AS officialRequestId
+  const candidates=db.prepare(`SELECT t.task_id AS taskId, t.official_request_id AS officialRequestId${accept?",r.request_type AS requestType,r.payload":""}
    FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
-   WHERE r.state='planned' AND ${workflowTaskEligibleSql(db,'t')} AND t.result_ref IS NULL
+   WHERE r.state='planned' AND r.reason IS NULL AND ${workflowTaskEligibleSql(db,'t')} AND t.result_ref IS NULL
     AND (? IS NULL OR r.request_type=?)
     AND t.worker_type=? AND t.task_type=? AND t.task_key=?
     AND ((? IS NULL AND t.depends_on_task_id IS NULL) OR
@@ -77,7 +77,12 @@ export function nextWorkflowTaskFromPath(dbPath,{workerType,taskType,taskKey,pre
       AND p.official_request_id=t.official_request_id AND p.task_key=? AND p.status='completed'))
     ${alsoCompleted?`AND EXISTS (SELECT 1 FROM workflow_tasks a WHERE a.official_request_id=t.official_request_id
      AND a.task_key=? AND a.task_type=? AND a.worker_type=? AND a.status='completed')`:''}
-   ORDER BY r.registered_at,t.official_request_id,t.task_id LIMIT 1`).get(requestType,requestType,workerType,taskType,taskKey,predecessorKey,predecessorKey,...extra)??null;
+   ORDER BY r.registered_at,t.official_request_id,t.task_id${accept?'':' LIMIT 1'}`);
+  const params=[requestType,requestType,workerType,taskType,taskKey,predecessorKey,predecessorKey,...extra];
+  if(!accept)return candidates.get(...params)??null;
+  for(const {taskId,officialRequestId,requestType:kind,payload} of candidates.iterate(...params))
+   if(accept(kind,payload))return {taskId,officialRequestId};
+  return null;
  }finally{db.close();}
 }
 
