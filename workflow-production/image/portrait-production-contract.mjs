@@ -31,9 +31,8 @@ export function expansionGraph(payload){
 
 export function directionRepairGraph(payload){
  validateDirectionRepair(payload);
- const {npcId,portrait,target,reference,requirements}=payload;
- const key=stage=>'portrait8p_0_'+productionKey(stage,target.direction).slice(14);
- return productionStages.map((stage,j)=>({key:key(stage),input:{npcId,sourceId:portrait.sourceId,sourceSha256:portrait.sourceSha256,
-   stage,direction:target.direction,repair:{portraitRequestId:portrait.officialRequestId,targetSha256:target.sha256,reference,requirements}},
-   depends:j===0?null:key(productionStages[j-1]),workerType:stage==='quarter'||stage==='pixel'?'postprocess':'image'}));
+ const {npcId,portrait,target}=payload;
+ return expansionGraph({schemaVersion:sixExpansionSchema,npcId,portraits:[{id:portrait.sourceId,sha256:portrait.sourceSha256}]})
+  .filter(task=>task.input.direction===target.direction)
+  .map(task=>({...task,input:{...task.input,repair:{portraitRequestId:portrait.officialRequestId,targetSha256:target.sha256}}}));
 }
