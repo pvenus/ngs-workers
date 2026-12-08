@@ -1391,22 +1391,29 @@ def _background_layer_prompt(data):
             "Keep the plate suitable for stacking with the other depths. No text or UI. "
             + near_no_sky + "\n[Requested art direction for this depth] " + data["prompt"] +
             "\n[Published master, visual style guidance]\n" + background_original_style(design["markdown"]))
+    # Presence of sky is determined by the image, not the title or asset ID.
+    indoor_rule = (
+        "Determine whether open outdoor sky is visible from the attached image, not from a title or the layer ID. "
+        "For an enclosed or skyless scene, use the deepest wall, ceiling and recess tones already evidenced by the source. "
+        "Do not invent an exterior, sky, moon, ridges or a new opening. "
+        "Preserve light around an existing window, crack or doorway only as shown; never expand the opening or move its light. "
+    )
     if staged_depth:
         purpose = {
-            "far": "Paint mountains and sky only as an opaque continuous full-canvas background. Attachment 1 is the full scene; "
-                   "use it only for viewpoint, horizon, color and drawing style. Do not preserve or recreate any roads, buildings, structures or separate objects. "
-                   "Repaint the existing sky and mountains through any occlusions. If either is missing or not visible, create it in the same visual style. "
-                   "Fill the entire canvas with natural sky and mountain coverage. No alpha, blank fill or painted checkerboard.",
+            "far": indoor_rule + "Output a continuous opaque full-canvas backing. In a skyless scene extend the existing distant wall and ceiling tones "
+                   "behind occlusions, while reserving nearby rock silhouettes, props and playable floor for other layers. "
+                   "For an open outdoor view, repaint the existing mountains and sky through occlusions. "
+                   "No alpha, blank fill or painted checkerboard.",
             "near": "Use the bottom 20 percent of attachment 1 to select the nearest road section and adjacent objects by their ground-contact points. "
                     "Keep each selected object whole even if its silhouette rises above that band; the band is not a crop line. "
-                    "Attachment 2 shows only the mountains and sky already assigned to far. Its opaque pixels are not an exclusion mask; "
-                    "visual overlap on the canvas is expected. Omit the actual mountains and sky, not the near road and objects they sit behind. "
+                    "Attachment 2 shows only the distant backdrop already assigned to far. Its opaque pixels are not an exclusion mask; "
+                    "visual overlap on the canvas is expected. Omit the actual distant surfaces, not the near road and objects they sit behind. "
                     "If no road is present in the band, paint a short walkable continuation compatible with the full scene. "
                     "Output true alpha outside the selected content on the full registered canvas.",
             "middle": "Paint the middle playable zone on the full registered canvas, with its objects and a wider connected path. "
                       "Use attachment 1 to pick the scene's middle structures, vegetation and ground in front of distant terrain and behind the nearest path. "
                       "Reconstruct ground hidden behind objects and extending beneath their footprints. A short continuation under the front overlap is expected to avoid a seam. "
-                      "Attachment 2 identifies the mountains and sky already assigned to far; attachment 3 identifies the nearest path and objects. "
+                      "Attachment 2 identifies the distant surfaces already assigned to far; attachment 3 identifies the nearest path and objects. "
                       "Exclude those subjects, not their pixels. Overlap in coordinates with opaque far scenery is normal. Keep middle objects whole in their original positions. "
                       "Use true alpha outside middle content; do not cut the path or silhouettes along either reference's outline.",
         }[role]
@@ -1422,8 +1429,8 @@ def _background_layer_prompt(data):
                 + "\n[Published master: secondary drawing guidance only; source atmosphere wins]\n" + background_original_style(design["markdown"]))
     if depth_stage:
         purpose = {
-            "far": "Attachment 1 is the full original and the sole style and composition authority. "
-                   "Redraw only the distant space: sky, ridges and the closer background still behind playable objects. "
+            "far": "Attachment 1 is the full original and the sole style and composition authority. " + indoor_rule +
+                   "Redraw only the distant space appropriate to the scene, behind playable objects. "
                    "Continue these surfaces naturally where hidden; the backing is opaque. "
                    "Keep distant scenery around the source horizon in the visible upper-middle framing; do not push it offscreen. "
                    "Never claim the play path, nearby framing or playable props as distant content.",
@@ -1498,8 +1505,12 @@ def _background_layer_prompt(data):
                 + ("\n[Notes for this output] " if middle_three or near_three else "\n[Shared depth notes, interpret for this plate] ") + data["prompt"])
         if split_role == "sky":
             return (
-                "Edit attachment 1 into a standalone sky-only layer on the same registered QHD 16:9 canvas. "
-                "First remove every mountain, ridge silhouette, hillside, treeline and other landform from the source, "
+                "Edit attachment 1 into one standalone opaque rear backing on the same registered QHD 16:9 canvas. "
+                + indoor_rule +
+                "For an enclosed or skyless scene, fill the entire canvas with a continuous low-detail extension of its distant "
+                "walls, ceiling and ambient shadow. Preserve the source darkness and any evidenced spill light; omit foreground props and walkable floor. "
+                "This is a successful opaque backing even when no sky exists. Do not apply the outdoor instructions to this branch. "
+                "Only for an open outdoor view: remove every mountain, ridge silhouette, hillside, treeline and other landform from the source, "
                 "including hazy or barely visible outlines. Do not merely obscure or darken them. "
                 "Replace the entire area formerly covered by land with continuous reconstructed sky, using the neighboring "
                 "sky colors, cloud texture and atmospheric lighting as the guide. Fill the full canvas with opaque sky. "
@@ -1507,11 +1518,14 @@ def _background_layer_prompt(data):
                 "match the source’s exact palette, saturation, exposure, contrast, time of day and brushwork. "
                 "Do not retain the terrain skyline as a hard edge, and do not add new celestial objects. "
                 "The mountains belong exclusively to the separate distant-scenery layer. "
-                "Use layer notes only for compatible sky appearance; they cannot override removal of land. "
+                "Use layer notes for compatible lighting or atmosphere, never to override the source-based branch or add an absent sky. "
                 "No crop, transparency, painted checkerboard or text. "
-                "Final check on the sky PNG alone: no visible mountain, land or ridge silhouettes anywhere. "
+                "Final check: either branch is fully opaque and seamless; the outdoor backing has no visible land silhouettes. "
                 "\n[Layer notes] " + data["prompt"])
-        purpose = ("Paint all the non-sky contents of this mountains-and-sky source, including its mountain depths. "
+        purpose = (indoor_rule +
+                   "In a skyless scene, retain only the distinct far interior silhouettes already in the reference, such as distant "
+                   "rock ribs or layered wall edges. Leave the opaque rear backing to the companion and keep unoccupied space genuinely transparent. "
+                   "For an outdoor scene, paint the non-sky landforms of the far reference, including its mountain depths. "
                    "Leave sky and everything outside the terrain genuinely transparent.")
         return ("Paint a single registered QHD 16:9 PNG from the attached depth source. "
                 "Treat the layer description as composition guidance. Keep the visible content in its original coordinates. "
@@ -1526,7 +1540,9 @@ def _background_layer_prompt(data):
         if shared_far and split_role == 'sky':
             purpose = (
                 "Use the original far plate directly as the only reference, not any generated scenery output. "
-                "Concentrate recognizable sky features, cloud masses and texture in a broad upper band, generally the upper half "
+                + indoor_rule +
+                "For an enclosed or skyless scene, fill the whole canvas with a low-detail continuous distant wall and ceiling backing. "
+                "The remainder of this paragraph applies only to an open outdoor view. Concentrate recognizable sky features, cloud masses and texture in a broad upper band, generally the upper half "
                 "and gently down toward the existing horizon as appropriate. Keep generous breathing room around and behind the ridges. "
                 "Do not reduce the sky to a narrow strip at the top. The sky still acts as an opaque full-canvas skybox: "
                 "continue its colors as a low-detail tonal gradient below the upper composition so parallax and layer overlaps "
@@ -1536,7 +1552,10 @@ def _background_layer_prompt(data):
             purpose = (
                 "Both companion plates reference the same preserved original far plate directly, never a generated distant-scenery result. The reference is never stacked in the composite. "
                 "Render only this plate, and leave every region outside its intended scenery transparent. "
-                "Do not add middle or foreground objects, gates, walls, houses, a walkable path or the skyline sky itself. "
+                + indoor_rule +
+                "Do not add middle or foreground objects, gates, houses, a walkable path or the sky itself. "
+                "For an enclosed or skyless scene, use only far interior silhouettes belonging to this depth; omit the opaque rear backing. "
+                "The following landform guidance applies only outdoors. "
                 + ("Keep only the deepest landforms from the reference: the distant ridge and far tree silhouettes. "
                    "Make a wide, shallow upper-background band around the source horizon; keep the lower half free of scenery "
                    "except for a subtle overlap margin that hides seams behind the closer band. Do not turn it into a full-height forest curtain. "
@@ -1549,9 +1568,10 @@ def _background_layer_prompt(data):
             )
         if panorama:
             purpose = {
-                "sky": "Paint clouds and sky texture in the upper part of this opaque strip; run a quiet, uniform tonal transition along the bottom edge for skybox extension at composition time. No land, structures or props.",
-                "distant-scenery": "Paint only the deepest ridge, distant terrain and far tree silhouettes as one very wide, low strip. Keep the main ridge and authored horizon readable in the middle of the strip, not on the top edge; leave true alpha around the silhouette. Carry irregular low foothills beneath the visible ridge for overlap with the closer strip; never end the terrain with a straight horizontal edge. No sky, play path or middle props.",
-                "near-backdrop": "Paint only a closer low hillside or tree belt behind the playable middle scenery. Keep it thick enough to read behind that scene. Extend irregular lower silhouettes beneath the next terrain or wall, leaving genuine alpha everywhere outside the silhouettes. Do not create straight horizontal cuts or sky-colored fill. No sky, far ridge, play path, gates, walls or houses borrowed from middle.",
+                "sky": indoor_rule + "For an enclosed or skyless scene, paint an opaque continuous strip of distant wall and ceiling using the source tones. "
+                       "For an open outdoor view, paint clouds and sky texture in the upper part of this opaque strip; run a quiet, uniform tonal transition along the bottom edge for skybox extension at composition time. No land, structures or props.",
+                "distant-scenery": indoor_rule + "For an enclosed or skyless scene, paint only distinct remote interior silhouettes on alpha. Outdoors, paint only the deepest ridge, distant terrain and far tree silhouettes as one very wide, low strip. Keep the main ridge and authored horizon readable in the middle of the strip, not on the top edge; leave true alpha around the silhouette. Carry irregular low foothills beneath the visible ridge for overlap with the closer strip; never end the terrain with a straight horizontal edge. No sky, play path or middle props.",
+                "near-backdrop": indoor_rule + "For an enclosed or skyless scene, paint only nearer silhouettes still belonging to the distant wall or ceiling, on alpha. Outdoors, paint only a closer low hillside or tree belt behind the playable middle scenery. Keep it thick enough to read behind that scene. Extend irregular lower silhouettes beneath the next terrain or wall, leaving genuine alpha everywhere outside the silhouettes. Do not create straight horizontal cuts or sky-colored fill. No sky, far ridge, play path, gates, walls or houses borrowed from middle.",
             }[split_role]
             return (f"Generate one horizontal game-art PNG. Prefer {width} × {height} pixels ({ratio}) if available. "
                     f"If the provider cannot emit {ratio}, use the widest available landscape canvas and compose artwork for the actual frame. "

@@ -297,7 +297,7 @@ far=prompt({**base,'splitRole':'distant-scenery'})
 near=prompt({**base,'splitRole':'near-backdrop'})
 for result in (far,near):
  assert 'same preserved original far plate directly' in result and 'never stacked' in result
- assert 'gates, walls, houses' in result
+ assert 'gates, houses' in result and 'far interior silhouettes belonging to this depth' in result
 assert 'only the deepest landforms' in far and 'only the closer band' in near and 'borrowing the middle plate' in near
 assert 'shallow upper-background band' in far and 'overlap margin' in far and 'transparent lower canvas' in far
 sky=prompt({**base,'splitRole':'sky','role':'far'})
@@ -399,7 +399,7 @@ d={'categoryId':'category.add.f32e8c81a6de299eb8dca2007545cdfc','markdown':md,'s
 def ref(k):return {'sha256':k*64,'assetId':k*64+'.png','base64':'AA=='}
 base={'title':'새 장소','prompt':'새 여백','design':d,'role':'far','originalSha256':'a'*64,'reference':ref('a'),'depthStage':True,'stagedDepth':True}
 a=fn(base)
-assert 'mountains and sky only' in a and 'create it' in a and 'painted checkerboard' in a
+assert 'existing mountains and sky' in a and 'existing distant wall and ceiling' in a and 'painted checkerboard' in a
 near={**base,'role':'near','excludedReferences':[ref('b')]}
 assert 'bottom 20 percent' in fn(near) and 'If no road is present' in fn(near)
 assert 'not a crop line' in fn(near) and 'opaque pixels are not an exclusion mask' in fn(near)
@@ -421,7 +421,7 @@ for p in ({**near,'excludedReferences':[]},{**middle,'excludedReferences':[ref('
  else: raise AssertionError('wrong exclusion set accepted')
 split={k:v for k,v in base.items() if k not in ('stagedDepth','depthStage')}
 def layer(id,role):return fn({**split,'role':role,'splitRole':id,'stagedSplit':True})
-assert 'all the non-sky contents' in layer('distant-scenery','middle')
+assert 'paint the non-sky landforms' in layer('distant-scenery','middle')
 assert 'Leave sky and everything outside the terrain genuinely transparent' in layer('distant-scenery','middle')
 assert 'Fill the full canvas with opaque sky' not in layer('distant-scenery','middle')
 assert layer('distant-scenery','middle').startswith('첨부한 원본 이미지를 편집해 주세요.')
@@ -514,7 +514,7 @@ base={'title':'폐가','prompt':'분위기 유지','design':{
 },'originalSha256':'a'*64,'reference':{'sha256':'a'*64},'stagedSplit':True}
 for id,role,detail,transparent in (
     ('sky','far','remove every mountain, ridge silhouette',False),
-    ('distant-scenery','middle','Paint all the non-sky contents',True),
+    ('distant-scenery','middle','paint the non-sky landforms',True),
 ):
     payload={**base,'splitRole':id,'role':role}
     prompt=m['background_layer_prompt'](payload)
@@ -525,10 +525,13 @@ for id,role,detail,transparent in (
         assert 'Replace the entire area formerly covered by land with continuous reconstructed sky' in prompt
         assert 'Fill the full canvas with opaque sky' in prompt
         assert 'Preserve only the existing sky, moon and clouds' in prompt
-        assert 'cannot override removal of land' in prompt and 'no visible mountain, land or ridge silhouettes anywhere' in prompt
+        assert 'never to override the source-based branch' in prompt and 'no visible land silhouettes' in prompt
+        assert 'successful opaque backing even when no sky exists' in prompt and 'walls, ceiling and ambient shadow' in prompt
+        assert 'Do not invent an exterior, sky, moon, ridges or a new opening' in prompt
         assert 'Keep the visible content in its original coordinates' not in prompt
     else:
         assert 'Leave sky and everything outside the terrain genuinely transparent' in prompt
+        assert 'distinct far interior silhouettes' in prompt
         assert 'Fill the full canvas with opaque sky' not in prompt
 `,native],{stdio:'pipe'});
 });
