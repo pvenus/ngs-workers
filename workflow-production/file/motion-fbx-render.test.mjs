@@ -1,0 +1,106 @@
+/** Real Blender/FFmpeg tests are opt-in because Blender needs Mac Metal access. */
+import assert from 'node:assert/strict';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,readdirSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import test from 'node:test';
+
+const blender='/Applications/Blender.app/Contents/MacOS/Blender';
+const ffmpeg='/opt/homebrew/bin/ffmpeg';
+const probe='/opt/homebrew/bin/ffprobe';
+const renderer=fileURLToPath(new URL('./motion-fbx-render.py',import.meta.url));
+const skip=process.env.NGS_TEST_BLENDER_MOTION!=='1'?'set NGS_TEST_BLENDER_MOTION=1 on the file-worker Mac':false;
+const directions=['e','n','ne','nw','s','se','sw','w'];
+const args=(script,...tail)=>['-b','--factory-startup','--disable-autoexec','--python-exit-code','1','--python',script,'--',...tail];
+
+const fixtureScript=String.raw`
+import bpy,sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene=bpy.context.scene
+scene.render.fps=24
+scene.frame_start=1
+scene.frame_end=4
+rig=bpy.data.objects.new('Motion Rig',bpy.data.armatures.new('Bones'))
+scene.collection.objects.link(rig)
+bpy.context.view_layer.objects.active=rig
+rig.select_set(True)
+bpy.ops.object.mode_set(mode='EDIT')
+defs=[
+ ('Torso',(0,0,0.9),(0,0,1.7),False),
+ ('Head',(0,0,1.7),(0,0,2.0),True),
+ ('ArmLeft',(-0.1,0,1.55),(-0.6,-0.3,1.45),True),
+ ('ArmRight',(0.1,0,1.55),(0.6,0.1,1.2),True),
+ ('LeftLeg',(-0.22,0,0.94),(-0.22,-.15,0),True),
+ ('RightLeg',(.22,0,.94),(.22,.32,.06),True),
+]
+for name,head,tail,child in defs:
+ bone=rig.data.edit_bones.new(name);bone.head=head;bone.tail=tail
+ if child:bone.parent=rig.data.edit_bones['Torso']
+bpy.ops.object.mode_set(mode='OBJECT')
+for frame in (1,4):
+ for name in ('ArmLeft','LeftLeg','RightLeg'):
+  bone=rig.pose.bones[name];bone.rotation_mode='XYZ'
+  bone.rotation_euler.x=.75 if frame>1 else -.25
+  bone.keyframe_insert(data_path='rotation_euler',frame=frame)
+out,sample=sys.argv[sys.argv.index('--')+1:]
+if sample=='mesh':
+ bpy.ops.mesh.primitive_cone_add(vertices=12,radius1=.23,radius2=.07,depth=.75,location=(-.35,-.1,1.46))
+ mesh=bpy.context.object
+ mesh.data.materials.append(bpy.data.materials.new('material'))
+ # Bind a distinct asymmetric shape to the moving limb.
+ skin=mesh.modifiers.new('Skin','ARMATURE');skin.object=rig
+ group=mesh.vertex_groups.new(name='ArmLeft')
+ group.add(list(range(len(mesh.data.vertices))),1.0,'REPLACE')
+ rig.select_set(True)
+bpy.ops.export_scene.fbx(filepath=out,use_selection=True,bake_anim=sample!='static',
+ bake_anim_use_nla_strips=False,bake_anim_use_all_actions=False,bake_anim_simplify_factor=0,
+ add_leaf_bones=False,axis_forward='-Y',axis_up='Z')
+`;
+const run=(bin,params)=>execFileSync(bin,params,{encoding:'utf8',maxBuffer:4*1024*1024,timeout:90_000});
+const frames=clip=>run(ffmpeg,['-v','error','-i',clip,'-f','framemd5','-']).split('\n')
+ .filter(line=>/^0,/.test(line)).map(line=>line.split(',').at(-1).trim());
+
+test('file-worker renderer preserves first and last poses and emits eight playable views', {skip}, t=>{
+ const root=mkdtempSync(join(tmpdir(),'ngs-fbx-render-test-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const exporter=join(root,'make-fixture.py');writeFileSync(exporter,fixtureScript);
+ for(const fixture of ['armature','mesh']) {
+  const fbx=join(root,fixture+'.fbx'),out=join(root,fixture);mkdirSync(out);
+  run(blender,args(exporter,fbx,fixture));
+  run(blender,args(renderer,fbx,out));
+
+  assert.deepEqual(readdirSync(out).sort(),directions.map(d=>d+'.mp4'));
+  const firstByDirection=[];
+  for(const d of directions){
+   const clip=join(out,d+'.mp4');
+   assert.ok(statSync(clip).size<=2*1024*1024);
+   const {streams:[stream]}=JSON.parse(run(probe,['-v','error','-select_streams','v:0',
+    '-show_entries','stream=codec_name,pix_fmt,width,height,r_frame_rate,nb_frames','-of','json',clip]));
+   assert.deepEqual(stream,{codec_name:'h264',pix_fmt:'yuv420p',width:512,height:512,r_frame_rate:'24/1',nb_frames:'4'});
+   const hashes=frames(clip);
+   assert.equal(hashes.length,4);
+   assert.notEqual(hashes[0],hashes[3],fixture+': endpoint poses must differ');
+   firstByDirection.push(hashes[0]);
+  }
+  assert.equal(new Set(firstByDirection).size,8,fixture+': cameras give unique actual image data');
+ }
+});
+
+test('file-worker renderer rejects malformed and no-animation FBXs without publishing files', {skip}, t=>{
+ const root=mkdtempSync(join(tmpdir(),'ngs-fbx-render-rejected-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const exporter=join(root,'make-fixture.py');writeFileSync(exporter,fixtureScript);
+ const out=join(root,'out');mkdirSync(out);
+ const malformed=join(root,'bad.fbx');
+ const header=Buffer.alloc(32);header.write('Kaydara FBX Binary  \x00\x1a\x00',0,'ascii');header.writeUInt32LE(7400,23);
+ writeFileSync(malformed,header);
+ const staticFbx=join(root,'no-animation.fbx');run(blender,args(exporter,staticFbx,'static'));
+ for(const [input,code] of [[malformed,'FBX_INVALID_STRUCTURE'],[staticFbx,'FBX_SINGLE_CLIP_REQUIRED']]){
+  const result=spawnSync(blender,args(renderer,input,out),{encoding:'utf8',timeout:30_000});
+  assert.equal(result.status,1);
+  assert.match(result.stderr,new RegExp('MOTION_FBX_RENDER_ERROR:'+code));
+  assert.deepEqual(readdirSync(out),[]);
+ }
+});

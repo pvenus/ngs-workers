@@ -1,3 +1,4 @@
+import {motionFbxPath} from './motion-fbx-worker.mjs';
 import {fileUpdatePds} from './file-update-envelope.mjs';
 import {fileDeleteType,cinematicDeleteRoot,backgroundDeleteRoot,mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot} from './file-delete-envelope.mjs';
 import {request} from 'node:http';
@@ -25,7 +26,7 @@ const storageDefinitive=new Map([[403,new Set(['STORAGE_DELETE_CLAIM_DENIED','ST
 const roots=new Map([[conceptDelete,conceptDeleteRoot],[npcDelete,npcDeleteRoot],[audioDelete,audioDeleteRoot]]);
 const receiptSchema='workflow.pds-delete-receipt.v1';
 
-export function requestLocalJson({port,path,method,body,deadline,signal}){
+export function requestLocalJson({port,path,method,body,deadline,signal,maxReply=65536}){
  return new Promise((resolve,reject)=>{
   const payload=body?Buffer.from(JSON.stringify(body)):null;
   const signals=[AbortSignal.timeout(deadline)];
@@ -37,7 +38,7 @@ export function requestLocalJson({port,path,method,body,deadline,signal}){
    const playbackConflict=method==='POST'&&[cinematicPlaybackPath,fileUpdatePds].includes(path)&&resp.statusCode===409;
    if((resp.statusCode!==200&&!denial&&!playbackConflict)||!/^application\/json(?:\s*;|$)/i.test(String(resp.headers['content-type']??''))){resp.destroy();fail();return;}
    let len=0;const chunks=[];
-   resp.on('data',part=>{len+=part.length;if(len>65536){req.destroy();fail();}else chunks.push(part);});
+   resp.on('data',part=>{len+=part.length;if(len>maxReply){req.destroy();fail();}else chunks.push(part);});
    resp.on('aborted',fail);resp.on('error',fail);
    resp.on('end',()=>{try{
     const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
@@ -76,6 +77,16 @@ export function localPorts({transport=requestLocalJson,singleTarget=false}={}){
     const data=await transport({port:8030,path:concept?conceptCategoryPath:deletePath,method:'GET',deadline:5000,signal});
     return exact(data,['enabled','schemaVersion'])&&data.enabled===true&&data.schemaVersion===(concept?'workflow.concept-category-write.v1':receiptSchema);
    }catch{return false;}
+  },
+  async motionFbxReady(signal){
+   try{return (await transport({port:8030,path:motionFbxPath,method:'GET',deadline:5000,signal}))?.enabled===true;}
+   catch{return false;}
+  },
+  async readMotionFbx(claim,signal){
+   return transport({port:8030,path:motionFbxPath+'/read',method:'POST',body:{claim},deadline:30000,signal,maxReply:2*1024*1024});
+  },
+  async publishMotionFbx(claim,clips,signal){
+   return transport({port:8030,path:motionFbxPath+'/publish',method:'POST',body:{claim,clips},deadline:120000,signal});
   },
   async cinematicPlaybackReady(signal){
    try{

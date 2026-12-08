@@ -1,5 +1,5 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import {parseArgs,watchOnce,executeOnce,pollOnce} from './runner.mjs';
+import {parseArgs,watchOnce,executeOnce,pollOnce,pollMotionFbxOnce} from './runner.mjs';
 import {localPorts} from './local-ports.mjs';
 
 try{
@@ -29,6 +29,7 @@ try{
    if(settings.mode==='resident')await Promise.all([
     loop(watchOnce,60000,'heartbeat'),
     loop(pollOnce,1000,'queue'),
+    loop(pollMotionFbxOnce,1000,'motion-fbx'),
    ]);
    else await loop(watchOnce,60000,'heartbeat');
   }finally{stop.abort();}

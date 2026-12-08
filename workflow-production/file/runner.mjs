@@ -1,3 +1,4 @@
+import {motionFbxType,motionFbxScope,motionFbxRuntimeReady,runMotionFbx} from './motion-fbx-worker.mjs';
 import {fileUpdateType} from './file-update-envelope.mjs';
 import {fileDeleteTaskKey,fileDeleteType,fileDeleteRoots} from './file-delete-envelope.mjs';
 import {nextWorkflowTaskFromPath,fileDeleteTargetRootFromPath} from './workflow-ready.mjs';
@@ -12,7 +13,7 @@ export function parseArgs(args){
  const singleTarget=args[0]==='--single-target';
  if(singleTarget)args=args.slice(1);
  const config=singleTarget?{singleTarget:true}:{};
- const operation=args.at(-2)==='--operation'&&[conceptDelete,audioDelete,fileDeleteType,...manifestTypes].includes(args.at(-1))?args.at(-1):undefined;
+ const operation=args.at(-2)==='--operation'&&[conceptDelete,audioDelete,fileDeleteType,motionFbxType,...manifestTypes].includes(args.at(-1))?args.at(-1):undefined;
  if(operation){
   if(args[0]!=='--execute')throw Error('FILE_WORKER_EXPLICIT_MODE_REQUIRED');
   args=args.slice(0,-2);
@@ -35,6 +36,10 @@ export async function watchOnce({dbPath,pds,signal,probe=probeDeleteDatabase}){
 }
 
 export async function executeOnce({dbPath,officialRequestId,taskId,pds,operation,run=runDeleteFromPath,runPlayback=runPlaybackFromPath}){
+ if(operation===motionFbxType){
+  if(!await motionFbxRuntimeReady()||!await pds.motionFbxReady?.())return {state:'not_claimable',code:'MOTION_FBX_RUNTIME_UNAVAILABLE'};
+  return runMotionFbx({dbPath,officialRequestId,taskId,pds});
+ }
  if(manifestTypes.has(operation)){
   if(!await mutationReady(pds,operation))return {state:'not_claimable',code:'FILE_WORKER_PDS_UNAVAILABLE'};
   return await runPlayback({dbPath,officialRequestId,taskId,pds,operation});
@@ -78,4 +83,17 @@ export async function pollOnce({dbPath,pds,signal,select=nextWorkflowTaskFromPat
   catch{return {state:'blocked',code:'FILE_WORKER_EXACT_CLAIM_REJECTED'};}
  }
  return pending?{state:'unavailable',code:'FILE_WORKER_PDS_UNAVAILABLE'}:{state:'idle'};
+}
+
+
+export async function pollMotionFbxOnce({dbPath,pds,signal,select=nextWorkflowTaskFromPath,ready=motionFbxRuntimeReady,run=runMotionFbx}){
+ if(signal?.aborted)return {state:'stopping'};
+ let target;
+ try{target=select(dbPath,motionFbxScope);}catch{return {state:'unavailable',code:'FILE_WORKER_DATABASE_UNAVAILABLE'};}
+ if(!target)return {state:'idle'};
+ if(!await ready())return {state:'unavailable',code:'MOTION_FBX_RUNTIME_UNAVAILABLE'};
+ if(!await pds.motionFbxReady?.(signal))return {state:'unavailable',code:'MOTION_FBX_PDS_UNAVAILABLE'};
+ if(signal?.aborted)return {state:'stopping'};
+ try{return await run({dbPath,...target,pds,signal});}
+ catch{return {state:'blocked',code:'MOTION_FBX_EXACT_CLAIM_REJECTED'};}
 }
