@@ -1177,15 +1177,20 @@ def background_layer_prompt(data):
 
 FIRST_SEPARATION_COLOR_POLICY = (
     "[Top-priority source color lock] Attachment 1, the complete original image, is the only color and lighting authority. "
-    "For retained visible material, keep the original hue, saturation, brightness, local contrast, and shadow and highlight levels "
-    "at the same positions. Keep muted colors muted and deep shadows deep. "
-    "Do not color-grade, white-balance, normalize a layer, boost vibrance or contrast, lift blacks, warm or cool the scene, "
-    "or sharpen edges. The layer does not need to look punchy or well-exposed on its own. "
-    "Only where hidden material must be reconstructed, match colors and lighting to the same material next to it in the original. "
-    "Ignore any color or lighting drift in the other attachments; they only identify already-assigned subjects. "
-    "If notes or master style guidance suggest a different palette or lighting, follow Attachment 1 for color. "
-    "Before delivering, compare the colors of the retained subjects with Attachment 1 in the context of the reassembled scene, "
-    "and correct visible drift without changing layer ownership.\n"
+    "Separate the scene, do not relight it. For each retained object and surface, match the same visible area in Attachment 1 "
+    "as closely as possible in luminance, color and local contrast. Match its shadows, midtones and highlights separately. "
+    "Keep dark trunks, shaded rocks, dim ground, and distant silhouettes just as dark as those same elements in the source. "
+    "Do not raise exposure, lift blacks or open up shadows, even locally to make a single object easier to see. "
+    "Do not compensate by darkening other areas or matching only the average brightness of the image. Do not adjust white balance, "
+    "saturation or sharpness. Ignore the canvas or preview color showing through alpha when judging the retained pixels. "
+    "Only where hidden material must be reconstructed, match the immediately adjacent visible surface and its existing lighting. "
+    "Any other attachments identify layer ownership only. If the notes or master disagree, follow Attachment 1 for color and lighting.\n"
+)
+
+FIRST_SEPARATION_COLOR_CHECK = (
+    "\n[Final check] Compare each retained object's opaque areas with the corresponding areas in Attachment 1, in the context of the "
+    "reassembled scene. Correct any lifted shadows or brighter midtones on that object, even if the overall scene looks equally dark. "
+    "Keep the unchanged elements, layer ownership and requested alpha intact."
 )
 
 
@@ -1339,7 +1344,8 @@ def _background_layer_prompt(data):
                 "Use genuine transparent alpha where pixels do not belong to this plate. No grid, captions or guide marks."
                 + ("\n[Observed objects] " + ", ".join(item["kind"]+" at "+item["zone"] for item in architecture_subjects) if architecture_subjects else "")
                 + "\n[Request] " + data["prompt"] +
-                "\n[Published master, style only]\n" + background_original_style(design["markdown"]))
+                "\n[Published master, style only]\n" + background_original_style(design["markdown"])
+                + FIRST_SEPARATION_COLOR_CHECK)
     if scene_reference:
         return ("Edit the attached environment image into the next view along the same traversable route. "
                 "Reframe and repaint it into one complete opaque QHD 16:9 game background. Do not just crop the old picture or retain its old camera. "
@@ -1426,7 +1432,8 @@ def _background_layer_prompt(data):
                 "Follow the stated layer ownership and keep the source framing and positions of its visible subjects. "
                 "Do not cut out, trace or copy pixels. No lettering or UI. "
                 + purpose + "\n[Depth brief: content and placement within this layer, not a change of atmosphere] " + data["prompt"]
-                + "\n[Published master: secondary drawing guidance only; source atmosphere wins]\n" + background_original_style(design["markdown"]))
+                + "\n[Published master: secondary drawing guidance only; source atmosphere wins]\n" + background_original_style(design["markdown"])
+                + FIRST_SEPARATION_COLOR_CHECK)
     if depth_stage:
         purpose = {
             "far": "Attachment 1 is the full original and the sole style and composition authority. " + indoor_rule +

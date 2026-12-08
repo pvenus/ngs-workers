@@ -53,11 +53,17 @@ class BackgroundReferenceTest(unittest.TestCase):
                 prompt=m.background_layer_prompt({**ref,**plate})
                 self.assertIn("the only color and lighting authority",prompt)
                 self.assertIn("Only where hidden material must be reconstructed",prompt)
-                self.assertIn("follow Attachment 1 for color",prompt)
-                self.assertIn("reassembled scene",prompt)
+                for instruction in ("follow Attachment 1 for color and lighting", "each retained object and surface",
+                                    "shadows, midtones and highlights separately", "even locally",
+                                    "matching only the average brightness", "reassembled scene",
+                                    "even if the overall scene looks equally dark"):
+                    self.assertIn(instruction,prompt)
                 self.assertLess(prompt.index("[Top-priority source color lock]"),prompt.index(ref["prompt"]))
+                self.assertLess(prompt.index("Use a warmer, brighter palette."),prompt.index("[Final check]"))
+                self.assertTrue(prompt.endswith("layer ownership and requested alpha intact."))
         variant=m.background_layer_prompt({**ref,"role":"far","regenerateDepth":True})
         self.assertNotIn("[Top-priority source color lock]",variant)
+        self.assertNotIn("[Final check]",variant)
 
     def test_prop_sheet_is_single_edit_with_color_lock(self):
         master="# 배경(레이어) 디자인 설계\nFixture"
@@ -201,6 +207,8 @@ class BackgroundReferenceTest(unittest.TestCase):
         prompt=m.background_layer_prompt(data)
         self.assertNotIn("원본 이미지를 편집",prompt)
         self.assertIn("New bamboo grove.",prompt)
+        self.assertNotIn("[Top-priority source color lock]",prompt)
+        self.assertNotIn("[Final check]",prompt)
 
     def test_exact_large_background_bytes_and_manifest_remain_unchanged(self):
         raw=fixture(); self.assertGreater(len(raw),5*1024*1024)
