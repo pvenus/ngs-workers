@@ -322,3 +322,41 @@ test('assembly verifies both saved render bytes against their own ledger pins',a
  assert.equal(db.prepare("SELECT result_ref FROM workflow_tasks WHERE task_id=?").get(id('nw','quarter','assemble')).result_ref,null);
  assert.ok(statSync(backPath).isFile());
 });
+
+test('Sprite frame transform scales axes independently on an unchanged transparent canvas',()=>{
+ const w=8,h=8,raw=Buffer.alloc(w*h*4);
+ for(let y=2;y<6;y++)for(let x=3;x<5;x++)raw.writeUInt32LE(0xffA35719,(y*w+x)*4);
+ const original=Buffer.from(raw);
+ const render=(scaleX,scaleY,nearest=true)=>translateFrameRgba(raw,w,h,{x:0,y:0,scaleX,scaleY,nearest});
+ const out=render(200,50);
+ assert.equal(out.length,raw.length);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)
+  assert.equal(out[(y*w+x)*4+3],x>=2&&x<6&&y>=3&&y<5?255:0);
+ const soft=render(175,80,false);
+ assert(soft.some((value,i)=>i%4===3&&value>0&&value<255));
+ for(let i=0;i<soft.length;i+=4)if(soft[i+3])assert.deepEqual([...soft.subarray(i,i+3)],[0x19,0x57,0xA3]);
+ assert.deepEqual(raw,original);
+ assert.deepEqual(render(100,100),original);
+ assert.throws(()=>render(10,100),/EDIT_INPUT_INVALID/);
+});
+
+test('Apply reads the exact published frame, resamples scale-only edits once and never touches unchanged frames',async()=>{
+ const {spriteEditPorts}=await import('../postprocess/npc-spritesheet-postprocess.mjs');
+ const original=placeholder(512,512),final=Buffer.from(original);final[50]=1;
+ const digest=sha(original),outputs=[];
+ const port=spriteEditPorts({
+  fetchLocal:async ({path,body})=>{
+   if(path.endsWith('/read'))return {width:512,height:512};
+   if(path.endsWith('/asset')){assert.equal(body.index,1);return original;}
+   outputs.push(body.artifact);return {ok:true};
+  },
+  translate:async(bytes,transform)=>{
+   assert.equal(bytes,original);
+   assert.deepEqual(transform,{x:0,y:0,scaleX:150,scaleY:70,nearest:false});
+   return final;
+  },
+ });
+ await port.updateExactMetadata({},{target:{path:'npc.seojin/spritesheets/'+oid+'/s/quarter/frames'},
+  content:{basis:[digest,digest],frames:[{index:0,x:0,y:0},{index:1,x:0,y:0,scaleX:150,scaleY:70}]}},undefined,'position');
+ assert.deepEqual(outputs,[{frames:[{index:1,sha256:sha(final),bytes:final.length,base64:final.toString('base64')}]}]);
+});

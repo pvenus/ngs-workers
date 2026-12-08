@@ -88,13 +88,37 @@ export function cutSpriteRgba(pixels,w,h,g=sheetGeometryForSize(w,h)){
   return frame;
  });
 }
-export function translateFrameRgba(pixels,w,h,{x,y}){
+export function translateFrameRgba(pixels,w,h,{x,y,scaleX=100,scaleY=100,nearest=false}){
+ const percent=n=>Number.isInteger(n)&&n>=25&&n<=400;
  if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>1024||h>1024||!Buffer.isBuffer(pixels)||pixels.length!==w*h*4||
-    !Number.isInteger(x)||!Number.isInteger(y)||Math.abs(x)>w||Math.abs(y)>h)throw bad('EDIT_INPUT_INVALID');
- const out=Buffer.alloc(pixels.length),lo=Math.max(0,-x),hi=Math.min(w,w-x);
- if(lo>=hi)return out;
- for(let j=Math.max(0,-y);j<Math.min(h,h-y);j++)
-  pixels.copy(out,((j+y)*w+lo+x)*4,(j*w+lo)*4,(j*w+hi)*4);
+    !Number.isInteger(x)||!Number.isInteger(y)||Math.abs(x)>w||Math.abs(y)>h||!percent(scaleX)||!percent(scaleY))throw bad('EDIT_INPUT_INVALID');
+ const out=Buffer.alloc(pixels.length);
+ if(scaleX===100&&scaleY===100){
+  const lo=Math.max(0,-x),hi=Math.min(w,w-x);
+  if(lo>=hi)return out;
+  for(let j=Math.max(0,-y);j<Math.min(h,h-y);j++)
+   pixels.copy(out,((j+y)*w+lo+x)*4,(j*w+lo)*4,(j*w+hi)*4);
+  return out;
+ }
+ const dw=Math.max(1,Math.round(w*scaleX/100)),dh=Math.max(1,Math.round(h*scaleY/100));
+ const ox=Math.floor((w-dw)/2)+x,oy=Math.floor((h-dh)/2)+y;
+ const clamp=(n,max)=>Math.max(0,Math.min(max-1,n));
+ for(let j=Math.max(0,oy);j<Math.min(h,oy+dh);j++){
+  const v=(j-oy+.5)*h/dh-.5,y0=Math.floor(v),fy=v-y0,ya=clamp(y0,h),yb=clamp(y0+1,h);
+  for(let i=Math.max(0,ox);i<Math.min(w,ox+dw);i++){
+   const u=(i-ox+.5)*w/dw-.5,p=(j*w+i)*4;
+   if(nearest){
+    const q=(clamp(Math.floor(v+.5),h)*w+clamp(Math.floor(u+.5),w))*4;
+    pixels.copy(out,p,q,q+4);continue;
+   }
+   const x0=Math.floor(u),fx=u-x0,xa=clamp(x0,w),xb=clamp(x0+1,w);
+   const aa=(ya*w+xa)*4,ab=(ya*w+xb)*4,ba=(yb*w+xa)*4,bb=(yb*w+xb)*4;
+   const pa=pixels[aa+3]*(1-fx)*(1-fy),pb=pixels[ab+3]*fx*(1-fy),
+         pc=pixels[ba+3]*(1-fx)*fy,pd=pixels[bb+3]*fx*fy,alpha=pa+pb+pc+pd;
+   out[p+3]=Math.round(alpha);
+   if(out[p+3])for(let k=0;k<3;k++)out[p+k]=Math.round((pixels[aa+k]*pa+pixels[ab+k]*pb+pixels[ba+k]*pc+pixels[bb+k]*pd)/alpha);
+  }
+ }
  return out;
 }
 async function framePngs(raw,transform,outputSize,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){

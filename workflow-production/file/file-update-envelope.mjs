@@ -16,9 +16,12 @@ export const spriteTargetId=v=>legacySpriteTargetId(v)||spriteBatchTargetId(v);
 const spriteHash=v=>typeof v==='string'&&v.length===64&&/^[a-f0-9]{64}$/u.test(v);
 const spriteOffset=v=>Number.isInteger(v)&&Math.abs(v)<=1024;
 const legacySpriteUpdateContent=p=>mapFields(p,['sha256','x','y'])&&spriteHash(p.sha256)&&spriteOffset(p.x)&&spriteOffset(p.y)&&Boolean(p.x||p.y);
+const spriteScale=v=>Number.isInteger(v)&&v>=25&&v<=400;
+const spriteTransformFields=f=>mapFields(f,['index','x','y'])||
+ (mapFields(f,['index','x','y','scaleX','scaleY'])&&spriteScale(f.scaleX)&&spriteScale(f.scaleY));
 const spriteBatchContent=p=>mapFields(p,['basis','frames'])&&Array.isArray(p.basis)&&p.basis.length>=1&&p.basis.length<=16&&
  Array.from(p.basis).every(spriteHash)&&Array.isArray(p.frames)&&p.frames.length>=1&&p.frames.length<=p.basis.length&&
- Array.from(p.frames).every(f=>mapFields(f,['index','x','y'])&&Number.isInteger(f.index)&&f.index>=0&&f.index<p.basis.length&&spriteOffset(f.x)&&spriteOffset(f.y))&&
+ Array.from(p.frames).every(f=>spriteTransformFields(f)&&Number.isInteger(f.index)&&f.index>=0&&f.index<p.basis.length&&spriteOffset(f.x)&&spriteOffset(f.y))&&
  new Set(p.frames.map(f=>f.index)).size===p.frames.length;
 export const spriteUpdateContent=(p,id)=>spriteBatchTargetId(id)?spriteBatchContent(p):legacySpriteUpdateContent(p);
 export const spriteEditStages=Object.freeze([

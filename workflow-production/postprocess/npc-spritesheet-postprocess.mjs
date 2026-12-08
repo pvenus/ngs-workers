@@ -98,11 +98,11 @@ export function spriteEditPorts({fetchLocal=opts=>opts.propAsset?requestLocalAss
    need(Number.isInteger(width)&&Number.isInteger(height)&&width>=1&&height>=1&&width<=1024&&height<=1024,
      'NPC_SPRITESHEET_EDIT_INPUT_INVALID');
    const {basis,frames}=input.content;
-   const translations=frames.filter(({x,y})=>x||y).sort((a,b)=>a.index-b.index);
+   const translations=frames.filter(({x,y,scaleX=100,scaleY=100})=>x||y||scaleX!==100||scaleY!==100).sort((a,b)=>a.index-b.index);
    need(translations.every(({x,y})=>Math.abs(x)<=width&&Math.abs(y)<=height),'NPC_SPRITESHEET_EDIT_INPUT_INVALID');
    artifact={frames:[]};
-   for(const {index,x,y} of translations){
-    const media=await translateAsset(basis[index],{x,y},index,{width,height});
+   for(const {index,x,y,scaleX=100,scaleY=100} of translations){
+    const media=await translateAsset(basis[index],{x,y,scaleX,scaleY,nearest:input.target.path.endsWith('/pixel/frames')},index,{width,height});
     artifact.frames.push({index,...media});
    }
   }else if(!batch)artifact=await translateAsset(input.content.sha256,input.content);
