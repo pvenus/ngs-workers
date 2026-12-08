@@ -495,11 +495,19 @@ def prompt(data, pairs, direction_views):
                         "changing proportions, pose, outfit, age, palette, and carried items. Use deliberately placed crisp "
                         "pixel clusters, restrained colors, clear silhouette, with transparent background. ")
         elif data.get("imageStyle") == "original-eight-way.v1":
-            guidance = ("Render one original full-body rotation view from " + direction_views[data["direction"]] +
+            if data["direction"] == "s":
+                view = ("Edit the attached image into one full-body straight-on front view. The head, torso and feet "
+                        "must all face the camera squarely on the same axis. If the reference is already straight-on, "
+                        "keep its viewing angle unchanged. No three-quarter view, side view, rear view, body twist "
+                        "or over-the-shoulder glance. The requested frontal facing takes priority over any pose or "
+                        "viewpoint in the reference. ")
+            else:
+                view = ("Edit the attached image into one full-body view from " + direction_views[data["direction"]] +
                         ". Turn the camera around the same character in depth; do not mirror or rotate a flat image. "
-                        "Keep the same pose, age, face, proportions, outfit, colors and carried objects. "
-                        "Respect rear occlusion and never put front features on the back. Preserve the full resolution "
-                        "and original drawing style, no pixel art or stylization change, transparent background. ")
+                        "Respect rear occlusion and never put front features on the back. ")
+            guidance = (view + "Keep the same stance, age, identity, proportions, outfit, colors and carried objects. "
+                        "Preserve the full resolution and original drawing style, no pixel art or stylization change, "
+                        "transparent background. ")
         elif data.get("imageStyle") == "named-portrait":
             guidance = ("Render one new original full-body NPC pose reference on a transparent background. "
                         "Preserve the reference's recognizable identity, anatomy, silhouette, markings and palette. "

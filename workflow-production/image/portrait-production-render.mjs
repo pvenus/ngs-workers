@@ -23,7 +23,7 @@ export function productionImageRenderer(render){
   const raw=b.stage==='original';
   const input={character:b.character,artDirection:raw?'Keep the exact original identity, pose, palette and framing. Do not redesign the character.':
    `At the exact ${b.width} × ${b.height} logical pixel canvas, preserve the supplied transparent pose and framing. Use hand-placed SD pixel art, coherent clusters, crisp edges, and no blur.`,
-   poseDirection:raw?'Rotate the view of the exact new source portrait.':'Use the exact viewpoint and silhouette of the supplied quarter-size image. Do not change direction, pose, or equipment.',
+   poseDirection:raw?'Keep the source stance and expression, subject to the requested facing.':'Use the exact viewpoint and silhouette of the supplied quarter-size image. Do not change direction, pose, or equipment.',
    imageStyle:raw?'original-eight-way.v1':'production-pixel.v1',posePreset:b.sourceId??('named-'+b.key),
    direction:b.direction,generationId:oid,reference:b.reference};
   const png=await render(input,{signal});

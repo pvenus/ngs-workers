@@ -155,5 +155,10 @@ test('direction replacement uses exactly the ordinary image parameters and cente
   await render(b,png,oid);
   await render({...b,repair:{portraitRequestId:'request.official.'+'b'.repeat(64),targetSha256:'c'.repeat(64)}},png,oid);
   assert.deepEqual(seen.at(-1),seen.at(-2));
+  if(direction==='s'&&stage==='original'){
+   assert.equal(seen.at(-1).direction,'s');
+   assert.match(seen.at(-1).poseDirection,/subject to the requested facing/);
+   assert.doesNotMatch(seen.at(-1).poseDirection,/rotat/i);
+  }
  }
 });
