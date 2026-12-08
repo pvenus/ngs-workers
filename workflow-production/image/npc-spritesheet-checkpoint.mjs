@@ -31,9 +31,11 @@ export function spriteCheckpoint(root){
   await privateDir(root,create);await privateDir(p,create);
   return [p,join(p,id)];
  };
- const binding=(claim,input,referenceSha256,bytes)=>({
+ const isV2v=input=>Object.hasOwn(input,'v2vItemId');
+ const binding=(claim,input,referenceSha256,bytes,motionReference)=>({
   id:claim.officialRequestId,taskId:claim.taskId,payloadSha256:claim.payloadSha256,
-  direction:input.direction,variant:input.variant,referenceSha256,sha256:sha(bytes),bytes:bytes.length
+  direction:input.direction,variant:input.variant,referenceSha256,sha256:sha(bytes),bytes:bytes.length,
+  ...(motionReference?{motionReferenceSha256:sha(motionReference),motionReferenceBytes:motionReference.length}:{})
  });
  const ref=record=>'sprite.transient.'+sha(canonical(record));
  async function read(claim,input,expected){
@@ -42,17 +44,22 @@ export function spriteCheckpoint(root){
   const raw=await file(join(folder,'raw.png'),max);
   const stored=await file(join(folder,'manifest.json'),8192);
   const data=JSON.parse(stored);
+  if(isV2v(input))need(hex.test(data.motionReferenceSha256??''),'NPC_SPRITESHEET_V2V_ALIGNMENT_REFERENCE_MISSING');
+  const motionReference=isV2v(input)?await file(join(folder,'motion-reference.png'),max):undefined;
   need(validRawPng(raw)&&hex.test(data.referenceSha256)&&
-   canonical(binding(claim,input,data.referenceSha256,raw))===stored.toString()&&(!expected||ref(data)===expected),'NPC_SPRITESHEET_CHECKPOINT_HASH');
-  return {raw,referenceSha256:data.referenceSha256,reference:ref(data)};
+   (!motionReference||validRawPng(motionReference))&&
+   canonical(binding(claim,input,data.referenceSha256,raw,motionReference))===stored.toString()&&(!expected||ref(data)===expected),'NPC_SPRITESHEET_CHECKPOINT_HASH');
+  return {raw,motionReference,referenceSha256:data.referenceSha256,reference:ref(data)};
  }
- return {read,async put(claim,input,referenceSha256,raw,signal){
+ return {read,async put(claim,input,referenceSha256,raw,signal,motionReference){
   need(validRawPng(raw)&&hex.test(referenceSha256),'NPC_SPRITESHEET_RAW_PNG_INVALID');
+  need(isV2v(input)?validRawPng(motionReference):motionReference===undefined,'NPC_SPRITESHEET_V2V_ALIGNMENT_REFERENCE_INVALID');
   const [parent,folder]=await route(claim.officialRequestId,claim.taskId,true);
   try{return (await read(claim,input)).reference;}catch(e){if(e.code!=='ENOENT')throw e;}
   const tmp=await mkdtemp(join(parent,'.pending-'));
   try{
-   const record=binding(claim,input,referenceSha256,raw);
+   const record=binding(claim,input,referenceSha256,raw,motionReference);
+   if(motionReference)await writeFile(join(tmp,'motion-reference.png'),motionReference,{flag:'wx',mode:0o600,flush:true});
    for(const [name,v] of [['raw.png',raw],['manifest.json',canonical(record)]])await writeFile(join(tmp,name),v,{flag:'wx',mode:0o600,flush:true});
    await sync(tmp);signal?.throwIfAborted();
    await rename(tmp,folder);await sync(parent);

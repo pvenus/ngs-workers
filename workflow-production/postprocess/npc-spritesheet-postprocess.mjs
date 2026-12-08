@@ -6,7 +6,7 @@ import {PlaybackRevisionConflict,requestLocalJson} from '../file/local-ports.mjs
 import {sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {need} from '../image/npc-spritesheet-checkpoint.mjs';
 import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
-import {nativeGrid,legacySheetGeometry,packSpritesheet,pngSheetShape,cutSpritesheet,upscaleV2vSpritesheet,translateFrame} from './npc-spritesheet-layout.mjs';
+import {nativeGrid,legacySheetGeometry,packSpritesheet,pngSheetShape,cutSpritesheet,upscaleV2vSpritesheet,alignV2vSpritesheet,translateFrame} from './npc-spritesheet-layout.mjs';
 import {raw,SpritePdsPublicationError} from './postprocess-ports.mjs';
 const path='/v1/npcs/ownership/workflow-spritesheet';
 export const nextSpritePostprocess=(dbPath,{scale=true}={})=>(scale?['split','pixel','postprocess']:['split']).map(stage=>{const job=nextSprite(dbPath,stage);return job&&{...job,stage};}).find(Boolean)??null;
@@ -15,9 +15,9 @@ export const spritePostprocessPorts=({transport=raw,port=8030}={})=>({
   return JSON.parse(await transport({port,path,body:{claim,referenceSha256,artifacts:[artifact]},timeout:120000,type:'application/json'}));
  }
 });
-export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpritesheet,cut=cutSpritesheet,upscale=upscaleV2vSpritesheet,stage='postprocess',...options}){
+export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpritesheet,cut=cutSpritesheet,upscale=upscaleV2vSpritesheet,align=alignV2vSpritesheet,stage='postprocess',...options}){
  return runSprite({...options,stage,signal,perform:async({claim,input,predecessor,checkpoint,markPublication})=>{
-  const {raw,referenceSha256}=await checkpoint.read({...claim,taskId:predecessor.task_id},input,predecessor.result_ref);
+  const {raw,motionReference,referenceSha256}=await checkpoint.read({...claim,taskId:predecessor.task_id},input,predecessor.result_ref);
   const inputShape=pngSheetShape(raw);
   const legacy=stage==='postprocess';
   const geometry=legacy?legacySheetGeometry:nativeGrid(inputShape.width,inputShape.height);
@@ -36,6 +36,7 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   if(stage==='pixel')return checkpoint.put(claim,input,referenceSha256,packed,signal);
   const isV2v=Object.hasOwn(input,'v2vItemId');
   const factor=isV2v?4:1;
+  if(stage==='split'&&isV2v)packed=await align(packed,motionReference,{signal});
   const frames=stage==='split'?await (isV2v?upscale:cut)(packed,{signal,geometry}):null;
   const resultRef='binari/npcs/'+input.npcId+'/spritesheets/'+claim.officialRequestId+'/'+input.direction+'/'+input.variant+'/metadata.json';
   const artifact=frames?{variant:input.variant,frames:frames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)})),width:Math.floor(width/columns)*factor,height:Math.floor(height/rows)*factor,columns,rows,frameCount,sourceWidth:width,sourceHeight:height,...(isV2v?{upscaleFactor:factor}:{})}:

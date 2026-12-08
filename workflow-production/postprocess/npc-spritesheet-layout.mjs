@@ -4,6 +4,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
+import {alignSpriteRgba} from "./npc-spritesheet-align.mjs";
 
 const run=promisify(execFile);
 const signature=Buffer.from('89504e470d0a1a0a','hex'), maxBytes=8*1024*1024;
@@ -202,4 +203,34 @@ export function upscaleV2vSpritesheet(raw,{geometry,...options}={}){
  if(g.columns!==4||g.rows!==4||g.frameCount!==16||width%4!==0||height%4!==0||width!==height||width>1024)
   throw bad('V2V_UPSCALE_LAYOUT_INVALID');
  return framePngs(raw,(px,w,h)=>cutSpriteRgba(px,w,h,g).map(cell=>upscaleSpriteRgba4x(cell,w/4,h/4)),(w,h)=>[w,h],options);
+}
+
+export async function alignV2vSpritesheet(raw,reference,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+ const geometry=v2vRolloutGeometry,n=geometry.width,cell=n/4;
+ if(!reference)throw bad('V2V_ALIGNMENT_REFERENCE_MISSING');
+ for(const png of [raw,reference]){
+  const {width,height}=pngSheetShape(png);
+  if(width!==n||height!==n)throw bad('V2V_ALIGNMENT_LAYOUT_INVALID');
+ }
+ const d=await mkdtemp(join(tmpdir(),'npc-sprite-align-'));
+ try{
+  const path=join(d,'reference.png');
+  await writeFile(path,reference,{flag:'wx',mode:0o600});
+  const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-threads','1','-i',path,'-frames:v','1',
+   '-f','rawvideo','-pix_fmt','rgba','-threads','1','pipe:1'],
+   {signal,timeout:30000,maxBuffer:n*n*4+4096,encoding:'buffer'});
+  const targets=cutSpriteRgba(stdout,n,n,geometry);
+  return await packSpritesheet(raw,{signal,ffmpeg,geometry,transform:(p,w,h)=>{
+   const out=Buffer.alloc(p.length);
+   cutSpriteRgba(p,w,h,geometry).forEach((frame,i)=>{
+    signal?.throwIfAborted();
+    const adjusted=alignSpriteRgba(frame,targets[i],cell,cell,i);
+    for(let y=0;y<cell;y++){
+     const dst=((Math.floor(i/4)*cell+y)*w+(i%4)*cell)*4;
+     adjusted.copy(out,dst,y*cell*4,(y+1)*cell*4);
+    }
+   });
+   return out;
+  }});
+ }finally{await rm(d,{recursive:true,force:true});}
 }

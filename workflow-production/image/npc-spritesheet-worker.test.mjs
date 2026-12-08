@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chmodSync,mkdtempSync,readFileSync,realpathSync,rmSync,statSync} from 'node:fs';
+import {chmodSync,mkdtempSync,readFileSync,realpathSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -232,15 +232,17 @@ test('V2V worker pins both references; one 4x task consumes only its direction',
  const inputPds={readNpcSpritesheet:async()=>({...payload,direction:'nw',variants:['quarter'],referenceSha256:refSha,
   reference:{referencePath:'npcs/npc.seojin/assets/portraits/center.png',sha256:refSha,direction:'center',stage:'original'},v2vFrames}),
  readNpcSpritesheetAsset:async(claim,signal,index)=>index===undefined?reference:available[indices.indexOf(index)]};
- const generated=placeholder(1024,1024),providerNative=placeholder(1254,1254);
+ const generated=placeholder(1024,1024),providerNative=placeholder(1254,1254),motionPlate=placeholder(1024,1024);
+ motionPlate[60]=77;
+ const aligned=Buffer.from(generated);aligned[60]=99;
  assert.equal(db.prepare('SELECT COUNT(*) AS count from workflow_tasks').get().count,16);
  const failed=await runSpritePostprocess({dbPath,taskId:id('se','quarter','split'),officialRequestId:oid,checkpointRoot,stage:'split'});
  assert.equal(failed.state,'not_claimable');
  const render=await runNpcSpritesheetFromPath({dbPath,taskId:id('nw','quarter'),officialRequestId:oid,checkpointRoot,
-  pds:inputPds,packV2v:async frames=>{assert.deepEqual(frames,available);return generated;},
+  pds:inputPds,packV2v:async frames=>{assert.deepEqual(frames,available);return motionPlate;},
   normalizeV2v:async raw=>{assert.deepEqual(raw,providerNative);return generated;},
   renderSpriteSheet:async input=>{
-   assert.equal(input.motionReference.sha256,sha(generated));
+   assert.equal(input.motionReference.sha256,sha(motionPlate));
    assert.equal(input.reference.sha256,refSha);
    assert.equal(input.referenceDirection,'center');
    assert.equal(input.direction,'nw');
@@ -251,7 +253,8 @@ test('V2V worker pins both references; one 4x task consumes only its direction',
  assert.equal(render.state,'completed');
  assert.equal(nextSpritePostprocess(dbPath,{scale:false}).taskId,id('nw','quarter','split'));
  const post=await runSpritePostprocess({dbPath,taskId:id('nw','quarter','split'),officialRequestId:oid,checkpointRoot,stage:'split',
-  upscale:async raw=>{assert.deepEqual(raw,generated);return Array(16).fill(generated);},
+  align:async (raw,reference)=>{assert.deepEqual(raw,generated);assert.deepEqual(reference,motionPlate);return aligned;},
+  upscale:async raw=>{assert.deepEqual(raw,aligned);return Array(16).fill(generated);},
   pds:{publish:async (claim,hash,artifact)=>{
    assert.equal(hash,refSha);
    assert.equal(artifact.upscaleFactor,4);
@@ -319,4 +322,20 @@ test('a provider-native 1254px square becomes an ordered 1024px transparent edit
   const center=4*(1024*512+512);
   assert.deepEqual([...pixel.subarray(center,center+4)],[15*i,17,0,255]);
  }
+});
+
+test('V2V postprocess refuses a modified motion reference before aligning or publishing',async t=>{
+ const {spriteCheckpoint}=await import('./npc-spritesheet-checkpoint.mjs');
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'sprite-align-pin-')));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const checkpointRoot=join(root,'checkpoints');
+ const claim={officialRequestId:oid,taskId:id('n','quarter'),payloadSha256:'a'.repeat(64)};
+ const input={direction:'n',variant:'quarter',v2vItemId:'v2v.walk'};
+ const store=spriteCheckpoint(checkpointRoot), raw=placeholder(1024,1024), ref=Buffer.from(raw);
+ ref[60]=18;
+ const pin=await store.put(claim,input,refSha,raw,undefined,ref);
+ assert.deepEqual((await store.read(claim,input,pin)).motionReference,ref);
+ ref[60]=19;
+ writeFileSync(join(checkpointRoot,oid,claim.taskId,'motion-reference.png'),ref);
+ await assert.rejects(store.read(claim,input,pin),/NPC_SPRITESHEET_CHECKPOINT_HASH/);
 });

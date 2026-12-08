@@ -174,6 +174,20 @@ deterministic palette correction as the ordinary portrait pixel
 postprocess. The worker still understands the legacy 448×352 canvas during
 rolling deployment; new Filex publications use source-relative dimensions.
 
+### V2V SpriteSheet frame alignment
+
+For one V2V SpriteSheet request the planner still schedules eight independent
+`image render → postprocess split` lanes (16 tasks). The render checkpoint
+atomically pins the generated 1024×1024 transparent 4×4 sheet and the exact
+4×4 motion reference submitted to ImageGen. The postprocess lane checks both
+hashes, aligns each row-major cell's visible alpha bounds to the same reference
+cell using a uniform scale and center translation, then performs the existing
+4× upscale and publish. Missing references or empty cells fail explicitly rather
+than producing unaligned output. The checkpoint is removed once that direction
+is durably published. Portrait+prompt jobs and already published clips are
+unchanged. Deploy the four image slots and the postprocess worker together;
+finish in-flight V2V handoffs before switching the checkpoint contract.
+
 ### SpriteSheet frame Apply
 
 One `file.update` request for a `spritesheet` frames folder is planned as
