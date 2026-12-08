@@ -1,3 +1,5 @@
+import {runNpcSpritePrepare} from '../image/npc-spritesheet-worker.mjs';
+import {localPorts as spriteSourcePorts} from '../image/local-ports.mjs';
 import {nextSpritePostprocess,runSpritePostprocess,spritePostprocessPorts,nextSpriteEdit,runSpriteEdit,spriteEditPorts} from './npc-spritesheet-postprocess.mjs';
 import {nextNpcStage,runNpcStage,sweepNpcCheckpoints} from '../animation/npc-staged-animation.mjs';
 import {readFile} from 'node:fs/promises';
@@ -39,7 +41,7 @@ async function main(){
  const db=new DatabaseSync(options.dbPath);
  protectSchema(db);db.exec('PRAGMA busy_timeout=5000');
  const sequence=cinematicSequencePorts(local),checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints');
- const pds=postprocessPorts(),presetPds=presetPostprocessPorts(),spritePds=spritePostprocessPorts(),spriteEditPds=spriteEditPorts();
+ const pds=postprocessPorts(),presetPds=presetPostprocessPorts(),spritePds=spritePostprocessPorts(),spriteSource=spriteSourcePorts(),spriteEditPds=spriteEditPorts();
  const propPds=propStagePorts();
  const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts(),productionPds=productionPorts();
  const scalePds=npcAnimationScalePorts((path,{body,signal,maxJsonBytes,timeout})=>fixedMotionHttp(path,{
@@ -94,6 +96,7 @@ async function main(){
     const production=available&&productionReady&&nextProduction(options.dbPath,'postprocess');
     if(effect)result=await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal});
     else if(available&&spriteEdit)result=await runSpriteEdit({...options,...spriteEdit,pds:spriteEditPds,signal:stop.signal});
+    else if(available&&spriteFinish?.stage==='prepare')result=await runNpcSpritePrepare({...options,...spriteFinish,pds:spriteSource,signal:stop.signal});
     else if(available&&spriteFinish)result=await runSpritePostprocess({...options,...spriteFinish,pds:spritePds,renderScale,signal:stop.signal});
     else if(available&&npcFinish)result=await runNpcStage({db,job:npcFinish,stage:'finish',local,signal:stop.signal,
      render:(out,presentation,signal)=>renderScale({...out,outputWidth:384,outputHeight:216,pixelPostprocess:presentation==='pixel',signal})});

@@ -2,7 +2,7 @@ import {adaptiveBackgroundOperations,nextAdaptiveBackgroundImage,runAdaptiveBack
 import {assemblyPropOperation,nextAssemblyPropImage,runAssemblyPropImage} from './assembly-prop-worker.mjs';
 import {backgroundLayerOperation,nextBackgroundLayerImage,runBackgroundLayerImage} from './background-layer-worker.mjs';
 import {spriteRedrawOperation,nextSpriteRedraw,runSpriteRedraw} from './npc-spritesheet-frame-redraw.mjs';
-import {npcSpritesheetOperation,nextNpcSpritesheetFromPath,runNpcSpritesheetFromPath} from './npc-spritesheet-worker.mjs';
+import {npcSpritesheetOperation,nextNpcSpritesheetFromPath,runNpcSpritesheetFromPath,npcSpriteHalfOperation,nextNpcSpriteHalfFromPath,runNpcSpriteHalf} from './npc-spritesheet-worker.mjs';
 import {productionType} from './portrait-production-contract.mjs';
 import {nextProduction,runProduction} from './portrait-production-runner.mjs';
 import {oldestRunnable} from './workflow-ready.mjs';
@@ -14,7 +14,7 @@ import {motionImageOperation,nextMotionImageFromPath,runMotionImageFromPath} fro
 
 export function parseImageArgs(args){
  let operation;
- if(args.at(-2)==='--operation'&&[...imageOperations,...adaptiveBackgroundOperations,backgroundLayerOperation,assemblyPropOperation,motionImageOperation,npcSpritesheetOperation,spriteRedrawOperation,propImageOperation,sourceType,backgroundVisionOriginalOperation,backgroundVisionSpiritualOperation,...Object.keys(propBaseOperations),...uiOperations].includes(args.at(-1))){
+ if(args.at(-2)==='--operation'&&[...imageOperations,...adaptiveBackgroundOperations,backgroundLayerOperation,assemblyPropOperation,motionImageOperation,npcSpritesheetOperation,npcSpriteHalfOperation,spriteRedrawOperation,propImageOperation,sourceType,backgroundVisionOriginalOperation,backgroundVisionSpiritualOperation,...Object.keys(propBaseOperations),...uiOperations].includes(args.at(-1))){
   operation=args.at(-1);args=args.slice(0,-2);
  }
  if(args.length>=3&&args[1]==='--db'&&args[2].startsWith('/')){
@@ -40,16 +40,16 @@ export async function imageHealth({dbPath,pds,adaptivePorts,providerReady,signal
 
 export function selectImageTasks(dbPath){
  const production=nextProduction(dbPath,'image');
- const motion=nextMotionImageFromPath(dbPath),npcSpritesheet=nextNpcSpritesheetFromPath(dbPath);
+ const motion=nextMotionImageFromPath(dbPath),npcSpritesheet=nextNpcSpritesheetFromPath(dbPath),npcSpriteHalf=nextNpcSpriteHalfFromPath(dbPath);
  const prop=nextPropImageFromPath(dbPath),redraw=nextSpriteRedraw(dbPath);
  const adaptive=nextAdaptiveBackgroundImage(dbPath);
  const source=nextCinematicSourceFromPath(dbPath),layer=nextBackgroundLayerImage(dbPath),assemblyProp=nextAssemblyPropImage(dbPath);
  const chain=[backgroundVisionOriginalOperation,backgroundVisionSpiritualOperation,...uiOperations].map(operation=>{const row=nextCinematicSourceFromPath(dbPath,operation);return row&&{...row,operation};});
  return oldestRunnable(dbPath,[...portraitCandidatesFromPath(dbPath),production&&{...production,operation:productionType},
-  redraw&&{...redraw,operation:spriteRedrawOperation},npcSpritesheet&&{...npcSpritesheet,operation:npcSpritesheetOperation},motion&&{...motion,operation:motionImageOperation},prop&&{...prop,operation:propImageOperation},
+  redraw&&{...redraw,operation:spriteRedrawOperation},npcSpritesheet&&{...npcSpritesheet,operation:npcSpritesheetOperation},npcSpriteHalf&&{...npcSpriteHalf,operation:npcSpriteHalfOperation},motion&&{...motion,operation:motionImageOperation},prop&&{...prop,operation:propImageOperation},
   nextPropBaseFromPath(dbPath),...chain,adaptive,assemblyProp&&{...assemblyProp,operation:assemblyPropOperation},layer&&{...layer,operation:backgroundLayerOperation},source&&{...source,operation:sourceType}]);
 }
-const executeImage=options=>adaptiveBackgroundOperations.includes(options.operation)?runAdaptiveBackgroundImage(options):options.operation===assemblyPropOperation?runAssemblyPropImage(options):options.operation===backgroundLayerOperation?runBackgroundLayerImage(options):options.operation===spriteRedrawOperation?runSpriteRedraw(options):options.operation===npcSpritesheetOperation?runNpcSpritesheetFromPath(options):options.operation===productionType?runProduction({...options,lane:'image',pds:options.productionPds,render:options.renderProduction}):uiOperations.includes(options.operation)?runUiAssetFromPath(options):[sourceType,backgroundVisionOriginalOperation,backgroundVisionSpiritualOperation].includes(options.operation)?runCinematicSourceFromPath(options):Object.hasOwn(propBaseOperations,options.operation)?runPropBaseFromPath(options):options.operation===propImageOperation?runPropImageFromPath(options):options.operation===motionImageOperation?runMotionImageFromPath(options):runPortraitFromPath(options);
+const executeImage=options=>adaptiveBackgroundOperations.includes(options.operation)?runAdaptiveBackgroundImage(options):options.operation===assemblyPropOperation?runAssemblyPropImage(options):options.operation===backgroundLayerOperation?runBackgroundLayerImage(options):options.operation===spriteRedrawOperation?runSpriteRedraw(options):options.operation===npcSpritesheetOperation?runNpcSpritesheetFromPath(options):options.operation===npcSpriteHalfOperation?runNpcSpriteHalf(options):options.operation===productionType?runProduction({...options,lane:'image',pds:options.productionPds,render:options.renderProduction}):uiOperations.includes(options.operation)?runUiAssetFromPath(options):[sourceType,backgroundVisionOriginalOperation,backgroundVisionSpiritualOperation].includes(options.operation)?runCinematicSourceFromPath(options):Object.hasOwn(propBaseOperations,options.operation)?runPropBaseFromPath(options):options.operation===propImageOperation?runPropImageFromPath(options):options.operation===motionImageOperation?runMotionImageFromPath(options):runPortraitFromPath(options);
 
 /** At most one claimed image task per tick; bypasses lost claims, never reclaims running rows. */
 export async function imageTick(options,{select=selectImageTasks,execute=executeImage,check=imageHealth}={}){

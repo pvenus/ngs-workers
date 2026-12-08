@@ -181,3 +181,38 @@ export async function assembleV2vBaseHalves(drafts,boxes,{signal,ffmpeg}={}){
  }
  return tilePngCells(frames,v2vBaseGeometry,{signal,ffmpeg,preserve:false});
 }
+
+// A provider can produce a valid-looking IHDR but a truncated IDAT, or an
+// empty cell. Verify those on the individual render task, not on assembly.
+export async function verifyV2vRenderedHalf(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+ const {width,height}=pngSheetShape(raw);
+ if(width<4||height<2)throw bad('HALF_LAYOUT_INVALID');
+ const dir=await mkdtemp(join(tmpdir(),'npc-v2v-verify-'));
+ try{
+  const source=join(dir,'half.png');
+  await writeFile(source,raw,{flag:'wx',mode:0o600,signal});
+  let pixels;
+  try{
+   ({stdout:pixels}=await run(ffmpeg,['-nostdin','-v','error','-xerror','-err_detect','explode','-threads','1','-i',source,
+    '-frames:v','1','-pix_fmt','rgba','-threads','1','-f','rawvideo','pipe:1'],
+    {signal,timeout:30000,maxBuffer:width*height*4+4096,encoding:'buffer'}));
+  }catch(error){
+   signal?.throwIfAborted();
+   if(error.code==='ENOENT')throw bad('HALF_FFMPEG_UNAVAILABLE');
+   throw bad('HALF_DECODE_INVALID');
+  }
+  if(pixels.length!==width*height*4)throw bad('HALF_DECODE_INVALID');
+  const cw=Math.floor(width/4),ch=Math.floor(height/2);
+  for(let i=0;i<8;i++){
+   signal?.throwIfAborted();
+   const x=(i%4)*cw,y=Math.floor(i/4)*ch;
+   let visible=false,transparent=false;
+   for(let j=y;j<y+ch&&!(visible&&transparent);j++)for(let k=x;k<x+cw;k++){
+    const alpha=pixels[(j*width+k)*4+3];
+    if(alpha>=48)visible=true;
+    if(alpha===0)transparent=true;
+   }
+   if(!visible||!transparent)throw bad('HALF_CELL_'+(i+1)+'_ALPHA_INVALID');
+  }
+ }finally{await rm(dir,{recursive:true,force:true});}
+}

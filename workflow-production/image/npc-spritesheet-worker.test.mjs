@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
+import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,npcSpriteHalfOperation,nextNpcSpriteHalfFromPath,runNpcSpritesheetFromPath,runNpcSpritePrepare,runNpcSpriteHalf,spriteDirections} from './npc-spritesheet-worker.mjs';
 import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,nativeGrid,cutSpritesheet,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
@@ -23,14 +23,24 @@ function fixture(t,payload=request,split=false){
    request_type TEXT, project_id TEXT, schema_version TEXT, payload TEXT, payload_sha256 TEXT,reason TEXT);
   CREATE TABLE workflow_tasks(task_id TEXT PRIMARY KEY,official_request_id TEXT,
    task_key TEXT,task_type TEXT,worker_type TEXT,status TEXT,retry_count INTEGER DEFAULT 0,updated_at INTEGER DEFAULT 1,
-   result_ref TEXT,task_input TEXT,depends_on_task_id TEXT);`);
+   result_ref TEXT,task_input TEXT,depends_on_task_id TEXT,depends_on_task_id_2 TEXT);`);
  const body=canonical(payload);
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',1,'npc.animation.spritesheet','binari',?,?,?,NULL)")
   .run(oid,payload.schemaVersion,body,sha(body));
- const add=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id) VALUES(?,?,?,?,?,'pending',?,?)");
- for(const direction of spriteDirections)for(const variant of payload.variants??['quarter'])for(const finish of (split?(variant==='pixel'?[false,'pixel','split']:[false,'split']):[false,true])){
-  add.run(id(direction,variant,finish),oid,key(direction,variant,finish),finish?'npc.animation.spritesheet.'+(finish===true?'postprocess':finish):npcSpritesheetOperation,
-   finish?'postprocess':'image',canonical({...payload,direction,variant}),finish?id(direction,variant,finish==='split'&&variant==='pixel'?'pixel':false):null);
+ const add=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id,depends_on_task_id_2) VALUES(?,?,?,?,?,'pending',?,?,?)");
+ for(const direction of spriteDirections)for(const variant of payload.variants??['quarter']){
+  const input={...payload,direction,variant};
+  if(Object.hasOwn(payload,'v2vItemId')){
+   for(const stage of ['prepare','front','back','assemble']){
+    const render=stage==='front'||stage==='back';
+    add.run(id(direction,variant,stage),oid,key(direction,variant,stage),render?npcSpriteHalfOperation:'npc.animation.spritesheet.'+stage,
+     render?'image':'postprocess',canonical({...input,...(render?{motionHalf:stage}:{})}),
+     render?id(direction,variant,'prepare'):stage==='assemble'?id(direction,variant,'front'):null,stage==='assemble'?id(direction,variant,'back'):null);
+   }
+  }else for(const finish of (split?(variant==='pixel'?[false,'pixel','split']:[false,'split']):[false,true])){
+   add.run(id(direction,variant,finish),oid,key(direction,variant,finish),finish?'npc.animation.spritesheet.'+(finish===true?'postprocess':finish):npcSpritesheetOperation,
+    finish?'postprocess':'image',canonical(input),finish?id(direction,variant,finish==='split'&&variant==='pixel'?'pixel':false):null,null);
+  }
  }
  return {d,dbPath,db};
 }
@@ -220,41 +230,95 @@ test('sprite PDS diagnostics preserve safe HTTP rejection, uncertainty, and tran
  await assert.rejects(publish({},'x',{}),{message:'POSTPROCESS_PDS_TRANSPORT'});
 });
 
-test('V2V base edits two ordered halves then publishes sixteen 512px cells without an upscale task',async t=>{
+function v2vFixture(t){
  const {variants,motionPrompt,...source}=request,payload={...source,v2vItemId:'v2v.walk'};
  const {dbPath,d,db}=fixture(t,payload,true),checkpointRoot=join(d,'checkpoint');
+ db.prepare("UPDATE workflow_tasks SET status='failed',retry_count=100 WHERE task_key NOT LIKE 'npc_spritesheet_nw_%'").run();
  const available=Array.from({length:16},(_,i)=>{const frame=placeholder(24,18);frame[60]=i;return frame;});
  const indices=Array.from({length:16},(_,i)=>i*5);
  const v2vFrames=available.map((f,i)=>({index:indices[i],sha256:sha(f),width:24,height:18}));
- const inputPds={readNpcSpritesheet:async()=>({...payload,direction:'nw',variants:['quarter'],referenceSha256:refSha,
-  reference:{referencePath:'npcs/npc.seojin/assets/portraits/center.png',sha256:refSha,direction:'center',stage:'original'},v2vFrames}),
-  readNpcSpritesheetAsset:async(claim,signal,index)=>index===undefined?reference:available[indices.indexOf(index)]};
+ const inputPds={readNpcSpritesheet:async claim=>{
+  assert.equal(claim.taskId,id('nw','quarter','prepare'));
+  return {...payload,direction:'nw',variants:['quarter'],referenceSha256:refSha,
+   reference:{referencePath:'npcs/npc.seojin/assets/portraits/center.png',sha256:refSha,direction:'center',stage:'original'},v2vFrames};
+ },readNpcSpritesheetAsset:async(claim,signal,index)=>{
+  assert.equal(claim.taskId,id('nw','quarter','prepare'));
+  return index===undefined?reference:available[indices.indexOf(index)];
+ }};
  const generated=placeholder(2048,2048),cell=placeholder(512,512);
  const plates=[placeholder(2048,1024),placeholder(2048,1024)];plates[0][60]=70;plates[1][60]=71;
  const boxes=Array(16).fill({left:100,top:26,right:450,bottom:486});
- const calls=[];
- assert.equal(db.prepare('SELECT COUNT(*) AS count FROM workflow_tasks').get().count,16);
- assert.equal(db.prepare("SELECT COUNT(*) AS count FROM workflow_tasks WHERE worker_type='upscale'").get().count,0);
- const render=await runNpcSpritesheetFromPath({dbPath,taskId:id('nw','quarter'),officialRequestId:oid,checkpointRoot,
-  pds:inputPds,packV2v:async frames=>{assert.deepEqual(frames,available);return {halves:plates,boxes};},
+ const opts={dbPath,officialRequestId:oid,checkpointRoot},calls=[];
+ const prepare=()=>runNpcSpritePrepare({...opts,taskId:id('nw','quarter','prepare'),pds:inputPds,
+  packV2v:async frames=>{assert.deepEqual(frames,available);return {halves:plates,boxes};}});
+ const defaultRender=async input=>{
+  assert.equal(input.motionReference.sha256,sha(plates[input.motionHalf]));
+  assert.equal(input.reference.sha256,refSha);assert.equal(input.referenceDirection,'center');
+  assert.equal(input.direction,'nw');assert.equal(input.v2vItemId,payload.v2vItemId);
+  assert.ok(!('motionPrompt' in input));calls.push(input.motionHalf);return plates[input.motionHalf];
+ };
+ const half=(stage,renderSpriteSheet=defaultRender)=>runNpcSpriteHalf({...opts,taskId:id('nw','quarter',stage),renderSpriteSheet,verifyHalf:async()=>{}});
+ const assemble=()=>runSpritePostprocess({...opts,taskId:id('nw','quarter','assemble'),stage:'assemble',
   assembleV2v:async (raw,saved)=>{assert.deepEqual(raw,plates);assert.deepEqual(saved,boxes);return generated;},
-  renderSpriteSheet:async input=>{
-   assert.equal(input.motionReference.sha256,sha(plates[input.motionHalf]));
-   assert.equal(input.reference.sha256,refSha);assert.equal(input.referenceDirection,'center');
-   assert.equal(input.direction,'nw');assert.equal(input.v2vItemId,payload.v2vItemId);
-   assert.ok(!('motionPrompt' in input));
-   calls.push(input.motionHalf);return plates[input.motionHalf];
-  }});
- assert.equal(render.state,'completed');assert.deepEqual(calls,[0,1]);
- assert.equal(nextSpritePostprocess(dbPath,{scale:false}).taskId,id('nw','quarter','split'));
- const split=await runSpritePostprocess({dbPath,officialRequestId:oid,taskId:id('nw','quarter','split'),checkpointRoot,stage:'split',
   cut:async (raw,{geometry})=>{assert.deepEqual(raw,generated);assert.deepEqual(geometry,nativeGrid(2048,2048));return Array(16).fill(cell);},
   pds:{publish:async (claim,digest,artifact)=>{
-   assert.equal(digest,refSha);assert.equal(claim.taskId,id('nw','quarter','split'));
+   assert.equal(digest,refSha);assert.equal(claim.taskId,id('nw','quarter','assemble'));
    assert.equal(artifact.width,512);assert.equal(artifact.sourceWidth,2048);assert.equal(artifact.frames.length,16);
    assert.ok(!('upscaleFactor' in artifact));assert.equal(artifact.variant,'quarter');
    return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/nw/quarter/metadata.json`};
   }}});
- assert.equal(split.state,'completed');
+ return {dbPath,db,checkpointRoot,calls,prepare,half,assemble};
+}
+test('V2V four separate tasks: each half can run first, and assembly waits for both',async t=>{
+ const {dbPath,db,checkpointRoot,calls,prepare,half,assemble}=v2vFixture(t);
+ assert.equal(db.prepare('SELECT COUNT(*) AS count FROM workflow_tasks').get().count,32);
+ assert.equal(db.prepare("SELECT COUNT(*) AS count FROM workflow_tasks WHERE worker_type='upscale'").get().count,0);
+ assert.equal(nextNpcSpritesheetFromPath(dbPath),null);assert.equal(nextNpcSpriteHalfFromPath(dbPath),null);
+ assert.equal((await half('front')).state,'not_claimable');
+ assert.equal(nextSpritePostprocess(dbPath,{scale:false}).taskId,id('nw','quarter','prepare'));
+ assert.equal((await prepare()).state,'completed');
+ assert.ok(nextNpcSpriteHalfFromPath(dbPath));
+ assert.equal((await half('back')).state,'completed');
+ assert.equal((await assemble()).state,'not_claimable');
+ assert.equal((await half('front')).state,'completed');
+ assert.deepEqual(calls,[1,0]);
+ assert.equal((await half('back')).state,'not_claimable');
+ assert.equal(nextSpritePostprocess(dbPath,{scale:false}).taskId,id('nw','quarter','assemble'));
+ assert.equal((await assemble()).state,'completed');
  assert.throws(()=>statSync(join(checkpointRoot,oid)),{code:'ENOENT'});
+});
+test('provider block evidence stays on that half; successful sibling is reusable on retry',async t=>{
+ const {db,calls,prepare,half,assemble}=v2vFixture(t);
+ assert.equal((await prepare()).state,'completed');
+ assert.equal((await half('front')).state,'completed');
+ const outcome=await half('back',async()=>{throw Object.assign(Error('WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED'),{blockReason:'source_conflict'});});
+ assert.equal(outcome.state,'failed');assert.equal(outcome.code,'WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED');
+ const row=db.prepare("SELECT status,blocked_detail FROM workflow_tasks WHERE task_id=?").get(id('nw','quarter','back'));
+ assert.equal(row.status,'failed');assert.match(row.blocked_detail,/^[0-9]+:source_conflict$/u);
+ assert.equal((await assemble()).state,'not_claimable');
+ db.prepare("UPDATE workflow_tasks SET status='pending' WHERE task_id=?").run(id('nw','quarter','back'));
+ assert.equal((await half('back')).state,'completed');
+ assert.deepEqual(calls,[0,1]);
+ assert.equal((await assemble()).state,'completed');
+});
+test('invalid half PNG records output-unverified, not provider policy',async t=>{
+ const {db,prepare,half}=v2vFixture(t);
+ assert.equal((await prepare()).state,'completed');
+ const result=await half('front',async()=>Buffer.from('not a PNG'));
+ assert.equal(result.state,'failed');assert.equal(result.code,'NPC_SPRITESHEET_PNG_INVALID');
+ const row=db.prepare("SELECT blocked_detail FROM workflow_tasks WHERE task_id=?").get(id('nw','quarter','front'));
+ assert.match(row.blocked_detail,/^[0-9]+:output_unverified$/u);
+});
+test('assembly verifies both saved render bytes against their own ledger pins',async t=>{
+ const {db,checkpointRoot,prepare,half,assemble}=v2vFixture(t);
+ assert.equal((await prepare()).state,'completed');
+ assert.equal((await half('front')).state,'completed');
+ assert.equal((await half('back')).state,'completed');
+ const frontPath=join(checkpointRoot,oid,id('nw','quarter','front'),'raw.png');
+ const backPath=join(checkpointRoot,oid,id('nw','quarter','back'),'raw.png');
+ writeFileSync(frontPath,readFileSync(backPath));
+ const outcome=await assemble();
+ assert.equal(outcome.state,'failed');assert.equal(outcome.code,'NPC_SPRITESHEET_CHECKPOINT_HASH');
+ assert.equal(db.prepare("SELECT result_ref FROM workflow_tasks WHERE task_id=?").get(id('nw','quarter','assemble')).result_ref,null);
+ assert.ok(statSync(backPath).isFile());
 });

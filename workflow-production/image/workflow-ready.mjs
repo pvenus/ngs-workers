@@ -115,9 +115,15 @@ export function blockedEvidence(db, error, stamp){
  }
  return result;
 }
-function blockedStampSql(db, error){
- if(!['WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED','NODE_IMAGE_NATIVE_BLOCKED_RECOVER_ONLY',
-      'NODE_IMAGE_REQUEST_SOURCE_CONFLICT','REPRESENTATIVE_CODEX_REPORTED_BLOCKED'].includes(error?.message))return '';
+function blockedStampSql(db,error){
+ const code=error?.message??'';
+ const providerBlocked=['WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED','NODE_IMAGE_NATIVE_BLOCKED_RECOVER_ONLY',
+  'NODE_IMAGE_REQUEST_SOURCE_CONFLICT','REPRESENTATIVE_CODEX_REPORTED_BLOCKED'].includes(code);
+ const invalidHalf=error?.blockReason==='output_unverified'&&
+  (['WORKFLOW_IMAGE_OUTPUT_INVALID','NPC_SPRITESHEET_PNG_INVALID','NPC_SPRITESHEET_PNG_SIZE_INVALID',
+    'NPC_SPRITESHEET_HALF_LAYOUT_INVALID','NPC_SPRITESHEET_HALF_DECODE_INVALID'].includes(code)||
+   /^NPC_SPRITESHEET_HALF_CELL_[1-8]_ALPHA_INVALID$/u.test(code));
+ if(!providerBlocked&&!invalidHalf)return '';
  const exists=()=>db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='blocked_at');
  if(!exists()){
   try{db.exec('ALTER TABLE workflow_tasks ADD COLUMN blocked_at INTEGER');}

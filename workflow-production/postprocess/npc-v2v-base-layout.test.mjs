@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {accessSync,constants} from 'node:fs';
-import {prepareV2vBaseHalves,assembleV2vBaseHalves,cutSpritesheet,nativeGrid,pngSheetShape} from './npc-spritesheet-layout.mjs';
+import {prepareV2vBaseHalves,assembleV2vBaseHalves,verifyV2vRenderedHalf,cutSpritesheet,nativeGrid,pngSheetShape} from './npc-spritesheet-layout.mjs';
 
 const ffmpeg=process.env.FFMPEG_BIN??'/opt/homebrew/bin/ffmpeg';
 const run=(args,input)=>execFileSync(ffmpeg,['-nostdin','-v','error','-filter_threads','1','-threads','1',...args],{input,maxBuffer:24*1024*1024});
@@ -22,6 +22,11 @@ test('real PNG path divides two ordered wide plates then emits 2048px sheet and 
  // Providers can return landscape 3:2; a width-only mismatch must still produce eight intact source cells.
  const drafts=halves.map(half=>run(['-i','pipe:0','-vf','scale=1536:1024','-frames:v','1','-threads','1','-pix_fmt','rgba',
   '-c:v','png','-f','image2pipe','pipe:1'],half));
+ for(const draft of drafts)await verifyV2vRenderedHalf(draft,{ffmpeg});
+ await assert.rejects(verifyV2vRenderedHalf(drafts[0].subarray(0,200),{ffmpeg}),/HALF_DECODE_INVALID/u);
+ const empty=run(['-f','lavfi','-i','color=black@0:s=64x32,format=rgba','-frames:v','1','-threads','1',
+  '-pix_fmt','rgba','-c:v','png','-f','image2pipe','pipe:1']);
+ await assert.rejects(verifyV2vRenderedHalf(empty,{ffmpeg}),/HALF_CELL_1_ALPHA_INVALID/u);
  const base=await assembleV2vBaseHalves(drafts,boxes,{ffmpeg});
  assert.deepEqual(pngSheetShape(base),{width:2048,height:2048});
  const frames=await cutSpritesheet(base,{geometry:nativeGrid(2048,2048),ffmpeg});
