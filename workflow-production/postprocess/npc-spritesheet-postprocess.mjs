@@ -25,9 +25,8 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   need(width>=columns&&height>=rows,'NPC_SPRITESHEET_LAYOUT_INVALID');
   let packed=legacy?await pack(raw,{signal,geometry}):raw;
   if(stage==='pixel'||stage==='postprocess'&&input.variant==='pixel'){
-   // The V2V finalizer uses one palette over the whole PNG sequence. Applying
-   // that same palette over this packed transparent atlas gives the same
-   // color/alpha semantics without splitting or resampling the atlas.
+   // Prompt-generated pixel sheets keep one palette across the packed atlas.
+   // The independent V2V base is always quarter and does not enter this stage.
    [packed]=await renderScale({frames:[packed],width,height,outputWidth:width,outputHeight:height,pixelPostprocess:true,signal});
   }
   const size=pngSheetShape(packed);

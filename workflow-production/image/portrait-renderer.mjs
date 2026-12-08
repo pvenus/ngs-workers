@@ -181,10 +181,10 @@ export function createNpcSpritesheetRenderer(config){
   const v2v=Object.hasOwn(input??{},'v2vItemId');
   const validRef=ref=>exact(ref,['assetId','sha256','base64'])&&typeof ref.sha256==='string'&&/^[a-f0-9]{64}$/u.test(ref.sha256)&&
    ref.assetId===ref.sha256+'.png'&&typeof ref.base64==='string'&&ref.base64.length<=Math.ceil(maxPNG/3)*4;
-  if(!exact(input,['npcId','direction','referenceDirection','variant','reference',...(v2v?['v2vItemId','motionReference']:['motionPrompt'])])||
+  if(!exact(input,['npcId','direction','referenceDirection','variant','reference',...(v2v?['v2vItemId','motionReference','motionHalf']:['motionPrompt'])])||
      typeof input.npcId!=='string'||!/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u.test(input.npcId)||
      !directions.includes(input.direction)||!validRef(input.reference)||
-     (v2v?typeof input.v2vItemId!=='string'||!input.v2vItemId||input.referenceDirection!=='center'||input.variant!=='quarter'||!validRef(input.motionReference):
+     (v2v?typeof input.v2vItemId!=='string'||!input.v2vItemId||input.referenceDirection!=='center'||input.variant!=='quarter'||!validRef(input.motionReference)||![0,1].includes(input.motionHalf):
        typeof input.motionPrompt!=='string'||!input.motionPrompt.isWellFormed()||!input.motionPrompt.trim()||input.motionPrompt.length>1000||Buffer.byteLength(input.motionPrompt)>2000||
        !directions.includes(input.referenceDirection)||
        input.direction!==input.referenceDirection&&!(input.direction==='e'&&input.referenceDirection==='se')&&!(input.direction==='w'&&input.referenceDirection==='sw')||

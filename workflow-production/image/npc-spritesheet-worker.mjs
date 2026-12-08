@@ -1,11 +1,11 @@
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
 import {hex,need,validRawPng} from './npc-spritesheet-checkpoint.mjs';
-import {normalizeV2vOutput,packV2vReferenceSheet,pngSheetShape,validRecordedMargins} from '../postprocess/npc-spritesheet-layout.mjs';
+import {assembleV2vBaseHalves,prepareV2vBaseHalves,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {nextSprite,runSprite} from './npc-spritesheet-tasks.mjs';
 export {npcSpritesheetOperation,spriteDirections} from './npc-spritesheet-tasks.mjs';
 export const nextNpcSpritesheetFromPath=dbPath=>nextSprite(dbPath);
-export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=packV2vReferenceSheet,normalizeV2v=normalizeV2vOutput,signal,...options}){
+export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=prepareV2vBaseHalves,assembleV2v=assembleV2vBaseHalves,signal,...options}){
  return runSprite({...options,signal,perform:async({input,claim,checkpoint})=>{
   try{return (await checkpoint.read(claim,input)).reference;}catch(error){if(error.code!=='ENOENT')throw error;}
   const basis=await pds.readNpcSpritesheet(claim,signal).catch(()=>{throw Error('NPC_SPRITESHEET_REFERENCE_READ_FAILED');});
@@ -21,8 +21,8 @@ export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=p
   const ref=await pds.readNpcSpritesheetAsset(claim,signal).catch(()=>{throw Error('NPC_SPRITESHEET_REFERENCE_ASSET_FAILED');});
   need(validRawPng(ref)&&sha(ref)===referenceSha256,'NPC_SPRITESHEET_REFERENCE_BYTES_CHANGED');
   const asset=bytes=>{const sha256=sha(bytes);return {assetId:sha256+'.png',sha256,base64:bytes.toString('base64')};};
-  let motionSource={motionPrompt:input.motionPrompt};
-  let motionReference,marginByFrame;
+  const args={npcId:input.npcId,direction:input.direction,referenceDirection:reference.direction,variant,reference:asset(ref)};
+  let rendered;
   if(v2v){
    need(Array.isArray(v2vFrames)&&v2vFrames.length===16&&v2vFrames.every((frame,n)=>
     exact(frame,['index','sha256','width','height'])&&Number.isSafeInteger(frame.index)&&frame.index>=0&&
@@ -38,18 +38,18 @@ export async function runNpcSpritesheetFromPath({pds,renderSpriteSheet,packV2v=p
     need(shape.width===frame.width&&shape.height===frame.height,'NPC_SPRITESHEET_V2V_FRAME_SIZE_CHANGED');
     frames.push(bytes);
    }
-   const prepared=await packV2v(frames,{signal});
-   ({png:motionReference,margins:marginByFrame}=prepared);
-   need(validRawPng(motionReference)&&validRecordedMargins(marginByFrame),'NPC_SPRITESHEET_REFERENCE_MARGINS_INVALID');
-   motionSource={v2vItemId:input.v2vItemId,motionReference:asset(motionReference)};
-  }
-  const raw=await renderSpriteSheet({npcId:input.npcId,...motionSource,direction:input.direction,
-   referenceDirection:reference.direction,variant,reference:asset(ref)},{signal});
-  const rendered=v2v?await normalizeV2v(raw,{signal}):raw;
-  if(v2v){
+   const {halves,boxes}=await packV2v(frames,{signal});
+   need(Array.isArray(halves)&&halves.length===2&&halves.every(validRawPng)&&Array.isArray(boxes)&&boxes.length===16,
+    'NPC_SPRITESHEET_REFERENCE_MARGINS_INVALID');
+   const drafts=[];
+   for(const [motionHalf,plate] of halves.entries()){
+    signal?.throwIfAborted();
+    drafts.push(await renderSpriteSheet({...args,v2vItemId:input.v2vItemId,motionHalf,motionReference:asset(plate)},{signal}));
+   }
+   rendered=await assembleV2v(drafts,boxes,{signal});
    const {width,height}=pngSheetShape(rendered);
-   need(width===1024&&height===1024,'NPC_SPRITESHEET_V2V_NORMALIZE_OUTPUT_INVALID');
-  }
-  return checkpoint.put(claim,input,referenceSha256,rendered,signal,motionReference,marginByFrame);
+   need(width===2048&&height===2048,'NPC_SPRITESHEET_V2V_NORMALIZE_OUTPUT_INVALID');
+  }else rendered=await renderSpriteSheet({...args,motionPrompt:input.motionPrompt},{signal});
+  return checkpoint.put(claim,input,referenceSha256,rendered,signal);
  }});
 }

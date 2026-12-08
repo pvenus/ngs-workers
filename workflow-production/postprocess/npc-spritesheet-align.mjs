@@ -15,39 +15,6 @@ function requireBounds(bytes,width,height,index){
  return b;
 }
 
-// Stage 1: work on the source pose before ImageGen. Persist achieved cell-relative
-// margins, not the nominal 5% rule: wide, narrow and off-center poses vary.
-export function prepareMotionReferenceFrame(source,width,height,index){
- const b=requireBounds(source,width,height,index);
- const sw=b.right-b.left, sh=b.bottom-b.top;
- const sx=(b.left+b.right)/2, sy=(b.top+b.bottom)/2;
- const scale=Math.min(1,width/(1.10*sw));
- const reserve=sw*scale*.55;
- const tx=Math.max(reserve,Math.min(width-reserve,sx));
- const ty=b.bottom-sh*scale/2;
- const frame=transformRgba(source,width,height,{scale,sx,sy,tx,ty});
- const out=requireBounds(frame,width,height,index);
- return {frame,margins:{
-  left:out.left/width,right:(width-out.right)/width,foot:out.bottom/height,
- }};
-}
-
-// Stage 3: apply the recorded proportions to the corresponding generated pose.
-// Resize uniformly; reject an impossible fit instead of distorting or cropping.
-export function matchRecordedMargins(source,margins,width,height,index){
- const b=requireBounds(source,width,height,index);
- const {left,right,foot}=margins??{};
- if(![left,right,foot].every(Number.isFinite)||left<0||right<0||left+right>=1||foot<=0||foot>1)
-  throw Error('NPC_SPRITESHEET_V2V_MARGIN_INVALID_'+(index+1));
- const sw=b.right-b.left, sh=b.bottom-b.top;
- const scale=(1-left-right)*width/sw;
- if(sh*scale>foot*height+1e-8)throw Error('NPC_SPRITESHEET_V2V_MARGIN_FRAME_OVERFLOW_'+(index+1));
- return transformRgba(source,width,height,{
-  scale,sx:(b.left+b.right)/2,sy:(b.top+b.bottom)/2,
-  tx:(left+1-right)*width/2,ty:foot*height-sh*scale/2,
- });
-}
-
 function transformRgba(source,width,height,{scale,sx,sy,tx,ty}){
  if(scale===1&&sx===tx&&sy===ty)return source;
  const out=Buffer.alloc(source.length);
@@ -68,4 +35,21 @@ function transformRgba(source,width,height,{scale,sx,sy,tx,ty}){
   }
  }
  return out;
+}
+
+// Resize each source pose around its silhouette, aiming for 5% headroom and
+// 5% footroom. Wide poses shrink uniformly to keep the entire silhouette.
+export function fitV2vMotionCell(bytes,width,height,index){
+ const b=requireBounds(bytes,width,height,index),sw=b.right-b.left,sh=b.bottom-b.top;
+ const scale=Math.min((width*.90)/sw,(height*.90)/sh);
+ const frame=transformRgba(bytes,width,height,{scale,sx:(b.left+b.right)/2,sy:(b.top+b.bottom)/2,
+  tx:width/2,ty:height*.95-sh*scale/2});
+ const fitted=requireBounds(frame,width,height,index);
+ return {frame,box:{left:fitted.left,top:fitted.top,right:fitted.right,bottom:fitted.bottom}};
+}
+export function fitV2vDrawingCell(bytes,width,height,target,index){
+ const b=requireBounds(bytes,width,height,index),sw=b.right-b.left,sh=b.bottom-b.top;
+ const scale=Math.min((target.right-target.left)/sw,(target.bottom-target.top)/sh);
+ return transformRgba(bytes,width,height,{scale,sx:(b.left+b.right)/2,sy:(b.top+b.bottom)/2,
+  tx:(target.left+target.right)/2,ty:target.bottom-sh*scale/2});
 }

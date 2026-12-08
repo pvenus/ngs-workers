@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {nextNpcSpritesheetFromPath,npcSpritesheetOperation,runNpcSpritesheetFromPath,spriteDirections} from './npc-spritesheet-worker.mjs';
-import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,nativeGrid,cutSpritesheet,pngSheetShape,packV2vReferenceSheet,normalizeV2vOutput} from '../postprocess/npc-spritesheet-layout.mjs';
+import {packSpriteRgba,translateSpriteRgba,cutSpriteRgba,translateFrameRgba,npcSheetGeometry,legacySheetGeometry,nativeGrid,cutSpritesheet,pngSheetShape} from '../postprocess/npc-spritesheet-layout.mjs';
 import {startSpriteSheetReadiness} from './npc-spritesheet-ready.mjs';
 import {localPorts,npcSpritesheetPath} from './local-ports.mjs';
 
@@ -28,9 +28,9 @@ function fixture(t,payload=request,split=false){
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',1,'npc.animation.spritesheet','binari',?,?,?,NULL)")
   .run(oid,payload.schemaVersion,body,sha(body));
  const add=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id) VALUES(?,?,?,?,?,'pending',?,?)");
- for(const direction of spriteDirections)for(const variant of payload.variants??['quarter'])for(const finish of ('v2vItemId' in payload?[false,'upscale']:split?(variant==='pixel'?[false,'pixel','split']:[false,'split']):[false,true])){
+ for(const direction of spriteDirections)for(const variant of payload.variants??['quarter'])for(const finish of (split?(variant==='pixel'?[false,'pixel','split']:[false,'split']):[false,true])){
   add.run(id(direction,variant,finish),oid,key(direction,variant,finish),finish?'npc.animation.spritesheet.'+(finish===true?'postprocess':finish):npcSpritesheetOperation,
-   finish==='upscale'?'upscale':finish?'postprocess':'image',canonical({...payload,direction,variant}),finish?id(direction,variant,finish==='split'&&variant==='pixel'?'pixel':false):null);
+   finish?'postprocess':'image',canonical({...payload,direction,variant}),finish?id(direction,variant,finish==='split'&&variant==='pixel'?'pixel':false):null);
  }
  return {d,dbPath,db};
 }
@@ -44,8 +44,6 @@ const reference=placeholder(400,400), refSha=sha(reference);
 const packed=placeholder(npcSheetGeometry.width,npcSheetGeometry.height);
 const legacyPacked=placeholder(legacySheetGeometry.width,legacySheetGeometry.height);
 import {nextSpritePostprocess,runSpritePostprocess} from '../postprocess/npc-spritesheet-postprocess.mjs';
-import {createNpcSpriteUpscale} from '../upscale/npc-spritesheet-upscale.mjs';
-import {publishSpriteScaleLadder} from '../postprocess/sprite-scale-publish.mjs';
 function pdsFor(direction,variant){
  return {
   readNpcSpritesheet:async claim=>{
@@ -222,159 +220,41 @@ test('sprite PDS diagnostics preserve safe HTTP rejection, uncertainty, and tran
  await assert.rejects(publish({},'x',{}),{message:'POSTPROCESS_PDS_TRANSPORT'});
 });
 
-test('V2V worker pins both references; only its direction can publish 68 assets with restart-safe AI passes',async t=>{
- const {variants,motionPrompt,...source}=request;
- const payload={...source,v2vItemId:'v2v.walk'};
+test('V2V base edits two ordered halves then publishes sixteen 512px cells without an upscale task',async t=>{
+ const {variants,motionPrompt,...source}=request,payload={...source,v2vItemId:'v2v.walk'};
  const {dbPath,d,db}=fixture(t,payload,true),checkpointRoot=join(d,'checkpoint');
- const available=Array.from({length:16},(_,i)=>{
-  const frame=placeholder(24,18);frame[60]=i;return frame;
- });
+ const available=Array.from({length:16},(_,i)=>{const frame=placeholder(24,18);frame[60]=i;return frame;});
  const indices=Array.from({length:16},(_,i)=>i*5);
  const v2vFrames=available.map((f,i)=>({index:indices[i],sha256:sha(f),width:24,height:18}));
  const inputPds={readNpcSpritesheet:async()=>({...payload,direction:'nw',variants:['quarter'],referenceSha256:refSha,
   reference:{referencePath:'npcs/npc.seojin/assets/portraits/center.png',sha256:refSha,direction:'center',stage:'original'},v2vFrames}),
- readNpcSpritesheetAsset:async(claim,signal,index)=>index===undefined?reference:available[indices.indexOf(index)]};
- const marginByFrame=Array.from({length:16},(_,i)=>({left:.05+i*.001,right:.05,foot:.9}));
- const generated=placeholder(1024,1024),providerNative=placeholder(1254,1254),motionPlate=placeholder(1024,1024);
- motionPlate[60]=77;
- const sent=new Map(),scaleCalls=[];
- let failStage=true,commits=0;
- assert.equal(db.prepare('SELECT COUNT(*) AS count from workflow_tasks').get().count,16);
- const scale=createNpcSpriteUpscale({
-  async call(route,{body}){
-   if(route.endsWith('/scale-ready'))return {enabled:true,schemaVersion:'workflow.npc-spritesheet-scale-write'};
-   assert.equal(body.claim.taskId,id('nw','quarter','upscale'));assert.equal(body.referenceSha256,refSha);
-   if(route.endsWith('/scale-stage')){
-    const {name,scale,sha256,bytes,base64}=body;
-    if(failStage&&scale===4&&name==='frame-0')throw Error('TEST_STAGE_INTERRUPTED');
-    assert.equal(sha(Buffer.from(base64,'base64')),sha256);
-    assert.equal(Buffer.from(base64,'base64').length,bytes);
-    const path=scale+'/'+name;
-    if(sent.has(path))assert.equal(sent.get(path),sha256);
-    sent.set(path,sha256);
-    return {name,scale,sha256,bytes};
-   }
-   assert.ok(route.endsWith('/scale-commit'));
-   assert.equal(sent.size,68);
-   assert.deepEqual(body.artifact.scaleLevels.map(({scale,width,frames})=>[scale,width,frames.length]),[[1,256,16],[2,512,16],[4,1024,16],[8,2048,16]]);
-   commits++;
-   return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/nw/quarter/metadata.json`};
-  },
-  async finalize(raw,margins,ports){
-   assert.deepEqual(raw,generated);assert.deepEqual(margins,marginByFrame);
-   return publishSpriteScaleLadder(Array(16).fill(placeholder(256,256)),{...ports,makePreview:()=>generated});
-  },
- });
- assert.equal(await scale.ready(new AbortController().signal),true);
- const go=dir=>scale.run({dbPath,taskId:id(dir,'quarter','upscale'),officialRequestId:oid,checkpointRoot,
-  renderNpc:async ({width,height,outputWidth,outputHeight,frames})=>{
-   assert.equal(height,width);assert.equal(outputWidth,width*2);assert.equal(outputHeight,height*2);
-   assert.equal(frames.length,16);
-   scaleCalls.push(width);
-   return Array(16).fill(placeholder(outputWidth,outputHeight));
-  }});
- assert.equal((await go('se')).state,'not_claimable');
+  readNpcSpritesheetAsset:async(claim,signal,index)=>index===undefined?reference:available[indices.indexOf(index)]};
+ const generated=placeholder(2048,2048),cell=placeholder(512,512);
+ const plates=[placeholder(2048,1024),placeholder(2048,1024)];plates[0][60]=70;plates[1][60]=71;
+ const boxes=Array(16).fill({left:100,top:26,right:450,bottom:486});
+ const calls=[];
+ assert.equal(db.prepare('SELECT COUNT(*) AS count FROM workflow_tasks').get().count,16);
+ assert.equal(db.prepare("SELECT COUNT(*) AS count FROM workflow_tasks WHERE worker_type='upscale'").get().count,0);
  const render=await runNpcSpritesheetFromPath({dbPath,taskId:id('nw','quarter'),officialRequestId:oid,checkpointRoot,
-  pds:inputPds,packV2v:async frames=>{assert.deepEqual(frames,available);return {png:motionPlate,margins:marginByFrame};},
-  normalizeV2v:async raw=>{assert.deepEqual(raw,providerNative);return generated;},
+  pds:inputPds,packV2v:async frames=>{assert.deepEqual(frames,available);return {halves:plates,boxes};},
+  assembleV2v:async (raw,saved)=>{assert.deepEqual(raw,plates);assert.deepEqual(saved,boxes);return generated;},
   renderSpriteSheet:async input=>{
-   assert.equal(input.motionReference.sha256,sha(motionPlate));
-   assert.equal(input.reference.sha256,refSha);
-   assert.equal(input.referenceDirection,'center');
-   assert.equal(input.direction,'nw');
-   assert.equal(input.v2vItemId,payload.v2vItemId);
-   assert.equal('motionPrompt' in input,false);
-   return providerNative;
+   assert.equal(input.motionReference.sha256,sha(plates[input.motionHalf]));
+   assert.equal(input.reference.sha256,refSha);assert.equal(input.referenceDirection,'center');
+   assert.equal(input.direction,'nw');assert.equal(input.v2vItemId,payload.v2vItemId);
+   assert.ok(!('motionPrompt' in input));
+   calls.push(input.motionHalf);return plates[input.motionHalf];
   }});
- assert.equal(render.state,'completed');
- assert.equal(nextSpritePostprocess(dbPath,{scale:false}),null);
- assert.equal(scale.next(dbPath).taskId,id('nw','quarter','upscale'));
- assert.equal((await go('nw')).state,'failed');
- assert.deepEqual(scaleCalls,[256,512]);assert.equal(commits,0);
- failStage=false;
- db.prepare("UPDATE workflow_tasks SET updated_at=1 WHERE task_id=?").run(id('nw','quarter','upscale'));
- assert.equal((await go('nw')).state,'completed');
- assert.deepEqual(scaleCalls,[256,512,1024]);assert.equal(commits,1);
- assert.equal(db.prepare("SELECT count(*) AS n FROM workflow_tasks WHERE status='pending'").get().n,14);
+ assert.equal(render.state,'completed');assert.deepEqual(calls,[0,1]);
+ assert.equal(nextSpritePostprocess(dbPath,{scale:false}).taskId,id('nw','quarter','split'));
+ const split=await runSpritePostprocess({dbPath,officialRequestId:oid,taskId:id('nw','quarter','split'),checkpointRoot,stage:'split',
+  cut:async (raw,{geometry})=>{assert.deepEqual(raw,generated);assert.deepEqual(geometry,nativeGrid(2048,2048));return Array(16).fill(cell);},
+  pds:{publish:async (claim,digest,artifact)=>{
+   assert.equal(digest,refSha);assert.equal(claim.taskId,id('nw','quarter','split'));
+   assert.equal(artifact.width,512);assert.equal(artifact.sourceWidth,2048);assert.equal(artifact.frames.length,16);
+   assert.ok(!('upscaleFactor' in artifact));assert.equal(artifact.variant,'quarter');
+   return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/nw/quarter/metadata.json`};
+  }}});
+ assert.equal(split.state,'completed');
  assert.throws(()=>statSync(join(checkpointRoot,oid)),{code:'ENOENT'});
-});
-
-test('real FFmpeg motion-sheet packing and 1× PNG frames preserve ordered endpoints',async t=>{
- const ffmpeg='/opt/homebrew/bin/ffmpeg';
- try{statSync(ffmpeg);}catch{t.skip('FFmpeg is not installed in the deployment path');return;}
- const {execFileSync}=await import('node:child_process');
- const encode=(raw,w,h)=>execFileSync(ffmpeg,['-hide_banner','-loglevel','error','-f','rawvideo','-pixel_format','rgba','-video_size',w+'x'+h,'-i','pipe:0','-frames:v','1','-threads','1','-f','image2pipe','-vcodec','png','pipe:1'],{input:raw,maxBuffer:8*1024*1024});
- const decode=raw=>execFileSync(ffmpeg,['-hide_banner','-loglevel','error','-i','pipe:0','-frames:v','1','-threads','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],{input:raw,maxBuffer:8*1024*1024});
- const source=Array.from({length:16},(_,i)=>encode(Buffer.from([15*i,17,60,255,15*i,17,60,255]),2,1));
- const cellMiddle=((128*1024+128)*4);
- const {png:plate,margins}=await packV2vReferenceSheet(source);
- assert.equal(margins.length,16);
- assert.ok(margins.every(m=>m.left>=.04&&m.right>=.04));
- assert.deepEqual(pngSheetShape(plate),{width:1024,height:1024});
- const atlas=decode(plate);
- assert.equal(atlas[cellMiddle],0);
- assert.equal(atlas[cellMiddle+(768*1024+768)*4],225);
- const miniature=Buffer.alloc(16*16*4);
- for(let y=0;y<16;y++)for(let x=0;x<16;x++){
-  const i=(y*16+x)*4;miniature[i]=(Math.floor(y/4)*4+Math.floor(x/4))*15;miniature[i+3]=255;
- }
- const results=await cutSpritesheet(encode(miniature,16,16),{geometry:nativeGrid(16,16)});
- assert.equal(results.length,16);
- assert.deepEqual(pngSheetShape(results[0]),{width:4,height:4});
- assert.equal(decode(results[0])[0],0);
- assert.equal(decode(results[15])[0],225);
-});
-
-test('a provider-native 1254px square becomes an ordered 1024px transparent edit before the scale ladder',async t=>{
- const ffmpeg='/opt/homebrew/bin/ffmpeg';
- try{statSync(ffmpeg);}catch{t.skip('FFmpeg is not installed in the deployment path');return;}
- const {execFileSync}=await import('node:child_process');
- const n=1254,raw=Buffer.alloc(n*n*4);
- for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-  const p=(y*n+x)*4,c=Math.floor(4*y/n)*4+Math.floor(4*x/n);
-  const inside=(x*4/n)%1>.17&&(x*4/n)%1<.83&&(y*4/n)%1>.17&&(y*4/n)%1<.83;
-  raw[p]=inside?15*c:249;raw[p+1]=inside?17:255;raw[p+3]=inside?255:0;
- }
- const input=execFileSync(ffmpeg,['-v','error','-f','rawvideo','-pixel_format','rgba','-video_size','1254x1254','-i','pipe:0','-frames:v','1','-threads','1','-f','image2pipe','-vcodec','png','pipe:1'],{input:raw,maxBuffer:8*1024*1024});
- const plate=await normalizeV2vOutput(input);
- assert.deepEqual(pngSheetShape(plate),{width:1024,height:1024});
- const frames=await cutSpritesheet(plate,{geometry:nativeGrid(1024,1024)});
- assert.equal(frames.length,16);
- for(let i=0;i<16;i++){
-  const f=frames[i];
-  assert.deepEqual(pngSheetShape(f),{width:256,height:256});
-  const pixel=execFileSync(ffmpeg,['-v','error','-i','pipe:0','-frames:v','1','-threads','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],{input:f,maxBuffer:8*1024*1024});
-  assert.deepEqual([...pixel.subarray(0,4)],[0,0,0,0]);
-  const center=4*(256*128+128);
-  assert.deepEqual([...pixel.subarray(center,center+4)],[15*i,17,0,255]);
- }
-});
-
-test('V2V postprocess refuses a modified motion reference before aligning or publishing',async t=>{
- const {spriteCheckpoint}=await import('./npc-spritesheet-checkpoint.mjs');
- const root=realpathSync(mkdtempSync(join(tmpdir(),'sprite-align-pin-')));
- t.after(()=>rmSync(root,{recursive:true,force:true}));
- const checkpointRoot=join(root,'checkpoints');
- const claim={officialRequestId:oid,taskId:id('n','quarter'),payloadSha256:'a'.repeat(64)};
- const input={direction:'n',variant:'quarter',v2vItemId:'v2v.walk'};
- const store=spriteCheckpoint(checkpointRoot), raw=placeholder(1024,1024), ref=Buffer.from(raw);
- ref[60]=18;
- const margins=Array.from({length:16},()=>({left:.06,right:.1,foot:.9}));
- const pin=await store.put(claim,input,refSha,raw,undefined,ref,margins);
- assert.deepEqual((await store.read(claim,input,pin)).marginByFrame,margins);
- assert.deepEqual((await store.read(claim,input,pin)).motionReference,ref);
- ref[60]=19;
- writeFileSync(join(checkpointRoot,oid,claim.taskId,'motion-reference.png'),ref);
- await assert.rejects(store.read(claim,input,pin),/NPC_SPRITESHEET_CHECKPOINT_HASH/);
-});
-
-test('old V2V split ledger cannot start a new ImageGen call or run the old split path',async t=>{
- const {variants,motionPrompt,...source}=request;
- const payload={...source,v2vItemId:'v2v.walk'};
- const {dbPath,d,db}=fixture(t,payload,true),checkpointRoot=join(d,'checkpoint');
- db.prepare("DELETE FROM workflow_tasks WHERE task_id=?").run(id('nw','quarter','upscale'));
- const outcome=await runNpcSpritesheetFromPath({dbPath,taskId:id('nw','quarter'),officialRequestId:oid,checkpointRoot,
-  pds:{readNpcSpritesheet:()=>assert.fail('retired graph must not reach PDS')},
-  renderSpriteSheet:()=>assert.fail('retired graph must not generate')});
- assert.equal(outcome.state,'not_claimable');
 });

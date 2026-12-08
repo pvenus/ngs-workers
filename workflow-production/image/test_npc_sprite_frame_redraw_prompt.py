@@ -56,17 +56,20 @@ class V2vSpritesheetTest(unittest.TestCase):
     def test_motion_sheet_is_edit_target_portrait_identity_only(self):
         v2v_prompt = native["npc_spritesheet_prompt"]
         data = {"npcId": "npc.seojin", "v2vItemId": "v2v.walk", "direction": "se",
-                "referenceDirection": "center", "variant": "quarter", "reference": {}, "motionReference": {}}
+                "referenceDirection": "center", "variant": "quarter", "reference": {}, "motionReference": {}, "motionHalf": 0}
         instruction = v2v_prompt(data)
         self.assertIn("Edit the first attached image", instruction)
         self.assertIn("second attached image is solely", instruction)
         self.assertIn("same overall character design", instruction)
-        self.assertIn("viewpoint, facing and pose only from the motion sheet", instruction)
+        self.assertIn("pose only from the first image", instruction)
         rear = v2v_prompt({**data, "direction": "nw"})
         self.assertIn("northwest, rear three-quarter", rear)
         self.assertNotRegex(rear.lower(), r"\b(face|facial|eyes|expression)\b")
-        self.assertIn("first and last source poses", instruction)
-        self.assertIn("4x4", instruction)
+        self.assertIn("source poses 1 to 8", instruction)
+        self.assertIn("source poses 9 to 16", v2v_prompt({**data, "motionHalf": 1}))
+        self.assertIn("4 equal columns and 2 equal rows", instruction)
+        with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
+            v2v_prompt({**data, "motionHalf": 2})
         self.assertIn("transparent RGBA PNG", instruction)
         with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
             v2v_prompt({**data, "variant": "pixel"})

@@ -13,10 +13,10 @@ const taskKey=(d,v,stage='render')=>'npc_spritesheet_'+d+'_'+v+(stage==='render'
 const taskIdFor=(oid,key)=>'workflow.task.'+sha(canonical([oid,key]));
 const before=(v,stage)=>stage==='render'?null:stage==='split'&&v==='pixel'?'pixel':'render';
 const operationFor=stage=>family+'.'+stage;
-const laneFor=stage=>stage==='render'?'image':stage==='upscale'?'upscale':'postprocess';
+const laneFor=stage=>stage==='render'?'image':'postprocess';
 export function nextSprite(dbPath,stage='render'){
  const lane=laneFor(stage);
- return oldestRunnable(dbPath,spriteDirections.flatMap(d=>spriteVariants.filter(v=>(stage!=='pixel'||v==='pixel')&&(stage!=='upscale'||v==='quarter')).map(v=>nextWorkflowTaskFromPath(dbPath,{
+ return oldestRunnable(dbPath,spriteDirections.flatMap(d=>spriteVariants.filter(v=>(stage!=='pixel'||v==='pixel')).map(v=>nextWorkflowTaskFromPath(dbPath,{
   workerType:lane,taskKey:taskKey(d,v,stage),taskType:operationFor(stage),
   predecessorKey:before(v,stage)?taskKey(d,v,before(v,stage)):null}))))[0]??null;
 }
@@ -40,15 +40,15 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
    need(row.project_id==='binari'&&payload.projectId===row.project_id&&row.schema_version==='ngs.npc-animation-spritesheet.v1'&&
     payload.schemaVersion===row.schema_version&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u.test(payload.npcId??'')&&
     hex.test(row.payload_sha256)&&sha(row.payload)===row.payload_sha256&&canonical(payload)===row.payload&&
-    spriteDirections.includes(direction)&&spriteVariants.includes(variant)&&(Object.hasOwn(payload,'v2vItemId')?typeof payload.v2vItemId==='string'&&variant==='quarter'&&['render','upscale'].includes(stage):stage!=='upscale'&&Array.isArray(payload.variants)&&payload.variants.includes(variant))&&
+    spriteDirections.includes(direction)&&spriteVariants.includes(variant)&&(Object.hasOwn(payload,'v2vItemId')?typeof payload.v2vItemId==='string'&&variant==='quarter'&&['render','split'].includes(stage):Array.isArray(payload.variants)&&payload.variants.includes(variant))&&
     row.task_input===canonical({...payload,direction,variant})&&row.task_key===taskKey(direction,variant,stage)&&
     taskId===taskIdFor(officialRequestId,row.task_key)&&row.depends_on_task_id===(before(variant,stage)?taskIdFor(officialRequestId,taskKey(direction,variant,before(variant,stage))):null));
    if(stage==='render'&&Object.hasOwn(payload,'v2vItemId')){
-    const finishKey=taskKey(direction,variant,'upscale');
+    const finishKey=taskKey(direction,variant,'split');
     const successor=db.prepare(`SELECT 1 FROM workflow_tasks WHERE official_request_id=? AND task_id=?
-      AND task_key=? AND worker_type='upscale' AND task_type=? AND depends_on_task_id=? AND task_input=?`)
-     .get(officialRequestId,taskIdFor(officialRequestId,finishKey),finishKey,operationFor('upscale'),taskId,row.task_input);
-    // An old split graph cannot spend ImageGen or quietly fall back to 4×.
+      AND task_key=? AND worker_type='postprocess' AND task_type=? AND depends_on_task_id=? AND task_input=?`)
+     .get(officialRequestId,taskIdFor(officialRequestId,finishKey),finishKey,operationFor('split'),taskId,row.task_input);
+    // Base generation is independent: only the standard split follows ImageGen.
     if(!successor)return null;
    }
    const claimStamp=Math.max(Date.now(),row.stamp+1);

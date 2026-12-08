@@ -1712,20 +1712,23 @@ def npc_spritesheet_prompt(data):
                   "s": "south, front seen from slightly above", "sw": "southwest, front three-quarter facing screen-left",
                   "w": "west, side profile facing screen-left", "nw": "northwest, rear three-quarter"}
     if type(data) is dict and "v2vItemId" in data:
-        if (set(data) != {"npcId", "v2vItemId", "direction", "referenceDirection", "variant", "reference", "motionReference"} or
+        if (set(data) != {"npcId", "v2vItemId", "direction", "referenceDirection", "variant", "reference", "motionReference", "motionHalf"} or
                 not isinstance(data["npcId"], str) or not re.fullmatch(r"(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}", data["npcId"]) or
                 not isinstance(data["v2vItemId"], str) or not data["v2vItemId"] or data["direction"] not in directions or
-                data["referenceDirection"] != "center" or data["variant"] != "quarter"):
+                data["referenceDirection"] != "center" or data["variant"] != "quarter" or
+                type(data["motionHalf"]) is not int or data["motionHalf"] not in (0, 1)):
             raise ValueError("IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID")
-        return ("Edit the first attached image, an existing square 4x4 game animation sprite sheet. Retain all 16 poses in order, "
-                "reading left to right then top to bottom. Match the first and last source poses exactly in their respective cells. "
-                "The second attached image is solely the original portrait reference: keep the same overall character design "
-                "and illustration style. Take viewpoint, facing and pose only from the motion sheet, not the portrait. "
-                "Preserve the motion sheet's facing (" + directions[data["direction"]] + "), "
-                "timing, silhouette, pose placement and a consistent foot anchor. Restore clean 2D illustration without pixelation. "
-                "Keep the original square, 1024 by 1024 canvas and four equal columns and rows. In each cell fit one complete pose "
-                "without crossing its borders; leave margins, and remove all grids, gutters drawn as lines, numbers, shadows outside "
-                "the character, and scenery. Return one genuine transparent RGBA PNG with all 16 visible sprites.")
+        segment = ("first half of the motion, source poses 1 to 8" if data["motionHalf"] == 0
+                   else "second half of the motion, source poses 9 to 16")
+        return ("Edit the first attached image, a landscape FOUR columns by TWO rows game animation sprite sheet. This is the "
+                + segment + ". Return only these EIGHT poses, in the same order and same cells, left to right then top to bottom. "
+                "Do not add rows, duplicated poses, transition frames, or other parts of the motion. "
+                "The second attached image is solely the original portrait reference: keep the same overall character design and illustration style. "
+                "Take viewpoint, facing (" + directions[data["direction"]] + "), and pose only from the first image. "
+                "Maintain consistent camera, silhouette, costume, relative size and floor contact. Use one complete pose per cell, with tight "
+                "top/bottom breathing room (about five percent) and transparent margins, without stretching or cutting the character. "
+                "Keep a wide 2:1 composition with 4 equal columns and 2 equal rows; do not draw grid lines, text, numbers, scenery, or shadows. "
+                "Return one transparent RGBA PNG with all 8 visible sprites and no other content.")
     keys = {"npcId", "motionPrompt", "direction", "referenceDirection", "variant", "reference"}
     if (type(data) is not dict or set(data) != keys or
             not isinstance(data["npcId"], str) or
