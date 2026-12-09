@@ -1,7 +1,7 @@
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
 import {hex,need,validRawPng} from './npc-spritesheet-checkpoint.mjs';
-import {prepareV2vBaseSheet,pngSheetShape,verifyV2vRenderedSheet} from '../postprocess/npc-spritesheet-layout.mjs';
+import {normalizeV2vRenderedSheet,prepareV2vBaseSheet,pngSheetShape,verifyV2vRenderedSheet} from '../postprocess/npc-spritesheet-layout.mjs';
 import {nextSprite,runSprite} from './npc-spritesheet-tasks.mjs';
 export {npcSpritesheetOperation,npcSpriteSheetOperation,spriteDirections} from './npc-spritesheet-tasks.mjs';
 export const nextNpcSpritesheetFromPath=dbPath=>nextSprite(dbPath);
@@ -53,7 +53,7 @@ export async function runNpcSpritePrepare({pds,packV2v=prepareV2vBaseSheet,signa
    return checkpoint.putPrepare(claim,input,{portrait:ref,guide},signal);
  }});
 }
-export async function runNpcSpriteSheet({renderSpriteSheet,verifySheet=verifyV2vRenderedSheet,signal,...options}){
+export async function runNpcSpriteSheet({renderSpriteSheet,normalizeSheet=normalizeV2vRenderedSheet,verifySheet=verifyV2vRenderedSheet,signal,...options}){
  return runSprite({...options,stage:'render-sheet',signal,perform:async({input,claim,checkpoint,predecessor})=>{
   const pinned=await checkpoint.readPrepare({...claim,taskId:predecessor.task_id},input,predecessor.result_ref);
   try{return (await checkpoint.read(claim,input)).reference;}
@@ -62,6 +62,7 @@ export async function runNpcSpriteSheet({renderSpriteSheet,verifySheet=verifyV2v
   try{
    raw=await renderSpriteSheet({npcId:input.npcId,direction:input.direction,variant:input.variant,referenceDirection:'center',
     reference:asset(pinned.portrait),v2vItemId:input.v2vItemId,motionReference:asset(pinned.guide),v2vFrameCount:input.v2vFrameCount??16},{signal});
+   raw=await normalizeSheet(raw,{signal});
    await verifySheet(raw,{signal,frameCount:input.v2vFrameCount??16});
   }catch(error){
    if(error?.message==='NPC_SPRITESHEET_SHEET_LAYOUT_INVALID'&&error.sheetDimensions)

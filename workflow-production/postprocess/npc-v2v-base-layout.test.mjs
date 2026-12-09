@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {accessSync,constants} from 'node:fs';
-import {prepareV2vBaseSheet,verifyV2vRenderedSheet,cutSpritesheet,v2vSheetGeometry,pngSheetShape} from './npc-spritesheet-layout.mjs';
+import {normalizeV2vRenderedSheet,prepareV2vBaseSheet,verifyV2vRenderedSheet,cutSpritesheet,v2vSheetGeometry,pngSheetShape} from './npc-spritesheet-layout.mjs';
 
 const ffmpeg=process.env.FFMPEG_BIN??'/opt/homebrew/bin/ffmpeg';
 const run=(args,input)=>execFileSync(ffmpeg,['-nostdin','-v','error','-filter_threads','1','-threads','1',...args],{input,maxBuffer:24*1024*1024});
@@ -18,9 +18,21 @@ for(const count of [9,12,16])test('real PNG: single sheet and ordered transparen
  });
  const guide=await prepareV2vBaseSheet(cards,{ffmpeg,frameCount:count});
  await verifyV2vRenderedSheet(guide,{ffmpeg,frameCount:count});
+ assert.equal(await normalizeV2vRenderedSheet(guide,{ffmpeg}),guide);
+ const renderAt=(w,h,src=guide)=>run(['-i','pipe:0','-vf','scale='+w+':'+h+':flags=neighbor',
+  '-frames:v','1','-threads','1','-pix_fmt','rgba','-c:v','png','-f','image2pipe','pipe:1'],src);
+ const native=renderAt(1254,1254),saved=Buffer.from(native);
+ const reduced=await normalizeV2vRenderedSheet(native,{ffmpeg});
+ assert.deepEqual(pngSheetShape(native),{width:1254,height:1254});
+ assert.deepEqual(native,saved);
+ assert.deepEqual(pngSheetShape(reduced),{width:1024,height:1024});
+ await verifyV2vRenderedSheet(reduced,{ffmpeg,frameCount:count});
+ await assert.rejects(normalizeV2vRenderedSheet(renderAt(1254,1200),{ffmpeg}),/SHEET_LAYOUT_INVALID/u);
+ await assert.rejects(normalizeV2vRenderedSheet(renderAt(900,900),{ffmpeg}),/SHEET_LAYOUT_INVALID/u);
+ await assert.rejects(normalizeV2vRenderedSheet(native.subarray(0,200),{ffmpeg}),/SHEET_DECODE_INVALID/u);
  await assert.rejects(verifyV2vRenderedSheet(guide.subarray(0,200),{ffmpeg,frameCount:count}),/SHEET_DECODE_INVALID/u);
  const base=run(['-i','pipe:0','-vf','scale=2048:2048:flags=neighbor','-frames:v','1','-threads','1','-pix_fmt','rgba',
-  '-c:v','png','-f','image2pipe','pipe:1'],guide);
+  '-c:v','png','-f','image2pipe','pipe:1'],reduced);
  await verifyV2vRenderedSheet(base,{ffmpeg,frameCount:count,expectedSize:2048});
  await assert.rejects(verifyV2vRenderedSheet(base,{ffmpeg,frameCount:count}),err=>{
   assert.equal(err.message,'NPC_SPRITESHEET_SHEET_LAYOUT_INVALID');

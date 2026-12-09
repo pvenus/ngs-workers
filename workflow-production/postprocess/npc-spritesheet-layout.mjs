@@ -180,6 +180,32 @@ export async function prepareV2vBaseSheet(frames,{signal,ffmpeg='/opt/homebrew/b
  }finally{await rm(dir,{recursive:true,force:true});}
 }
 
+// ImageGen picks its own raster size. Preserve grid and pose geometry by
+// reducing the complete square in one pass, never recentering individual cells.
+export async function normalizeV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+ const expectedSize=1024,{width,height}=pngSheetShape(raw);
+ if(width!==height||width<expectedSize)
+  throw Object.assign(bad('SHEET_LAYOUT_INVALID'),{sheetDimensions:{width,height,expectedSize}});
+ if(width===expectedSize)return raw;
+ const dir=await mkdtemp(join(tmpdir(),'npc-v2v-reduce-'));
+ try{
+  const source=join(dir,'native.png'),target=join(dir,'normalized.png');
+  await writeFile(source,raw,{flag:'wx',mode:0o600,signal});
+  try{
+   await run(ffmpeg,['-nostdin','-v','error','-xerror','-err_detect','explode','-threads','1','-i',source,
+    '-filter_threads','1','-vf','format=gbrap,premultiply=inplace=1,scale=1024:1024:flags=area,unpremultiply=inplace=1,format=rgba',
+    '-frames:v','1','-pix_fmt','rgba','-threads','1',target],{signal,timeout:30000,maxBuffer:65536});
+  }catch(error){
+   signal?.throwIfAborted();
+   if(error.code==='ENOENT')throw bad('SHEET_FFMPEG_UNAVAILABLE');
+   throw bad('SHEET_DECODE_INVALID');
+  }
+  const output=await readFile(target,{signal}),shape=pngSheetShape(output);
+  if(shape.width!==expectedSize||shape.height!==expectedSize)throw bad('SHEET_LAYOUT_INVALID');
+  return output;
+ }finally{await rm(dir,{recursive:true,force:true});}
+}
+
 // A provider can produce a valid-looking IHDR but a truncated IDAT, or an
 // empty cell. Verify those before publication, including after upscale.
 export async function verifyV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',expectedSize=1024,frameCount=16}={}){

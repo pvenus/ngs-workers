@@ -77,7 +77,8 @@ class V2vSpritesheetTest(unittest.TestCase):
         for bad in (8, "16", True):
             with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
                 v2v_prompt({**data, "v2vFrameCount": bad})
-        self.assertIn("1024×1024 transparent PNG", instruction)
+        self.assertIn("one square transparent PNG", instruction)
+        self.assertNotIn("1024", instruction)
         with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
             v2v_prompt({**data, "variant": "pixel"})
         with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
