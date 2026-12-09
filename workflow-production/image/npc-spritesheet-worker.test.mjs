@@ -266,7 +266,9 @@ function v2vFixture(t,count,{replace=true}={}){
    assert.ok(size===2048||!replace&&size===1024);
    assert.deepEqual(bytes,size===2048?scaled:raw);
    assert.deepEqual(options.geometry,v2vSheetGeometry(size,count));
-   return Array(count).fill(placeholder(Math.floor(size/geometry.columns),Math.floor(size/geometry.rows)));},
+   assert.equal(options.squareFrames,true);
+   const side=Math.max(Math.floor(size/geometry.columns),Math.floor(size/geometry.rows));
+   return Array(count).fill(placeholder(side,side));},
   pds:{publish:async (claim,digest,artifact)=>{
    assert.equal(digest,refSha);assert.equal(claim.taskId,id('nw','quarter','assemble'));
    assert.equal(artifact.frames.length,count);assert.equal(artifact.sourceWidth,2048);assert.equal(artifact.sourceSheet.sha256,sha(raw));
@@ -275,7 +277,7 @@ function v2vFixture(t,count,{replace=true}={}){
    else{
     assert.equal(artifact.sourceFrames.length,count);
     assert.deepEqual(pngSheetShape(Buffer.from(artifact.sourceFrames[0].base64,'base64')),
-      {width:Math.floor(1024/geometry.columns),height:Math.floor(1024/geometry.rows)});
+      {width:Math.floor(1024/geometry.rows),height:Math.floor(1024/geometry.rows)});
    }
 
    return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${target}/nw/quarter/metadata.json`};

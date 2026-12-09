@@ -306,19 +306,26 @@ the spirit lane continues to use the original cinematic detail.
 
 The one official `npc.animation.spritesheet` request has portrait-and-brief and
 V2V inputs. The portrait-and-brief branch retains its existing directional
-portrait binding and selected presentations. V2V uses the selected animation's
-reduced frames and the selected original representative portrait. PDS snapshots
-16 chronological frame indices, including the first and last, and authorizes
-the worker to retrieve those exact PNGs. The Image Worker assembles one
-aspect-preserving, row-major 4×4 motion reference and edits it with the original
-portrait as identity-only input in one ImageGen call per direction.
+portrait binding and selected presentations. V2V pins the exact chronological
+frames (including the first and last) and the original representative portrait.
+A direction has a 1024×1024 guide, one ImageGen render, one 2× whole-sheet
+upscale, and a publication step. Directions are independent. The guide and
+normalized original use the same row-major grids and silhouette height targets:
 
-For V2V there are eight independently claimable image tasks, each paired with
-one postprocess task that depends only on its same-direction render. No pixel
-stage is planned. Postprocess cuts the RGBA sheet in order and performs local
-4× premultiplied-alpha bicubic upscaling per cell, not a learned model. The
-published manifest records the source sheet dimensions, scaled frame geometry,
-and `upscaleFactor: 4`. Only the exact task/claim can store the result.
+| Frames | Grid | Square frame at 1024 | Square frame at 2048 |
+| --- | --- | --- | --- |
+| 16 | 4×4 | 256×256 | 512×512 |
+| 12 | 4×3 | 341×341 | 682×682 |
+| 9 | 3×3 | 341×341 | 682×682 |
+
+The 4×3 atlas uses each 256×341 slot at 1024, including the height gained
+from removing the fourth row. The existing direction fit scales both axes
+together, with no additional per-character height target. A wide direction
+is constrained by the packed slot width. The 12-frame exports restore the
+unused horizontal space as transparent padding without resampling the pixels.
+Native ImageGen output is reduced as a single square, then
+the dedicated Upscale Worker applies a single 2× pass. The 1024 and 2048
+editions remain independently published; existing assets are not rewritten.
 The owner-private `npc-spritesheet-ready.json` records Image Worker readiness.
 
 ### SpriteSheet single-frame redraw

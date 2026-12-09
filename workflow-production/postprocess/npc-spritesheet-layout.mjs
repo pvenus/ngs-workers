@@ -135,7 +135,23 @@ async function framePngs(raw,transform,outputSize,{signal,ffmpeg='/opt/homebrew/
   return await Promise.all(frames.map((_,i)=>readFile(join(d,'frame-'+i+'.png'))));
  }finally{await rm(d,{recursive:true,force:true});}
 }
-export const cutSpritesheet=(raw,{geometry,...options}={})=>framePngs(raw,(p,w,h)=>cutSpriteRgba(p,w,h,geometry),(w,h)=>{const g=geometry??sheetGeometryForSize(w,h);return [Math.floor(w/g.columns),Math.floor(h/g.rows)];},options);
+export function spriteFrameSize(w,h,g,squareFrames=false){
+ const cw=Math.floor(w/g.columns),ch=Math.floor(h/g.rows),side=Math.max(cw,ch);
+ return squareFrames?[side,side]:[cw,ch];
+}
+function padSquareFrames(frames,w,h){
+ if(w===h)return frames;
+ const side=Math.max(w,h),x=Math.floor((side-w)/2),y=Math.floor((side-h)/2);
+ return frames.map(frame=>{
+  const out=Buffer.alloc(side*side*4);
+  for(let i=0;i<h;i++)frame.copy(out,((i+y)*side+x)*4,i*w*4,(i+1)*w*4);
+  return out;
+ });
+}
+export const cutSpritesheet=(raw,{geometry,squareFrames=false,...options}={})=>framePngs(raw,(p,w,h)=>{
+ const g=geometry??sheetGeometryForSize(w,h),frames=cutSpriteRgba(p,w,h,g);
+ return squareFrames?padSquareFrames(frames,...spriteFrameSize(w,h,g)):frames;
+},(w,h)=>spriteFrameSize(w,h,geometry??sheetGeometryForSize(w,h),squareFrames),options);
 export const translateFrame=async(raw,offset,options)=>(await framePngs(raw,(bytes,w,h)=>[translateFrameRgba(bytes,w,h,offset)],(w,h)=>[w,h],options))[0];
 
 export function v2vSheetGeometry(size,count=16){
@@ -169,6 +185,8 @@ export async function prepareV2vBaseSheet(frames,{signal,ffmpeg='/opt/homebrew/b
    if(stdout.length!==width*height*4)throw bad('V2V_FRAME_DECODE_INVALID');
    decoded.push(stdout);
   }
+  // The shared original fit grows on both axes together. The shorter packed edge
+  // constrains wide motion so the tall 12-frame cell never clips actual art.
   const {frames:fitted}=fitV2vMotionSequence(decoded,width,height,{signal,outputWidth:cw,outputHeight:ch});
   const atlas=Buffer.alloc(g.width*g.height*4);
   fitted.forEach((frame,i)=>{signal?.throwIfAborted();writeCellGrid(atlas,frame,g.width,cw,ch,g.columns,i);});

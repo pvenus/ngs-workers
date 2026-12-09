@@ -40,12 +40,18 @@ for(const count of [9,12,16])test('real PNG: single sheet and ordered transparen
   return true;
  });
  const geometry=v2vSheetGeometry(2048,count);
- const frames=await cutSpritesheet(base,{geometry,ffmpeg});
+ const rectangular=await cutSpritesheet(base,{geometry,ffmpeg});
+ const frames=await cutSpritesheet(base,{geometry,squareFrames:true,ffmpeg});
  assert.equal(frames.length,count);
  for(const [i,frame] of frames.entries()){
-  const width=Math.floor(2048/geometry.columns),height=Math.floor(2048/geometry.rows);
+  const rawWidth=Math.floor(2048/geometry.columns),rawHeight=Math.floor(2048/geometry.rows);
+  const width=Math.max(rawWidth,rawHeight),height=width;
   assert.deepEqual(pngSheetShape(frame),{width,height});
   const px=run(['-i','pipe:0','-frames:v','1','-threads','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],frame);
+  const original=run(['-i','pipe:0','-frames:v','1','-threads','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],rectangular[i]);
+  const ox=Math.floor((width-rawWidth)/2),oy=Math.floor((height-rawHeight)/2),expected=Buffer.alloc(px.length);
+  for(let y=0;y<rawHeight;y++)original.copy(expected,((y+oy)*width+ox)*4,y*rawWidth*4,(y+1)*rawWidth*4);
+  assert.deepEqual(px,expected,'square export only adds transparent pixels');
   const center=4*(width*Math.floor(height/2)+Math.floor(width/2));
   assert.equal(px[3],0);assert.equal(px[center+3],255);
   assert.ok(Math.abs(px[center]-i*15)<=1);

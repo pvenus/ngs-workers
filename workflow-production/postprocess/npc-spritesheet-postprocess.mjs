@@ -6,7 +6,7 @@ import {PlaybackRevisionConflict,requestLocalJson} from '../file/local-ports.mjs
 import {sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {need} from '../image/npc-spritesheet-checkpoint.mjs';
 import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
-import {nativeGrid,v2vSheetGeometry,legacySheetGeometry,packSpritesheet,pngSheetShape,cutSpritesheet,translateFrame} from './npc-spritesheet-layout.mjs';
+import {nativeGrid,v2vSheetGeometry,legacySheetGeometry,packSpritesheet,pngSheetShape,cutSpritesheet,translateFrame,spriteFrameSize} from './npc-spritesheet-layout.mjs';
 import {raw,SpritePdsPublicationError} from './postprocess-ports.mjs';
 const path='/v1/npcs/ownership/workflow-spritesheet';
 export const nextSpritePostprocess=(dbPath,{scale=true}={})=>(scale?['assemble','split','prepare','pixel','postprocess']:['assemble','split','prepare']).map(stage=>{const job=nextSprite(dbPath,stage);return job&&{...job,stage};}).find(Boolean)??null;
@@ -35,9 +35,11 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   need(size.width===width&&size.height===height&&packed.length<=(stage==='postprocess'?5:8)*1024*1024,'NPC_SPRITESHEET_LAYOUT_INVALID');
   signal?.throwIfAborted();
   if(stage==='pixel')return checkpoint.put(claim,input,referenceSha256,packed,signal);
-  const frames=['split','assemble'].includes(stage)?await cut(packed,{signal,geometry}):null;
+  const squareFrames=stage==='assemble';
+  const frames=['split','assemble'].includes(stage)?await cut(packed,{signal,geometry,squareFrames}):null;
+  const [frameWidth,frameHeight]=spriteFrameSize(width,height,geometry,squareFrames);
   const resultRef='binari/npcs/'+input.npcId+'/spritesheets/'+publicationItemId+'/'+input.direction+'/'+input.variant+'/metadata.json';
-  const artifact=frames?{variant:input.variant,frames:frames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)})),width:Math.floor(width/columns),height:Math.floor(height/rows),columns,rows,frameCount,sourceWidth:width,sourceHeight:height}:
+  const artifact=frames?{variant:input.variant,frames:frames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)})),width:frameWidth,height:frameHeight,columns,rows,frameCount,sourceWidth:width,sourceHeight:height}:
    {variant:input.variant,base64:packed.toString('base64'),bytes:packed.length,sha256:sha(packed),...geometry};
   if(stage==='assemble'){
    const original=await checkpoint.read({...claim,taskId:source.task_id},input,source.result_ref);
@@ -48,7 +50,7 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
    // Replacement is scoped to the selected edition. It cannot republish
    // or overwrite an independently editable source edition.
    if(publicationItemId===claim.officialRequestId){
-    const sourceFrames=await cut(original.raw,{signal,geometry:v2vSheetGeometry(1024,input.v2vFrameCount??16)});
+    const sourceFrames=await cut(original.raw,{signal,geometry:v2vSheetGeometry(1024,input.v2vFrameCount??16),squareFrames:true});
     artifact.sourceFrames=sourceFrames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)}));
    }
 
