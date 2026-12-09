@@ -1721,8 +1721,10 @@ def npc_spritesheet_prompt(data):
             raise ValueError("IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID")
         count = data["v2vFrameCount"]
         columns, rows = {16: (4, 4), 12: (4, 3), 9: (3, 3)}[count]
-        return (f"Create one square transparent PNG sprite sheet: {columns} columns by {rows} rows, "
-                f"with {count} full-body frames in the same order as Image 1.\n"
+        aspect = "4:3 landscape" if count == 12 else "square (1:1)"
+        return (f"Create one {aspect} transparent PNG sprite sheet: {columns} columns by {rows} rows, "
+                "with equal square cells filling the canvas and "
+                f"{count} full-body frames in the same order as Image 1.\n"
                 "Image 1 is the animation guide. In each matching cell, keep the guide pose, facing, "
                 "on-canvas size, position and foot height. Keep the motion as shown, including changes between frames.\n"
                 "Image 2 is the representative portrait. Use it only for the character's design, outfit, colors "

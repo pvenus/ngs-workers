@@ -1,3 +1,5 @@
+import {v2vSheetGeometry} from '../image/npc-v2v-geometry.mjs';
+export {v2vSheetGeometry};
 // Normalize the entire atlas as one image. Never infer or move individual poses.
 import {execFile} from 'node:child_process';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -47,7 +49,7 @@ export async function packSpritesheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmp
  try{
   const src=join(d,'generated.png'), buf=join(d,'rgba'), dst=join(d,'sheet.png');
   await writeFile(src,raw,{flag:'wx',mode:0o600});
-  const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-threads','1','-i',src,'-frames:v','1','-f','rawvideo',
+  const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-xerror','-err_detect','explode','-threads','1','-i',src,'-frames:v','1','-f','rawvideo',
     '-pix_fmt','rgba','-threads','1','pipe:1'],{signal,timeout:30000,maxBuffer:w*h*4+4096,encoding:'buffer'});
   await writeFile(buf,transform(stdout,w,h,geometry),{flag:'wx',mode:0o600});
   await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',geometry.width+'x'+geometry.height,'-i',buf,
@@ -154,11 +156,6 @@ export const cutSpritesheet=(raw,{geometry,squareFrames=false,...options}={})=>f
 },(w,h)=>spriteFrameSize(w,h,geometry??sheetGeometryForSize(w,h),squareFrames),options);
 export const translateFrame=async(raw,offset,options)=>(await framePngs(raw,(bytes,w,h)=>[translateFrameRgba(bytes,w,h,offset)],(w,h)=>[w,h],options))[0];
 
-export function v2vSheetGeometry(size,count=16){
- const shape={9:[3,3],12:[4,3],16:[4,4]}[count];
- if(![9,12,16].includes(count)||![1024,2048].includes(size))throw bad('V2V_GRID_INVALID');
- return {width:size,height:size,columns:shape[0],rows:shape[1],frameCount:count};
-}
 function writeCellGrid(out,cellBytes,w,cw,ch,columns,i){
  for(let y=0;y<ch;y++){
   const dst=((Math.floor(i/columns)*ch+y)*w+(i%columns)*cw)*4;
@@ -166,7 +163,7 @@ function writeCellGrid(out,cellBytes,w,cw,ch,columns,i){
  }
 }
 export async function prepareV2vBaseSheet(frames,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',frameCount=16}={}){
- const g=v2vSheetGeometry(1024,frameCount),cw=Math.floor(g.width/g.columns),ch=Math.floor(g.height/g.rows);
+ const g=v2vSheetGeometry(1,frameCount),cw=Math.floor(g.width/g.columns),ch=Math.floor(g.height/g.rows);
  if(!Array.isArray(frames)||frames.length!==g.frameCount)throw bad('V2V_FRAME_COUNT_INVALID');
  const dir=await mkdtemp(join(tmpdir(),'npc-v2v-grid-'));
  try{
@@ -185,8 +182,7 @@ export async function prepareV2vBaseSheet(frames,{signal,ffmpeg='/opt/homebrew/b
    if(stdout.length!==width*height*4)throw bad('V2V_FRAME_DECODE_INVALID');
    decoded.push(stdout);
   }
-  // The shared original fit grows on both axes together. The shorter packed edge
-  // constrains wide motion so the tall 12-frame cell never clips actual art.
+  // The original direction is fit once across all poses in both axes together.
   const {frames:fitted}=fitV2vMotionSequence(decoded,width,height,{signal,outputWidth:cw,outputHeight:ch});
   const atlas=Buffer.alloc(g.width*g.height*4);
   fitted.forEach((frame,i)=>{signal?.throwIfAborted();writeCellGrid(atlas,frame,g.width,cw,ch,g.columns,i);});
@@ -198,20 +194,66 @@ export async function prepareV2vBaseSheet(frames,{signal,ffmpeg='/opt/homebrew/b
  }finally{await rm(dir,{recursive:true,force:true});}
 }
 
+// Preserve the provider grid using mathematically equal source cells, then
+// letterbox each complete cell at the ONE common scale. Clamp interpolation
+// to a cell so transparent edges cannot pick up pixels from a neighboring pose.
+export function normalizeV2vCellGrid(pixel,w,h,geometry){
+ const {width,height,columns,rows}=geometry;
+ const dx=width/columns,dy=height/rows,sx=w/columns,sy=h/rows;
+ if(!Buffer.isBuffer(pixel)||pixel.length!==w*h*4||sx<1||sy<1||dx!==dy||!Number.isSafeInteger(dx))throw bad('SHEET_LAYOUT_INVALID');
+ const factor=Math.min(dx/sx,dy/sy),scale=1/factor;
+ const out=Buffer.alloc(width*height*4);
+ const offsets=(count,sourceExtent,sourceStep,cellSize)=>Array.from({length:count},(_,i)=>{
+  const low=Math.floor(i*sourceExtent/count),high=Math.floor((i+1)*sourceExtent/count)-1;
+  return Array.from({length:cellSize},(_,j)=>{
+   const rel=sourceStep/2+(j+.5-cellSize/2)*scale;
+   if(rel<0||rel>=sourceStep)return null;
+   const f=i*sourceStep+rel-.5,p=Math.floor(f);
+   return [Math.max(low,Math.min(high,p)),Math.max(low,Math.min(high,p+1)),f-p];
+  });
+ });
+ const cx=offsets(columns,w,sx,dx),cy=offsets(rows,h,sy,dy);
+ for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
+  for(let j=0;j<dy;j++){
+   if(!cy[row][j])continue;
+   const [ya,yb,fy]=cy[row][j];
+   const dst=((row*dy+j)*width+col*dx)*4;
+   for(let i=0;i<dx;i++){
+    if(!cx[col][i])continue;
+    const [xa,xb,fx]=cx[col][i],p=dst+i*4;
+    const aa=(ya*w+xa)*4,ab=(ya*w+xb)*4,ba=(yb*w+xa)*4,bb=(yb*w+xb)*4;
+    const pa=pixel[aa+3]*(1-fx)*(1-fy),pb=pixel[ab+3]*fx*(1-fy),
+          pc=pixel[ba+3]*(1-fx)*fy,pd=pixel[bb+3]*fx*fy,alpha=pa+pb+pc+pd;
+    out[p+3]=Math.round(alpha);
+    if(out[p+3])for(let k=0;k<3;k++)out[p+k]=Math.round((pixel[aa+k]*pa+pixel[ab+k]*pb+pixel[ba+k]*pc+pixel[bb+k]*pd)/alpha);
+   }
+  }
+ }
+ return out;
+}
 // ImageGen picks its own raster size. Preserve grid and pose geometry by
-// reducing the complete square in one pass, never recentering individual cells.
-export async function normalizeV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
- const expectedSize=1024,{width,height}=pngSheetShape(raw);
- if(width!==height||width<expectedSize)
-  throw Object.assign(bad('SHEET_LAYOUT_INVALID'),{sheetDimensions:{width,height,expectedSize}});
- if(width===expectedSize)return raw;
+// scaling the complete matching-aspect atlas in one pass, never recentering individual cells.
+export async function normalizeV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',frameCount=16}={}){
+ const geometry=v2vSheetGeometry(1,frameCount),{width:expectedWidth,height:expectedHeight}=geometry,{width,height}=pngSheetShape(raw);
+ if(width<geometry.columns||height<geometry.rows)
+  throw Object.assign(bad('SHEET_LAYOUT_INVALID'),{sheetDimensions:{width,height,expectedWidth,expectedHeight}});
+ if(width===expectedWidth&&height===expectedHeight)return raw;
+ if(width*expectedHeight!==height*expectedWidth){
+  try{return await packSpritesheet(raw,{signal,ffmpeg,geometry,transform:normalizeV2vCellGrid});}
+  catch(error){
+   signal?.throwIfAborted();
+   if(error.code==='ENOENT')throw bad('SHEET_FFMPEG_UNAVAILABLE');
+   if(error.message?.startsWith('NPC_SPRITESHEET_'))throw error;
+   throw bad('SHEET_DECODE_INVALID');
+  }
+ }
  const dir=await mkdtemp(join(tmpdir(),'npc-v2v-reduce-'));
  try{
   const source=join(dir,'native.png'),target=join(dir,'normalized.png');
   await writeFile(source,raw,{flag:'wx',mode:0o600,signal});
   try{
    await run(ffmpeg,['-nostdin','-v','error','-xerror','-err_detect','explode','-threads','1','-i',source,
-    '-filter_threads','1','-vf','format=gbrap,premultiply=inplace=1,scale=1024:1024:flags=area,unpremultiply=inplace=1,format=rgba',
+    '-filter_threads','1','-vf','format=gbrap,premultiply=inplace=1,scale='+expectedWidth+':'+expectedHeight+':flags=area,unpremultiply=inplace=1,format=rgba',
     '-frames:v','1','-pix_fmt','rgba','-threads','1',target],{signal,timeout:30000,maxBuffer:65536});
   }catch(error){
    signal?.throwIfAborted();
@@ -219,17 +261,17 @@ export async function normalizeV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebre
    throw bad('SHEET_DECODE_INVALID');
   }
   const output=await readFile(target,{signal}),shape=pngSheetShape(output);
-  if(shape.width!==expectedSize||shape.height!==expectedSize)throw bad('SHEET_LAYOUT_INVALID');
+  if(shape.width!==expectedWidth||shape.height!==expectedHeight)throw bad('SHEET_LAYOUT_INVALID');
   return output;
  }finally{await rm(dir,{recursive:true,force:true});}
 }
 
 // A provider can produce a valid-looking IHDR but a truncated IDAT, or an
 // empty cell. Verify those before publication, including after upscale.
-export async function verifyV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',expectedSize=1024,frameCount=16}={}){
- const {width,height}=pngSheetShape(raw);
- if(width!==expectedSize||height!==expectedSize)
-  throw Object.assign(bad('SHEET_LAYOUT_INVALID'),{sheetDimensions:{width,height,expectedSize}});
+export async function verifyV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',scale=1,frameCount=16}={}){
+ const {width,height}=pngSheetShape(raw),g=v2vSheetGeometry(scale,frameCount);
+ if(width!==g.width||height!==g.height)
+  throw Object.assign(bad('SHEET_LAYOUT_INVALID'),{sheetDimensions:{width,height,expectedWidth:g.width,expectedHeight:g.height}});
  const dir=await mkdtemp(join(tmpdir(),'npc-v2v-verify-'));
  try{
   const source=join(dir,'sheet.png');
@@ -245,7 +287,6 @@ export async function verifyV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/b
    throw bad('SHEET_DECODE_INVALID');
   }
   if(pixels.length!==width*height*4)throw bad('SHEET_DECODE_INVALID');
-  const g=v2vSheetGeometry(expectedSize,frameCount);
   const cw=Math.floor(width/g.columns),ch=Math.floor(height/g.rows);
   for(let i=0;i<g.frameCount;i++){
    signal?.throwIfAborted();

@@ -1,5 +1,5 @@
 import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
-import {verifyV2vRenderedSheet} from '../postprocess/npc-spritesheet-layout.mjs';
+import {v2vSheetGeometry,pngSheetShape,verifyV2vRenderedSheet} from '../postprocess/npc-spritesheet-layout.mjs';
 import {nextNpcStage,runNpcStage} from '../animation/npc-staged-animation.mjs';
 import {acquireHostSlot} from '../animation/model-resource-slot.mjs';
 import {nextNpcAnimationScale,runNpcAnimationScale} from '../animation/npc-animation-scale.mjs';
@@ -8,10 +8,14 @@ import {oldestRunnable} from '../animation/workflow-ready.mjs';
 
 export async function runNpcSpriteSheetUpscale({renderNpc,signal,verifySheet=verifyV2vRenderedSheet,...options}){
  return runSprite({...options,stage:'upscale-sheet',signal,perform:async({input,claim,checkpoint,predecessor})=>{
-  try{return (await checkpoint.read(claim,input)).reference;}catch(error){if(error.code!=='ENOENT')throw error;}
+  const frameCount=input.v2vFrameCount??16;
+  try{const saved=await checkpoint.read(claim,input);await verifySheet(saved.raw,{signal,scale:2,frameCount});return saved.reference;}
+  catch(error){if(error.code!=='ENOENT')throw error;}
   const {raw,referenceSha256}=await checkpoint.read({...claim,taskId:predecessor.task_id},input,predecessor.result_ref);
-  const [scaled]=await renderNpc({frames:[raw],width:1024,height:1024,outputWidth:2048,outputHeight:2048,signal});
-  await verifySheet(scaled,{signal,expectedSize:2048,frameCount:input.v2vFrameCount??16});
+  const {width,height}=v2vSheetGeometry(1,frameCount),shape=pngSheetShape(raw);
+  if(shape.width!==width||shape.height!==height)throw Error('NPC_SPRITESHEET_V2V_BASE_GEOMETRY_INVALID');
+  const [scaled]=await renderNpc({frames:[raw],width,height,outputWidth:width*2,outputHeight:height*2,signal});
+  await verifySheet(scaled,{signal,scale:2,frameCount});
   return checkpoint.put(claim,input,referenceSha256,scaled,signal);
  }});
 }

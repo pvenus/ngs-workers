@@ -1,3 +1,4 @@
+import {v2vSheetGeometry} from './npc-v2v-geometry.mjs';
 import {lstat,mkdir,mkdtemp,open,readFile,realpath,rename,rm,rmdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
@@ -69,7 +70,8 @@ export function spriteCheckpoint(root){
  async function readPrepare(claim,input,expected){
   const {folder,text,record}=await openRecord(claim);
   const portrait=await file(join(folder,'portrait.png'),max),guide=await file(join(folder,'guide.png'),max);
-  need(validRawPng(portrait)&&fits(guide,1024,1024),'NPC_SPRITESHEET_PREPARE_CHECKPOINT_INVALID');
+  const {width,height}=v2vSheetGeometry(1,input.v2vFrameCount??16);
+  need(validRawPng(portrait)&&fits(guide,width,height),'NPC_SPRITESHEET_PREPARE_CHECKPOINT_INVALID');
   verify({...binding(claim,input),stage:'prepare',portrait:pngPin(portrait),guide:pngPin(guide)},text,expected);
   return {portrait,guide,referenceSha256:record.portrait.sha256,reference:ref(record)};
  }
@@ -77,7 +79,8 @@ export function spriteCheckpoint(root){
   need(validRawPng(raw)&&hex.test(referenceSha256),'NPC_SPRITESHEET_RAW_PNG_INVALID');
   return persist(claim,{...binding(claim,input),referenceSha256,...pngPin(raw)},[['raw.png',raw]],signal,()=>read(claim,input));
  },async putPrepare(claim,input,{portrait,guide},signal){
-  need(validRawPng(portrait)&&fits(guide,1024,1024),'NPC_SPRITESHEET_PREPARE_CHECKPOINT_INVALID');
+  const {width,height}=v2vSheetGeometry(1,input.v2vFrameCount??16);
+  need(validRawPng(portrait)&&fits(guide,width,height),'NPC_SPRITESHEET_PREPARE_CHECKPOINT_INVALID');
   return persist(claim,{...binding(claim,input),stage:'prepare',portrait:pngPin(portrait),guide:pngPin(guide)},
    [['portrait.png',portrait],['guide.png',guide]],signal,()=>readPrepare(claim,input));
  },async release(claim){

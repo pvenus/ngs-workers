@@ -20,10 +20,11 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   const {raw,referenceSha256}=await checkpoint.read({...claim,taskId:predecessor.task_id},input,predecessor.result_ref);
 
   const inputShape=pngSheetShape(raw);
-  if(stage==='assemble')need(inputShape.width===2048&&inputShape.height===2048,'NPC_SPRITESHEET_V2V_NORMALIZE_OUTPUT_INVALID');
+  const frameCountRequested=input.v2vFrameCount??16;
   const legacy=stage==='postprocess';
-  const geometry=legacy?legacySheetGeometry:stage==='assemble'?v2vSheetGeometry(2048,input.v2vFrameCount??16):nativeGrid(inputShape.width,inputShape.height);
+  const geometry=legacy?legacySheetGeometry:stage==='assemble'?v2vSheetGeometry(2,frameCountRequested):nativeGrid(inputShape.width,inputShape.height);
   const {width,height,columns,rows,frameCount}=geometry;
+  if(stage==='assemble')need(inputShape.width===width&&inputShape.height===height,'NPC_SPRITESHEET_V2V_NORMALIZE_OUTPUT_INVALID');
   need(width>=columns&&height>=rows,'NPC_SPRITESHEET_LAYOUT_INVALID');
   let packed=legacy?await pack(raw,{signal,geometry}):raw;
   if(stage==='pixel'||stage==='postprocess'&&input.variant==='pixel'){
@@ -35,22 +36,22 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   need(size.width===width&&size.height===height&&packed.length<=(stage==='postprocess'?5:8)*1024*1024,'NPC_SPRITESHEET_LAYOUT_INVALID');
   signal?.throwIfAborted();
   if(stage==='pixel')return checkpoint.put(claim,input,referenceSha256,packed,signal);
-  const squareFrames=stage==='assemble';
-  const frames=['split','assemble'].includes(stage)?await cut(packed,{signal,geometry,squareFrames}):null;
-  const [frameWidth,frameHeight]=spriteFrameSize(width,height,geometry,squareFrames);
+  const frames=['split','assemble'].includes(stage)?await cut(packed,{signal,geometry}):null;
+  const [frameWidth,frameHeight]=spriteFrameSize(width,height,geometry);
   const resultRef='binari/npcs/'+input.npcId+'/spritesheets/'+publicationItemId+'/'+input.direction+'/'+input.variant+'/metadata.json';
   const artifact=frames?{variant:input.variant,frames:frames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)})),width:frameWidth,height:frameHeight,columns,rows,frameCount,sourceWidth:width,sourceHeight:height}:
    {variant:input.variant,base64:packed.toString('base64'),bytes:packed.length,sha256:sha(packed),...geometry};
   if(stage==='assemble'){
    const original=await checkpoint.read({...claim,taskId:source.task_id},input,source.result_ref);
    const originalShape=pngSheetShape(original.raw);
-   need(originalShape.width===1024&&originalShape.height===1024&&original.referenceSha256===referenceSha256,
+   const base=v2vSheetGeometry(1,frameCountRequested);
+   need(originalShape.width===base.width&&originalShape.height===base.height&&original.referenceSha256===referenceSha256,
      'NPC_SPRITESHEET_BASE_SHEET_UNVERIFIED');
-   artifact.sourceSheet={width:1024,height:1024,base64:original.raw.toString('base64'),bytes:original.raw.length,sha256:sha(original.raw)};
+   artifact.sourceSheet={width:base.width,height:base.height,base64:original.raw.toString('base64'),bytes:original.raw.length,sha256:sha(original.raw)};
    // Replacement is scoped to the selected edition. It cannot republish
    // or overwrite an independently editable source edition.
    if(publicationItemId===claim.officialRequestId){
-    const sourceFrames=await cut(original.raw,{signal,geometry:v2vSheetGeometry(1024,input.v2vFrameCount??16),squareFrames:true});
+    const sourceFrames=await cut(original.raw,{signal,geometry:base});
     artifact.sourceFrames=sourceFrames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)}));
    }
 

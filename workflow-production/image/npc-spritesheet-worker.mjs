@@ -56,14 +56,15 @@ export async function runNpcSpritePrepare({pds,packV2v=prepareV2vBaseSheet,signa
 export async function runNpcSpriteSheet({renderSpriteSheet,normalizeSheet=normalizeV2vRenderedSheet,verifySheet=verifyV2vRenderedSheet,signal,...options}){
  return runSprite({...options,stage:'render-sheet',signal,perform:async({input,claim,checkpoint,predecessor})=>{
   const pinned=await checkpoint.readPrepare({...claim,taskId:predecessor.task_id},input,predecessor.result_ref);
-  try{return (await checkpoint.read(claim,input)).reference;}
+  const frameCount=input.v2vFrameCount??16;
+  try{const saved=await checkpoint.read(claim,input);await verifySheet(saved.raw,{signal,frameCount});return saved.reference;}
   catch(error){if(error.code!=='ENOENT')throw error;}
   let raw;
   try{
    raw=await renderSpriteSheet({npcId:input.npcId,direction:input.direction,variant:input.variant,referenceDirection:'center',
-    reference:asset(pinned.portrait),v2vItemId:input.v2vItemId,motionReference:asset(pinned.guide),v2vFrameCount:input.v2vFrameCount??16},{signal});
-   raw=await normalizeSheet(raw,{signal});
-   await verifySheet(raw,{signal,frameCount:input.v2vFrameCount??16});
+    reference:asset(pinned.portrait),v2vItemId:input.v2vItemId,motionReference:asset(pinned.guide),v2vFrameCount:frameCount},{signal});
+   raw=await normalizeSheet(raw,{signal,frameCount});
+   await verifySheet(raw,{signal,frameCount});
   }catch(error){
    if(error?.message==='NPC_SPRITESHEET_SHEET_LAYOUT_INVALID'&&error.sheetDimensions)
     console.error(JSON.stringify({taskId:claim.taskId,stage:'render-sheet',code:error.message,...error.sheetDimensions}));

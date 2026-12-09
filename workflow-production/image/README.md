@@ -308,24 +308,24 @@ The one official `npc.animation.spritesheet` request has portrait-and-brief and
 V2V inputs. The portrait-and-brief branch retains its existing directional
 portrait binding and selected presentations. V2V pins the exact chronological
 frames (including the first and last) and the original representative portrait.
-A direction has a 1024×1024 guide, one ImageGen render, one 2× whole-sheet
+A direction has one packed guide, one ImageGen render, one 2× whole-sheet
 upscale, and a publication step. Directions are independent. The guide and
-normalized original use the same row-major grids and silhouette height targets:
+normalized render use square cells throughout:
 
-| Frames | Grid | Square frame at 1024 | Square frame at 2048 |
-| --- | --- | --- | --- |
-| 16 | 4×4 | 256×256 | 512×512 |
-| 12 | 4×3 | 341×341 | 682×682 |
-| 9 | 3×3 | 341×341 | 682×682 |
+| Frames | Grid | 1× packed atlas | 1× cell | 2× packed atlas | 2× cell |
+| --- | --- | --- | --- | --- | --- |
+| 16 | 4×4 | 1024×1024 | 256×256 | 2048×2048 | 512×512 |
+| 12 | 4×3 | 1180×885 | 295×295 | 2360×1770 | 590×590 |
+| 9 | 3×3 | 1023×1023 | 341×341 | 2046×2046 | 682×682 |
 
-The 4×3 atlas uses each 256×341 slot at 1024, including the height gained
-from removing the fourth row. The existing direction fit scales both axes
-together, with no additional per-character height target. A wide direction
-is constrained by the packed slot width. The 12-frame exports restore the
-unused horizontal space as transparent padding without resampling the pixels.
-Native ImageGen output is reduced as a single square, then
-the dedicated Upscale Worker applies a single 2× pass. The 1024 and 2048
-editions remain independently published; existing assets are not rewritten.
+The existing whole-direction fit scales both axes together once; there is no
+additional silhouette-height target or independent fit of individual poses.
+Native ImageGen output with the same aspect is uniformly scaled as a whole.
+If the provider uses a different aspect, proportional grid cells are fitted
+whole at one shared scale, with transparent padding and no content detection.
+The dedicated Upscale Worker applies one 2× pass; model grid padding is removed
+at the exact doubled boundary. Final cells are mechanically cropped row-major.
+The 1× and 2× editions remain independently published; existing assets are not rewritten.
 The owner-private `npc-spritesheet-ready.json` records Image Worker readiness.
 
 ### SpriteSheet single-frame redraw

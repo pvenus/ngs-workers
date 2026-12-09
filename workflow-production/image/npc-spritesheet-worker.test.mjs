@@ -245,8 +245,8 @@ function v2vFixture(t,count,{replace=true}={}){
   assert.equal(claim.taskId,id('nw','quarter','prepare'));
   return index===undefined?reference:available[indices.indexOf(index)];
  }};
- const guide=placeholder(1024,1024),raw=Buffer.from(guide),scaled=placeholder(2048,2048);raw[60]=47;
- const geometry=v2vSheetGeometry(2048,count);
+ const base=v2vSheetGeometry(1,count),geometry=v2vSheetGeometry(2,count);
+ const guide=placeholder(base.width,base.height),raw=Buffer.from(guide),scaled=placeholder(geometry.width,geometry.height);raw[60]=47;
  const opts={dbPath,officialRequestId:oid,checkpointRoot};
  const prepare=()=>runNpcSpritePrepare({...opts,taskId:id('nw','quarter','prepare'),pds:inputPds,
   packV2v:async (frames,options)=>{assert.deepEqual(frames,available);assert.equal(options.frameCount,count);return guide;}});
@@ -257,27 +257,28 @@ function v2vFixture(t,count,{replace=true}={}){
  })=>runNpcSpriteSheet({...opts,taskId:id('nw','quarter','render-sheet'),renderSpriteSheet:fn,
   verifySheet:async bytes=>pngSheetShape(bytes)});
  const scale=(fn=async job=>{
-  calls.push('upscale');assert.deepEqual(job.frames,[raw]);assert.deepEqual([job.width,job.height,job.outputWidth,job.outputHeight],[1024,1024,2048,2048]);
+  calls.push('upscale');assert.deepEqual(job.frames,[raw]);assert.deepEqual([job.width,job.height,job.outputWidth,job.outputHeight],[base.width,base.height,geometry.width,geometry.height]);
   return [scaled];
  })=>runNpcSpriteSheetUpscale({...opts,taskId:id('nw','quarter','upscale-sheet'),renderNpc:fn,verifySheet:async bytes=>pngSheetShape(bytes)});
  const assemble=()=>runSpritePostprocess({...opts,taskId:id('nw','quarter','assemble'),stage:'assemble',
   cut:async (bytes,options)=>{
    const size=pngSheetShape(bytes).width;
-   assert.ok(size===2048||!replace&&size===1024);
-   assert.deepEqual(bytes,size===2048?scaled:raw);
-   assert.deepEqual(options.geometry,v2vSheetGeometry(size,count));
-   assert.equal(options.squareFrames,true);
-   const side=Math.max(Math.floor(size/geometry.columns),Math.floor(size/geometry.rows));
+   assert.ok(size===geometry.width||!replace&&size===base.width);
+   assert.deepEqual(bytes,size===geometry.width?scaled:raw);
+   assert.deepEqual(options.geometry,size===geometry.width?geometry:base);
+   assert.equal(options.squareFrames,undefined);
+   const side=size/geometry.columns;
    return Array(count).fill(placeholder(side,side));},
   pds:{publish:async (claim,digest,artifact)=>{
    assert.equal(digest,refSha);assert.equal(claim.taskId,id('nw','quarter','assemble'));
-   assert.equal(artifact.frames.length,count);assert.equal(artifact.sourceWidth,2048);assert.equal(artifact.sourceSheet.sha256,sha(raw));
+   assert.equal(artifact.frames.length,count);assert.equal(artifact.sourceWidth,geometry.width);assert.equal(artifact.sourceHeight,geometry.height);
+   assert.equal(artifact.sourceSheet.sha256,sha(raw));
    assert.equal(Buffer.from(artifact.sourceSheet.base64,'base64').compare(raw),0);
    if(replace)assert.equal(artifact.sourceFrames,undefined);
    else{
     assert.equal(artifact.sourceFrames.length,count);
     assert.deepEqual(pngSheetShape(Buffer.from(artifact.sourceFrames[0].base64,'base64')),
-      {width:Math.floor(1024/geometry.rows),height:Math.floor(1024/geometry.rows)});
+      {width:base.width/base.columns,height:base.height/base.rows});
    }
 
    return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${target}/nw/quarter/metadata.json`};
@@ -300,7 +301,7 @@ for(const count of [9,12,16])test('V2V '+count+': one image, one 2x whole-sheet 
  assert.deepEqual(calls,['image','upscale']);
  assert.throws(()=>statSync(join(checkpointRoot,oid)),{code:'ENOENT'});
 });
-for(const count of [9,12,16])test('V2V '+count+': new publication passes independent 1024 source and 2048 frames',async t=>{
+for(const count of [9,12,16])test('V2V '+count+': new publication passes independent exact 1x and 2x frames',async t=>{
  const {prepare,render,scale,assemble,calls}=v2vFixture(t,count,{replace:false});
  assert.equal((await prepare()).state,'completed'); assert.equal((await render()).state,'completed');
  assert.equal((await scale()).state,'completed'); assert.equal((await assemble()).state,'completed');
