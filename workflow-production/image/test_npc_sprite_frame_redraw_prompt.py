@@ -1,3 +1,4 @@
+import ast
 import base64
 import hashlib
 import json
@@ -53,6 +54,53 @@ class SpriteFrameRedrawTest(unittest.TestCase):
 
 
 class V2vSpritesheetTest(unittest.TestCase):
+    def test_v2v_runner_recovers_only_the_attested_output_before_base_verification(self):
+        source = Path(__file__).with_name("portrait-native.py").read_text()
+        bind = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "bind")
+        definition = next(n for n in bind.body if isinstance(n, ast.ClassDef) and n.name == "V2vSpriteReferenceRunner")
+        thread = "01234567-8123-4123-8123-0123456789ab"
+        call = "exec-0123456789ab"
+        verified = []
+
+        class Base:
+            def verify_arguments(self, claim, events):
+                if claim != "pinned":
+                    raise ValueError("argument mismatch")
+
+            def verified(self, claim, result, events):
+                verified.append(result.copy())
+                return result
+
+        class Evidence:
+            @staticmethod
+            def native_image_calls(*args):
+                return [call]
+
+        names = {"SpriteFrameRedrawRunner": Base, "native": Evidence,
+                 "recover_layer_cli_result": native["recover_layer_cli_result"]}
+        exec(compile(ast.Module(body=[definition], type_ignores=[]), "<v2v-runner>", "exec"), names)
+        runner = names["V2vSpriteReferenceRunner"]()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            events = root / "events.jsonl"
+            events.write_text(json.dumps({"type": "thread.started", "thread_id": thread}) + "\n")
+            (root / "stderr.log").write_text("attested call fixture")
+            runner.output_roots = [(root, root)]
+            missing = {"state": "blocked", "outputPath": "", "error": "IMAGE_TOOL_OUTPUT_UNVERIFIED"}
+            with self.assertRaisesRegex(ValueError, "PNG_UNAVAILABLE"):
+                runner.verified("pinned", missing.copy(), events)
+            self.assertEqual(verified, [])
+            output = root / thread / (call + ".png")
+            output.parent.mkdir()
+            output.write_bytes(b"x" * 100)
+            with self.assertRaisesRegex(ValueError, "argument mismatch"):
+                runner.verified("bad", missing.copy(), events)
+            self.assertEqual(runner.verified("pinned", missing.copy(), events)["outputPath"], str(output))
+            self.assertEqual(verified[-1]["state"], "generated")
+            for reason in ("IMAGE_POLICY_BLOCKED", "IMAGE_TOOL_DENIED", "NODE_IMAGE_REQUEST_SOURCE_CONFLICT"):
+                blocked = runner.verified("pinned", {**missing, "error": reason}, events)
+                self.assertEqual(blocked["state"], "blocked")
+
     def test_motion_sheet_is_edit_target_portrait_identity_only(self):
         v2v_prompt = native["npc_spritesheet_prompt"]
         data = {"npcId": "npc.seojin", "v2vItemId": "v2v.walk", "direction": "se",

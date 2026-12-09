@@ -184,7 +184,8 @@ export async function prepareV2vBaseSheet(frames,{signal,ffmpeg='/opt/homebrew/b
 // empty cell. Verify those before publication, including after upscale.
 export async function verifyV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',expectedSize=1024,frameCount=16}={}){
  const {width,height}=pngSheetShape(raw);
- if(width!==expectedSize||height!==expectedSize)throw bad('SHEET_LAYOUT_INVALID');
+ if(width!==expectedSize||height!==expectedSize)
+  throw Object.assign(bad('SHEET_LAYOUT_INVALID'),{sheetDimensions:{width,height,expectedSize}});
  const dir=await mkdtemp(join(tmpdir(),'npc-v2v-verify-'));
  try{
   const source=join(dir,'sheet.png');

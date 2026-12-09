@@ -64,6 +64,8 @@ export async function runNpcSpriteSheet({renderSpriteSheet,verifySheet=verifyV2v
     reference:asset(pinned.portrait),v2vItemId:input.v2vItemId,motionReference:asset(pinned.guide),v2vFrameCount:input.v2vFrameCount??16},{signal});
    await verifySheet(raw,{signal,frameCount:input.v2vFrameCount??16});
   }catch(error){
+   if(error?.message==='NPC_SPRITESHEET_SHEET_LAYOUT_INVALID'&&error.sheetDimensions)
+    console.error(JSON.stringify({taskId:claim.taskId,stage:'render-sheet',code:error.message,...error.sheetDimensions}));
    if(['WORKFLOW_IMAGE_OUTPUT_INVALID','NPC_SPRITESHEET_PNG_INVALID','NPC_SPRITESHEET_PNG_SIZE_INVALID',
        'NPC_SPRITESHEET_SHEET_LAYOUT_INVALID','NPC_SPRITESHEET_SHEET_DECODE_INVALID'].includes(error?.message)||
        /^NPC_SPRITESHEET_SHEET_CELL_(?:[1-9]|1[0-6])_ALPHA_INVALID$/u.test(error?.message??''))error.blockReason='output_unverified';

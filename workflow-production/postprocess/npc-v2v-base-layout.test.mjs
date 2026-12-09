@@ -22,6 +22,11 @@ for(const count of [9,12,16])test('real PNG: single sheet and ordered transparen
  const base=run(['-i','pipe:0','-vf','scale=2048:2048:flags=neighbor','-frames:v','1','-threads','1','-pix_fmt','rgba',
   '-c:v','png','-f','image2pipe','pipe:1'],guide);
  await verifyV2vRenderedSheet(base,{ffmpeg,frameCount:count,expectedSize:2048});
+ await assert.rejects(verifyV2vRenderedSheet(base,{ffmpeg,frameCount:count}),err=>{
+  assert.equal(err.message,'NPC_SPRITESHEET_SHEET_LAYOUT_INVALID');
+  assert.deepEqual(err.sheetDimensions,{width:2048,height:2048,expectedSize:1024});
+  return true;
+ });
  const geometry=v2vSheetGeometry(2048,count);
  const frames=await cutSpritesheet(base,{geometry,ffmpeg});
  assert.equal(frames.length,count);

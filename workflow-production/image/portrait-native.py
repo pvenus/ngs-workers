@@ -54,7 +54,7 @@ def verified_layer_output_candidate(events, calls, roots):
     return str(candidates.pop())
 
 
-def recover_layer_cli_result(runner, claim, result, events, read_calls):
+def recover_layer_cli_result(runner, claim, result, events, read_calls, *, outcome="layer_attested_path_candidate"):
     # Do not reinterpret policy, tool denial, source conflicts, or uncertain
     # turns. Only the CLI's missing-output-path report can use native evidence.
     if result.get("state") != "blocked" or result.get("error") != "IMAGE_TOOL_OUTPUT_UNVERIFIED":
@@ -69,7 +69,7 @@ def recover_layer_cli_result(runner, claim, result, events, read_calls):
     runner.verify_arguments(claim, events)
     path = verified_layer_output_candidate(events, calls, runner.output_roots)
     result.update(state="generated", outputPath=path, error="")
-    diagnostic(worker="image", stage="verification", outcome="layer_attested_path_candidate")
+    diagnostic(worker="image", stage="verification", outcome=outcome)
 
 
 def read_config(path, expected):
@@ -375,6 +375,14 @@ def bind(path, expected, session):
             return path, code.replace("const generated =", inspect + "const generated =", 1)
 
     class V2vSpriteReferenceRunner(SpriteFrameRedrawRunner):
+        def verified(self, claim, result, events):
+            # Recover only an already-produced PNG whose call and arguments are
+            # attested. The inherited verifier and the 1024 sheet check still
+            # run; no second generation, replacement, or resizing.
+            recover_layer_cli_result(self, claim, result, events, native.native_image_calls,
+                                     outcome="v2v_attested_path_candidate")
+            return super().verified(claim, result, events)
+
         def execution_instruction(self, claim, code):
             self.checked(claim)
             return ("Edit the first supplied sprite sheet using the second image solely for character identity. "
