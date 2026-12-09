@@ -38,9 +38,6 @@ export function spriteCheckpoint(root){
  const ref=record=>'sprite.transient.'+sha(canonical(record));
  const pngPin=raw=>({sha256:sha(raw),bytes:raw.length});
  const fits=(raw,w,h)=>validRawPng(raw)&&raw.readUInt32BE(16)===w&&raw.readUInt32BE(20)===h&&raw[24]===8&&raw[25]===6;
- const validBoxes=boxes=>Array.isArray(boxes)&&boxes.length===16&&boxes.every(b=>b&&
-   Object.keys(b).length===4&&['left','right','top','bottom'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=512)&&
-   b.left<b.right&&b.top<b.bottom);
  async function openRecord(claim){
   const [,folder]=await route(claim.officialRequestId,claim.taskId);
   await privateDir(folder);
@@ -71,37 +68,18 @@ export function spriteCheckpoint(root){
  }
  async function readPrepare(claim,input,expected){
   const {folder,text,record}=await openRecord(claim);
-  const portrait=await file(join(folder,'portrait.png'),max),front=await file(join(folder,'front.png'),max),
-   back=await file(join(folder,'back.png'),max);
-  need(validRawPng(portrait)&&fits(front,2048,1024)&&fits(back,2048,1024)&&validBoxes(record.boxes),
-   'NPC_SPRITESHEET_PREPARE_CHECKPOINT_INVALID');
-  verify({...binding(claim,input),stage:'prepare',portrait:pngPin(portrait),
-   front:pngPin(front),back:pngPin(back),boxes:record.boxes},text,expected);
-  return {portrait,front,back,boxes:record.boxes,referenceSha256:record.portrait.sha256,reference:ref(record)};
+  const portrait=await file(join(folder,'portrait.png'),max),guide=await file(join(folder,'guide.png'),max);
+  need(validRawPng(portrait)&&fits(guide,1024,1024),'NPC_SPRITESHEET_PREPARE_CHECKPOINT_INVALID');
+  verify({...binding(claim,input),stage:'prepare',portrait:pngPin(portrait),guide:pngPin(guide)},text,expected);
+  return {portrait,guide,referenceSha256:record.portrait.sha256,reference:ref(record)};
  }
- async function readHalf(claim,input,expected,prepareRef,referenceSha256){
-  const {folder,text,record}=await openRecord(claim);
-  const raw=await file(join(folder,'raw.png'),max);
-  need(validRawPng(raw)&&raw[24]===8&&raw[25]===6,'NPC_SPRITESHEET_HALF_CHECKPOINT_INVALID');
-  verify({...binding(claim,input),stage:'render-half',motionHalf:input.motionHalf,prepareRef,referenceSha256,
-   ...pngPin(raw)},text,expected);
-  return {raw,reference:ref(record)};
- }
- return {read,readPrepare,readHalf,async put(claim,input,referenceSha256,raw,signal){
+ return {read,readPrepare,async put(claim,input,referenceSha256,raw,signal){
   need(validRawPng(raw)&&hex.test(referenceSha256),'NPC_SPRITESHEET_RAW_PNG_INVALID');
   return persist(claim,{...binding(claim,input),referenceSha256,...pngPin(raw)},[['raw.png',raw]],signal,()=>read(claim,input));
- },async putPrepare(claim,input,{portrait,halves,boxes},signal){
-  need(validRawPng(portrait)&&Array.isArray(halves)&&halves.length===2&&halves.every(raw=>fits(raw,2048,1024))&&validBoxes(boxes),
-   'NPC_SPRITESHEET_PREPARE_CHECKPOINT_INVALID');
-  const [front,back]=halves;
-  return persist(claim,{...binding(claim,input),stage:'prepare',portrait:pngPin(portrait),
-   front:pngPin(front),back:pngPin(back),boxes},[['portrait.png',portrait],['front.png',front],['back.png',back]],signal,
-   ()=>readPrepare(claim,input));
- },async putHalf(claim,input,{raw,prepareRef,referenceSha256},signal){
-  need(validRawPng(raw)&&raw[24]===8&&raw[25]===6&&['front','back'].includes(input.motionHalf)&&
-   /^sprite\.transient\.[a-f0-9]{64}$/u.test(prepareRef)&&hex.test(referenceSha256),'NPC_SPRITESHEET_HALF_CHECKPOINT_INVALID');
-  return persist(claim,{...binding(claim,input),stage:'render-half',motionHalf:input.motionHalf,prepareRef,referenceSha256,...pngPin(raw)},
-   [['raw.png',raw]],signal,()=>readHalf(claim,input,undefined,prepareRef,referenceSha256));
+ },async putPrepare(claim,input,{portrait,guide},signal){
+  need(validRawPng(portrait)&&fits(guide,1024,1024),'NPC_SPRITESHEET_PREPARE_CHECKPOINT_INVALID');
+  return persist(claim,{...binding(claim,input),stage:'prepare',portrait:pngPin(portrait),guide:pngPin(guide)},
+   [['portrait.png',portrait],['guide.png',guide]],signal,()=>readPrepare(claim,input));
  },async release(claim){
   const [parent,folder]=await route(claim.officialRequestId,claim.taskId);
   await privateDir(folder);await rm(folder,{recursive:true});await sync(parent);

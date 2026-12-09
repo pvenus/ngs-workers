@@ -1712,16 +1712,16 @@ def npc_spritesheet_prompt(data):
                   "s": "south, front seen from slightly above", "sw": "southwest, front three-quarter facing screen-left",
                   "w": "west, side profile facing screen-left", "nw": "northwest, rear three-quarter"}
     if type(data) is dict and "v2vItemId" in data:
-        if (set(data) != {"npcId", "v2vItemId", "direction", "referenceDirection", "variant", "reference", "motionReference", "motionHalf"} or
+        if (set(data) != {"npcId", "v2vItemId", "direction", "referenceDirection", "variant", "reference", "motionReference", "v2vFrameCount"} or
                 not isinstance(data["npcId"], str) or not re.fullmatch(r"(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}", data["npcId"]) or
                 not isinstance(data["v2vItemId"], str) or not data["v2vItemId"] or data["direction"] not in directions or
                 data["referenceDirection"] != "center" or data["variant"] != "quarter" or
-                type(data["motionHalf"]) is not int or data["motionHalf"] not in (0, 1)):
+                type(data["v2vFrameCount"]) is not int or data["v2vFrameCount"] not in (9, 12, 16)):
             raise ValueError("IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID")
-        segment = ("first half of the motion, source poses 1 to 8" if data["motionHalf"] == 0
-                   else "second half of the motion, source poses 9 to 16")
-        return ("Edit the first attached image, a landscape FOUR columns by TWO rows game animation sprite sheet. This is the "
-                + segment + ". Return only these EIGHT poses, in the same order and same cells, left to right then top to bottom. "
+        count = data["v2vFrameCount"]
+        columns, rows = {16: (4, 4), 12: (4, 3), 9: (3, 3)}[count]
+        return (f"Edit the first attached image, a square 1024 by 1024 game animation sprite sheet with {columns} columns by {rows} rows. "
+                f"Return exactly these {count} poses, in the same cells and same order, left to right then top to bottom. "
                 "Do not add rows, duplicated poses, transition frames, or other parts of the motion. "
                 "The second attached image is solely the original portrait reference: keep the same overall character design and illustration style. "
                 "Take viewpoint, facing (" + directions[data["direction"]] + "), and pose only from the first image. "
@@ -1731,8 +1731,8 @@ def npc_spritesheet_prompt(data):
                 "limb placement and stride phase. Keep intentional changes in size and silhouette from pose to pose. "
                 "Do not normalize the eight silhouettes to a common size, zoom, recenter, copy a neighboring pose, or impose a new margin. "
                 "Retain the prepared cell's framing and transparent space, with one complete pose per cell and no stretching or clipping. "
-                "Keep a wide 2:1 composition with 4 equal columns and 2 equal rows; do not draw grid lines, text, numbers, scenery, or shadows. "
-                "Return one transparent RGBA PNG with all 8 visible sprites and no other content.")
+                f"Keep a square 1024×1024 canvas with {columns} equal columns and {rows} equal rows; do not draw grid lines, text, numbers, scenery, or shadows. "
+                f"Return one transparent RGBA PNG with all {count} visible sprites and no other content.")
     keys = {"npcId", "motionPrompt", "direction", "referenceDirection", "variant", "reference"}
     if (type(data) is not dict or set(data) != keys or
             not isinstance(data["npcId"], str) or

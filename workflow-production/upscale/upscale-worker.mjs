@@ -1,14 +1,26 @@
+import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
+import {verifyV2vRenderedSheet} from '../postprocess/npc-spritesheet-layout.mjs';
 import {nextNpcStage,runNpcStage} from '../animation/npc-staged-animation.mjs';
 import {acquireHostSlot} from '../animation/model-resource-slot.mjs';
 import {nextNpcAnimationScale,runNpcAnimationScale} from '../animation/npc-animation-scale.mjs';
 import {chooseCinematicSequence,executeCinematicSequence} from '../animation/cinematic-sequence-worker.mjs';
 import {oldestRunnable} from '../animation/workflow-ready.mjs';
 
+export async function runNpcSpriteSheetUpscale({renderNpc,signal,verifySheet=verifyV2vRenderedSheet,...options}){
+ return runSprite({...options,stage:'upscale-sheet',signal,perform:async({input,claim,checkpoint,predecessor})=>{
+  try{return (await checkpoint.read(claim,input)).reference;}catch(error){if(error.code!=='ENOENT')throw error;}
+  const {raw,referenceSha256}=await checkpoint.read({...claim,taskId:predecessor.task_id},input,predecessor.result_ref);
+  const [scaled]=await renderNpc({frames:[raw],width:1024,height:1024,outputWidth:2048,outputHeight:2048,signal});
+  await verifySheet(scaled,{signal,expectedSize:2048,frameCount:input.v2vFrameCount??16});
+  return checkpoint.put(claim,input,referenceSha256,scaled,signal);
+ }});
+}
+
 // One OS-held lease for the host, not a PID file that can become stale.
 export const acquireUpscaleSlot=(port=18077)=>acquireHostSlot(port);
 
 // This worker has no entry point for text-to-image, text-to-video, pixel polish,
-// final resize, or general task execution.
+// generic resize or general task execution.
 export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,sprites,local,acquireResource,onUncertain,onIndependent},
  {nextStaged=nextNpcStage,nextSequence=chooseCinematicSequence,nextNpc=nextNpcAnimationScale,pick=oldestRunnable,
   executeSequence=executeCinematicSequence,executeNpc=runNpcAnimationScale,executeStaged=runNpcStage}={}){
@@ -27,6 +39,7 @@ export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpoin
   const selected=sprites.next(dbPath);
   if(selected)candidates.push({...selected,lane:'sprite'});
  }
+ if(renderNpc){const selected=nextSprite(dbPath,'upscale-sheet');if(selected)candidates.push({...selected,lane:'sprite-sheet'});}
  const job=pick(dbPath,candidates)[0];
  if(!job)return {state:'idle'};
  const {lane,...claim}=job;
@@ -47,6 +60,7 @@ export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpoin
  if(lane==='sequence')return executeSequence(db,claim,signal,{checkpointRoot,lane:'upscale',ports:sequence,
   runUpscale:job=>model.render(job),probeUpscale:()=>model.probe()});
  if(lane==='staged-npc')return executeStaged({db,job:claim,stage:'upscale',render:renderNpc,local,signal});
+ if(lane==='sprite-sheet')return runNpcSpriteSheetUpscale({dbPath,...claim,renderNpc,signal});
  if(lane==='sprite')return sprites.run({dbPath,...claim,renderNpc,signal});
  if(lane==='npc')return executeNpc({dbPath,...claim,mode:'up',ports:npc,render:renderNpc,signal});
  throw Error('UPSCALE_WORKER_TASK_LANE');

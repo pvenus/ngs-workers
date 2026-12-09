@@ -8,18 +8,16 @@ import {saveReservationClearSql,retrySqliteBusy} from './sqlite-busy-retry.mjs';
 import {spriteCheckpoint,spriteDirections,spriteVariants,hex,official,need} from './npc-spritesheet-checkpoint.mjs';
 export const family='npc.animation.spritesheet';
 export const npcSpritesheetOperation=family+'.render',npcSpritePostprocess=family+'.postprocess';
-export const npcSpriteHalfOperation=family+'.render-half';
+export const npcSpriteSheetOperation=family+'.render-sheet';
 export {spriteDirections};
 const taskKey=(d,v,stage='render')=>'npc_spritesheet_'+d+'_'+v+(stage==='render'?'':'_'+stage);
 const taskIdFor=(oid,key)=>'workflow.task.'+sha(canonical([oid,key]));
-const v2vStages=new Set(['prepare','front','back','assemble']);
-const isHalf=stage=>stage==='front'||stage==='back';
-const parents=(v,stage)=>stage==='assemble'?['front','back']:isHalf(stage)?['prepare']:
+const v2vStages=new Set(['prepare','render-sheet','upscale-sheet','assemble']);
+const parents=(v,stage)=>stage==='assemble'?['upscale-sheet']:stage==='upscale-sheet'?['render-sheet']:stage==='render-sheet'?['prepare']:
  ['prepare','render'].includes(stage)?[]:stage==='split'&&v==='pixel'?['pixel']:['render'];
-const operationFor=stage=>isHalf(stage)?npcSpriteHalfOperation:family+'.'+stage;
-const laneFor=stage=>stage==='render'||isHalf(stage)?'image':'postprocess';
+const operationFor=stage=>family+'.'+stage;
+const laneFor=stage=>['render','render-sheet'].includes(stage)?'image':stage==='upscale-sheet'?'upscale':'postprocess';
 const variantsFor=stage=>v2vStages.has(stage)?['quarter']:stage==='pixel'?['pixel']:spriteVariants;
-export const halfStageFor=(oid,taskId)=>['front','back'].find(stage=>spriteDirections.some(d=>taskIdFor(oid,taskKey(d,'quarter',stage))===taskId));
 export function nextSprite(dbPath,stage='render'){
  return oldestRunnable(dbPath,spriteDirections.flatMap(d=>variantsFor(stage).map(v=>{
   const [parent,second]=parents(v,stage);
@@ -34,9 +32,6 @@ export function nextSprite(dbPath,stage='render'){
   });
  })))[0]??null;
 }
-export function nextSpriteHalf(dbPath){
- return oldestRunnable(dbPath,['front','back'].map(stage=>nextSprite(dbPath,stage)))[0]??null;
-}
 export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='render',perform,
  checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','npc-spritesheet-checkpoints')}){
  need(official.test(officialRequestId??'')&&typeof taskId==='string'&&spriteDirections.some(d=>variantsFor(stage).some(v=>
@@ -48,7 +43,6 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
   if(signal?.aborted)return {state:'stopping',taskId};
   const dependencyColumns=db.prepare('PRAGMA table_info(workflow_tasks)').all().map(c=>c.name)
    .filter(name=>/^depends_on_task_id_[2-5]$/u.test(name)).sort();
-  if(stage==='assemble'&&!dependencyColumns.includes('depends_on_task_id_2'))return {state:'not_claimable',taskId};
   const job=await retrySqliteBusy(()=>transactional(()=>{
    const row=db.prepare(`SELECT r.*,t.task_key,t.task_input,t.depends_on_task_id,t.updated_at AS stamp
     ${dependencyColumns.map(name=>',t.'+name).join('')}
@@ -69,7 +63,7 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
     hex.test(row.payload_sha256)&&sha(row.payload)===row.payload_sha256&&canonical(payload)===row.payload&&
     spriteDirections.includes(direction)&&(!Object.hasOwn(payload,'selectedDirection')||selectedDirection===direction)&&variantsFor(stage).includes(variant)&&
     (isV2v?typeof payload.v2vItemId==='string':Array.isArray(payload.variants)&&payload.variants.includes(variant))&&
-    row.task_input===canonical({...common,...(isHalf(stage)?{motionHalf:stage}:{})})&&row.task_key===taskKey(direction,variant,stage)&&
+    row.task_input===canonical(common)&&row.task_key===taskKey(direction,variant,stage)&&
     taskId===idFor(stage)&&row.depends_on_task_id===expectParent(parentStages[0])&&
     dependencyColumns.every(name=>row[name]===(name==='depends_on_task_id_2'?expectParent(parentStages[1]):null)));
    const parentRow=target=>{
@@ -77,18 +71,18 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
       WHERE task_id=? AND official_request_id=? AND task_key=? AND worker_type=? AND task_type=? AND status='completed'`)
      .get(idFor(target),officialRequestId,taskKey(direction,variant,target),laneFor(target),operationFor(target));
     need(/^sprite\.transient\.[a-f0-9]{64}$/u.test(value?.result_ref??'')&&
-     value.task_input===canonical({...common,...(isHalf(target)?{motionHalf:target}:{})})&&
+     value.task_input===canonical(common)&&
      value.depends_on_task_id===expectParent(parents(variant,target)[0]));
     return value;
    };
    const predecessors=parentStages.map(parentRow);
-   const prepare=stage==='assemble'?parentRow('prepare'):null;
+   const source=stage==='assemble'&&isV2v?parentRow('render-sheet'):null;
    const claimStamp=Math.max(Date.now(),row.stamp+1);
    need(db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?,${workflowTaskRetrySetSql}
     WHERE task_id=? AND official_request_id=? AND updated_at=? AND result_ref IS NULL AND ${workflowTaskEligibleSql(db)}`)
     .run(claimStamp,taskId,officialRequestId,row.stamp).changes===1);
    const claim={officialRequestId,taskId,claimStamp,projectId:row.project_id,payloadSha256:row.payload_sha256};
-   return {claim,input,common,publicationItemId:replaceItemId??officialRequestId,predecessor:predecessors[0]??null,predecessors,prepare};
+   return {claim,input,common,publicationItemId:replaceItemId??officialRequestId,predecessor:predecessors[0]??null,predecessors,source};
   }),taskId);
   if(!job)return {state:'not_claimable',taskId};
   let publication=false,publicationDiagnostic;const {claim}=job;
@@ -99,11 +93,8 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
     WHERE official_request_id=? AND task_id=? AND worker_type=? AND status='running' AND updated_at=? AND result_ref IS NULL
     AND EXISTS (SELECT 1 FROM workflow_runs r WHERE r.official_request_id=workflow_tasks.official_request_id AND r.state='planned' AND r.reason IS NULL AND r.payload_sha256=?)`)
     .run(resultRef,Math.max(Date.now(),claim.claimStamp+1),officialRequestId,taskId,lane,claim.claimStamp,claim.payloadSha256).changes===1,taskId),'NPC_SPRITESHEET_COMPLETION_CHANGED');
-   if(stage==='assemble'){
-    for(const prior of [...job.predecessors,job.prepare])await checkpoint.release({...claim,taskId:prior.task_id}).catch(()=>{});
-   }else if(!v2vStages.has(stage)&&job.predecessor){
-    await checkpoint.release({...claim,taskId:job.predecessor.task_id}).catch(()=>{});
-   }
+   if(stage!=='upscale-sheet'&&job.predecessor)await checkpoint.release({...claim,taskId:job.predecessor.task_id}).catch(()=>{});
+   if(job.source)await checkpoint.release({...claim,taskId:job.source.task_id}).catch(()=>{});
    return {state:'completed',taskId,resultRef};
   }catch(error){
    const code=typeof error?.message==='string'&&/^(?:NPC_SPRITESHEET|WORKFLOW_IMAGE)_[A-Z0-9_]{1,80}$/u.test(error.message)?error.message:'NPC_SPRITESHEET_EXECUTION_FAILED';

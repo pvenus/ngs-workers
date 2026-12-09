@@ -6,7 +6,7 @@ import {PlaybackRevisionConflict,requestLocalJson} from '../file/local-ports.mjs
 import {sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {need} from '../image/npc-spritesheet-checkpoint.mjs';
 import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
-import {nativeGrid,legacySheetGeometry,packSpritesheet,pngSheetShape,cutSpritesheet,translateFrame,assembleV2vBaseHalves} from './npc-spritesheet-layout.mjs';
+import {nativeGrid,v2vSheetGeometry,legacySheetGeometry,packSpritesheet,pngSheetShape,cutSpritesheet,translateFrame} from './npc-spritesheet-layout.mjs';
 import {raw,SpritePdsPublicationError} from './postprocess-ports.mjs';
 const path='/v1/npcs/ownership/workflow-spritesheet';
 export const nextSpritePostprocess=(dbPath,{scale=true}={})=>(scale?['assemble','split','prepare','pixel','postprocess']:['assemble','split','prepare']).map(stage=>{const job=nextSprite(dbPath,stage);return job&&{...job,stage};}).find(Boolean)??null;
@@ -15,21 +15,14 @@ export const spritePostprocessPorts=({transport=raw,port=8030}={})=>({
   return JSON.parse(await transport({port,path,body:{claim,referenceSha256,artifacts:[artifact]},timeout:120000,type:'application/json'}));
  }
 });
-export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpritesheet,cut=cutSpritesheet,assembleV2v=assembleV2vBaseHalves,stage='postprocess',...options}){
- return runSprite({...options,stage,signal,perform:async({claim,input,predecessor,predecessors,prepare,checkpoint,markPublication,publicationItemId})=>{
-  let raw,referenceSha256;
-  if(stage==='assemble'){
-   const prepared=await checkpoint.readPrepare({...claim,taskId:prepare.task_id},input,prepare.result_ref);
-   referenceSha256=prepared.referenceSha256;
-   const pair=await Promise.all(predecessors.map((parent,index)=>checkpoint.readHalf({...claim,taskId:parent.task_id},
-    {...input,motionHalf:index===0?'front':'back'},parent.result_ref,prepare.result_ref,referenceSha256)));
-   raw=await assembleV2v(pair.map(half=>half.raw),prepared.boxes,{signal});
-  }else ({raw,referenceSha256}=await checkpoint.read({...claim,taskId:predecessor.task_id},input,predecessor.result_ref));
+export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpritesheet,cut=cutSpritesheet,stage='postprocess',...options}){
+ return runSprite({...options,stage,signal,perform:async({claim,input,predecessor,source,checkpoint,markPublication,publicationItemId})=>{
+  const {raw,referenceSha256}=await checkpoint.read({...claim,taskId:predecessor.task_id},input,predecessor.result_ref);
 
   const inputShape=pngSheetShape(raw);
   if(stage==='assemble')need(inputShape.width===2048&&inputShape.height===2048,'NPC_SPRITESHEET_V2V_NORMALIZE_OUTPUT_INVALID');
   const legacy=stage==='postprocess';
-  const geometry=legacy?legacySheetGeometry:nativeGrid(inputShape.width,inputShape.height);
+  const geometry=legacy?legacySheetGeometry:stage==='assemble'?v2vSheetGeometry(2048,input.v2vFrameCount??16):nativeGrid(inputShape.width,inputShape.height);
   const {width,height,columns,rows,frameCount}=geometry;
   need(width>=columns&&height>=rows,'NPC_SPRITESHEET_LAYOUT_INVALID');
   let packed=legacy?await pack(raw,{signal,geometry}):raw;
@@ -46,6 +39,13 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   const resultRef='binari/npcs/'+input.npcId+'/spritesheets/'+publicationItemId+'/'+input.direction+'/'+input.variant+'/metadata.json';
   const artifact=frames?{variant:input.variant,frames:frames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)})),width:Math.floor(width/columns),height:Math.floor(height/rows),columns,rows,frameCount,sourceWidth:width,sourceHeight:height}:
    {variant:input.variant,base64:packed.toString('base64'),bytes:packed.length,sha256:sha(packed),...geometry};
+  if(stage==='assemble'){
+   const original=await checkpoint.read({...claim,taskId:source.task_id},input,source.result_ref);
+   const originalShape=pngSheetShape(original.raw);
+   need(originalShape.width===1024&&originalShape.height===1024&&original.referenceSha256===referenceSha256,
+     'NPC_SPRITESHEET_BASE_SHEET_UNVERIFIED');
+   artifact.sourceSheet={width:1024,height:1024,base64:original.raw.toString('base64'),bytes:original.raw.length,sha256:sha(original.raw)};
+  }
   // A failed PDS save may invalidate the exact claim. Retrying the same
   // packet can obscure the original failure or replay an uncertain write.
   let receipt;

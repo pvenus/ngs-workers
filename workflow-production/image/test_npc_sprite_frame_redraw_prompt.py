@@ -56,7 +56,7 @@ class V2vSpritesheetTest(unittest.TestCase):
     def test_motion_sheet_is_edit_target_portrait_identity_only(self):
         v2v_prompt = native["npc_spritesheet_prompt"]
         data = {"npcId": "npc.seojin", "v2vItemId": "v2v.walk", "direction": "se",
-                "referenceDirection": "center", "variant": "quarter", "reference": {}, "motionReference": {}, "motionHalf": 0}
+                "referenceDirection": "center", "variant": "quarter", "reference": {}, "motionReference": {}, "v2vFrameCount": 16}
         instruction = v2v_prompt(data)
         self.assertIn("Edit the first attached image", instruction)
         self.assertIn("second attached image is solely", instruction)
@@ -65,20 +65,20 @@ class V2vSpritesheetTest(unittest.TestCase):
         rear = v2v_prompt({**data, "direction": "nw"})
         self.assertIn("northwest, rear three-quarter", rear)
         self.assertNotRegex(rear.lower(), r"\b(face|facial|eyes|expression)\b")
-        self.assertIn("source poses 1 to 8", instruction)
-        self.assertIn("source poses 9 to 16", v2v_prompt({**data, "motionHalf": 1}))
-        self.assertIn("4 equal columns and 2 equal rows", instruction)
-        for half in (0, 1):
-            with self.subTest(half=half):
-                prompt = v2v_prompt({**data, "motionHalf": half})
+        for count, cols, rows in ((9, 3, 3), (12, 4, 3), (16, 4, 4)):
+            with self.subTest(count=count):
+                prompt = v2v_prompt({**data, "v2vFrameCount": count})
                 for requirement in ("geometry reference, cell by cell", "width and height", "matching input cell",
                                     "foot contact or airborne height", "joint bends", "stride phase",
                                     "intentional changes in size and silhouette", "Do not normalize",
                                     "portrait never controls size, pose, or placement"):
                     self.assertIn(requirement, prompt)
+                self.assertIn(f"{cols} equal columns and {rows} equal rows", prompt)
+                self.assertIn(f"exactly these {count} poses", prompt)
                 self.assertNotIn("about five percent", prompt)
-        with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
-            v2v_prompt({**data, "motionHalf": 2})
+        for bad in (8, "16", True):
+            with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
+                v2v_prompt({**data, "v2vFrameCount": bad})
         self.assertIn("transparent RGBA PNG", instruction)
         with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
             v2v_prompt({**data, "variant": "pixel"})

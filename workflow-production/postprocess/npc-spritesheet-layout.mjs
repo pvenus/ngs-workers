@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
-import {fitV2vMotionCell,fitV2vDrawingCell} from "./npc-spritesheet-align.mjs";
+import {fitV2vMotionCell} from "./npc-spritesheet-align.mjs";
 
 const run=promisify(execFile);
 const signature=Buffer.from('89504e470d0a1a0a','hex'), maxBytes=8*1024*1024;
@@ -138,82 +138,50 @@ async function framePngs(raw,transform,outputSize,{signal,ffmpeg='/opt/homebrew/
 export const cutSpritesheet=(raw,{geometry,...options}={})=>framePngs(raw,(p,w,h)=>cutSpriteRgba(p,w,h,geometry),(w,h)=>{const g=geometry??sheetGeometryForSize(w,h);return [Math.floor(w/g.columns),Math.floor(h/g.rows)];},options);
 export const translateFrame=async(raw,offset,options)=>(await framePngs(raw,(bytes,w,h)=>[translateFrameRgba(bytes,w,h,offset)],(w,h)=>[w,h],options))[0];
 
-function writeCellGrid(out,cellBytes,n,cell,i){
- for(let y=0;y<cell;y++){
-  const dst=((Math.floor(i/4)*cell+y)*n+(i%4)*cell)*4;
-  cellBytes.copy(out,dst,y*cell*4,(y+1)*cell*4);
+export function v2vSheetGeometry(size,count=16){
+ const shape={9:[3,3],12:[4,3],16:[4,4]}[count];
+ if(![9,12,16].includes(count)||![1024,2048].includes(size))throw bad('V2V_GRID_INVALID');
+ return {width:size,height:size,columns:shape[0],rows:shape[1],frameCount:count};
+}
+function writeCellGrid(out,cellBytes,w,cw,ch,columns,i){
+ for(let y=0;y<ch;y++){
+  const dst=((Math.floor(i/columns)*ch+y)*w+(i%columns)*cw)*4;
+  cellBytes.copy(out,dst,y*cw*4,(y+1)*cw*4);
  }
 }
-const v2vBaseGeometry={width:2048,height:2048,columns:4,rows:4,frameCount:16};
-const v2vHalfGeometry={width:2048,height:1024,columns:4,rows:2,frameCount:8};
-const v2vCell=512;
-async function tilePngCells(frames,geometry,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',preserve=true}={}){
- if(!Array.isArray(frames)||frames.length!==geometry.frameCount)throw bad('V2V_FRAME_COUNT_INVALID');
+export async function prepareV2vBaseSheet(frames,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',frameCount=16}={}){
+ const g=v2vSheetGeometry(1024,frameCount),cw=Math.floor(g.width/g.columns),ch=Math.floor(g.height/g.rows);
+ if(!Array.isArray(frames)||frames.length!==g.frameCount)throw bad('V2V_FRAME_COUNT_INVALID');
  const dir=await mkdtemp(join(tmpdir(),'npc-v2v-grid-'));
- try {
+ try{
   await Promise.all(frames.map((raw,i)=>writeFile(join(dir,'frame-'+i+'.png'),raw,{flag:'wx',mode:0o600,signal})));
   const path=join(dir,'sheet.png');
-  const filters=['format=rgba',...(preserve?[
-   'scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos',
-   'pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0']:[]),'tile='+geometry.columns+'x'+geometry.rows].join(',');
+  const filters=['format=rgba',
+   'scale='+cw+':'+ch+':force_original_aspect_ratio=decrease:flags=lanczos',
+   'pad='+cw+':'+ch+':(ow-iw)/2:(oh-ih)/2:color=black@0','tile='+g.columns+'x'+g.rows,'pad=1024:1024:0:0:color=black@0'].join(',');
   await run(ffmpeg,['-nostdin','-v','error','-filter_threads','1','-threads','1','-start_number','0','-i',
    join(dir,'frame-%d.png'),'-vf',filters,'-frames:v','1','-pix_fmt','rgba','-threads','1',path],
    {signal,timeout:30000,maxBuffer:65536});
-  const out=await readFile(path,{signal}),{width,height}=pngSheetShape(out);
-  if(width!==geometry.width||height!==geometry.height)throw bad('V2V_OUTPUT_LAYOUT_INVALID');
-  return out;
- }finally{await rm(dir,{recursive:true,force:true});}
-}
-export async function prepareV2vBaseHalves(frames,{signal,ffmpeg}={}){
- if(!Array.isArray(frames)||frames.length!==16)throw bad('V2V_FRAME_COUNT_INVALID');
- const halves=[],boxes=[];
- for(let half=0;half<2;half++){
-  const tiled=await tilePngCells(frames.slice(8*half,8*(half+1)),v2vHalfGeometry,{signal,ffmpeg});
-  halves.push(await packSpritesheet(tiled,{signal,ffmpeg,geometry:v2vHalfGeometry,transform:(raw,w,h)=>{
+  const tiled=await readFile(path,{signal});
+  return packSpritesheet(tiled,{signal,ffmpeg,geometry:g,transform:(raw,w,h)=>{
    const target=Buffer.alloc(raw.length);
-   cutSpriteRgba(raw,w,h,v2vHalfGeometry).forEach((frame,i)=>{
+   cutSpriteRgba(raw,w,h,g).forEach((frame,i)=>{
     signal?.throwIfAborted();
-    const {frame:out,box}=fitV2vMotionCell(frame,v2vCell,v2vCell,i+half*8);
-    boxes.push(box);writeCellGrid(target,out,w,v2vCell,i);
-   });
-   return target;
-  }}));
- }
- return {halves,boxes};
-}
-export async function assembleV2vBaseHalves(drafts,boxes,{signal,ffmpeg}={}){
- if(!Array.isArray(drafts)||drafts.length!==2||!Array.isArray(boxes)||boxes.length!==16)throw bad('V2V_HALVES_INVALID');
- const frames=[];
- for(const [half,raw] of drafts.entries()){
-  const {width,height}=pngSheetShape(raw);
-  if(width<4||height<2)throw bad('V2V_OUTPUT_LAYOUT_INVALID');
-  const geometry={width,height,columns:4,rows:2,frameCount:8};
-  const cells=await cutSpritesheet(raw,{geometry,signal,ffmpeg});
-  // A provider may return 3:2 rather than 2:1. Preserve each cell's shape
-  // instead of stretching the entire strip to fit the reference's ratio.
-  const squareCells=await tilePngCells(cells,v2vHalfGeometry,{signal,ffmpeg});
-  const aligned=await packSpritesheet(squareCells,{signal,ffmpeg,geometry:v2vHalfGeometry,transform:(pixels,w,h)=>{
-   const target=Buffer.alloc(pixels.length);
-   cutSpriteRgba(pixels,w,h,v2vHalfGeometry).forEach((frame,i)=>{
-    signal?.throwIfAborted();
-    const out=fitV2vDrawingCell(frame,v2vCell,v2vCell,boxes[8*half+i],8*half+i);
-    writeCellGrid(target,out,w,v2vCell,i);
+    writeCellGrid(target,fitV2vMotionCell(frame,cw,ch,i).frame,w,cw,ch,g.columns,i);
    });
    return target;
   }});
-  frames.push(...await cutSpritesheet(aligned,{geometry:v2vHalfGeometry,signal,ffmpeg}));
- }
- return tilePngCells(frames,v2vBaseGeometry,{signal,ffmpeg,preserve:false});
+ }finally{await rm(dir,{recursive:true,force:true});}
 }
 
 // A provider can produce a valid-looking IHDR but a truncated IDAT, or an
-// empty cell. Verify those on the individual render task, not on assembly.
-export async function verifyV2vRenderedHalf(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg'}={}){
+// empty cell. Verify those before publication, including after upscale.
+export async function verifyV2vRenderedSheet(raw,{signal,ffmpeg='/opt/homebrew/bin/ffmpeg',expectedSize=1024,frameCount=16}={}){
  const {width,height}=pngSheetShape(raw);
- if(width<4||height<2)throw bad('HALF_LAYOUT_INVALID');
+ if(width!==expectedSize||height!==expectedSize)throw bad('SHEET_LAYOUT_INVALID');
  const dir=await mkdtemp(join(tmpdir(),'npc-v2v-verify-'));
  try{
-  const source=join(dir,'half.png');
+  const source=join(dir,'sheet.png');
   await writeFile(source,raw,{flag:'wx',mode:0o600,signal});
   let pixels;
   try{
@@ -222,21 +190,22 @@ export async function verifyV2vRenderedHalf(raw,{signal,ffmpeg='/opt/homebrew/bi
     {signal,timeout:30000,maxBuffer:width*height*4+4096,encoding:'buffer'}));
   }catch(error){
    signal?.throwIfAborted();
-   if(error.code==='ENOENT')throw bad('HALF_FFMPEG_UNAVAILABLE');
-   throw bad('HALF_DECODE_INVALID');
+   if(error.code==='ENOENT')throw bad('SHEET_FFMPEG_UNAVAILABLE');
+   throw bad('SHEET_DECODE_INVALID');
   }
-  if(pixels.length!==width*height*4)throw bad('HALF_DECODE_INVALID');
-  const cw=Math.floor(width/4),ch=Math.floor(height/2);
-  for(let i=0;i<8;i++){
+  if(pixels.length!==width*height*4)throw bad('SHEET_DECODE_INVALID');
+  const g=v2vSheetGeometry(expectedSize,frameCount);
+  const cw=Math.floor(width/g.columns),ch=Math.floor(height/g.rows);
+  for(let i=0;i<g.frameCount;i++){
    signal?.throwIfAborted();
-   const x=(i%4)*cw,y=Math.floor(i/4)*ch;
+   const x=(i%g.columns)*cw,y=Math.floor(i/g.columns)*ch;
    let visible=false,transparent=false;
    for(let j=y;j<y+ch&&!(visible&&transparent);j++)for(let k=x;k<x+cw;k++){
     const alpha=pixels[(j*width+k)*4+3];
     if(alpha>=48)visible=true;
     if(alpha===0)transparent=true;
    }
-   if(!visible||!transparent)throw bad('HALF_CELL_'+(i+1)+'_ALPHA_INVALID');
+   if(!visible||!transparent)throw bad('SHEET_CELL_'+(i+1)+'_ALPHA_INVALID');
   }
  }finally{await rm(dir,{recursive:true,force:true});}
 }
