@@ -28,8 +28,9 @@ function fixture(t,payload=request,split=false){
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',1,'npc.animation.spritesheet','binari',?,?,?,NULL)")
   .run(oid,payload.schemaVersion,body,sha(body));
  const add=db.prepare("INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,status,task_input,depends_on_task_id,depends_on_task_id_2) VALUES(?,?,?,?,?,'pending',?,?,?)");
- for(const direction of spriteDirections)for(const variant of payload.variants??['quarter']){
-  const input={...payload,direction,variant};
+ const {selectedDirection,replaceItemId,expectedFrameSha256,...production}=payload;
+ for(const direction of selectedDirection?[selectedDirection]:spriteDirections)for(const variant of payload.variants??['quarter']){
+  const input={...production,direction,variant};
   if(Object.hasOwn(payload,'v2vItemId')){
    for(const stage of ['prepare','front','back','assemble']){
     const render=stage==='front'||stage==='back';
@@ -232,8 +233,9 @@ test('sprite PDS diagnostics preserve safe HTTP rejection, uncertainty, and tran
 
 function v2vFixture(t){
  const {variants,motionPrompt,...source}=request,payload={...source,v2vItemId:'v2v.walk'};
- const {dbPath,d,db}=fixture(t,payload,true),checkpointRoot=join(d,'checkpoint');
- db.prepare("UPDATE workflow_tasks SET status='failed',retry_count=100 WHERE task_key NOT LIKE 'npc_spritesheet_nw_%'").run();
+ const target='request.official.'+'3'.repeat(64);
+ const {dbPath,d,db}=fixture(t,{...payload,selectedDirection:'nw',replaceItemId:target,expectedFrameSha256:['b'.repeat(64)]},true),checkpointRoot=join(d,'checkpoint');
+ assert.equal(db.prepare('select count(*) as n from workflow_tasks').get().n,4);
  const available=Array.from({length:16},(_,i)=>{const frame=placeholder(24,18);frame[60]=i;return frame;});
  const indices=Array.from({length:16},(_,i)=>i*5);
  const v2vFrames=available.map((f,i)=>({index:indices[i],sha256:sha(f),width:24,height:18}));
@@ -265,13 +267,13 @@ function v2vFixture(t){
    assert.equal(digest,refSha);assert.equal(claim.taskId,id('nw','quarter','assemble'));
    assert.equal(artifact.width,512);assert.equal(artifact.sourceWidth,2048);assert.equal(artifact.frames.length,16);
    assert.ok(!('upscaleFactor' in artifact));assert.equal(artifact.variant,'quarter');
-   return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${oid}/nw/quarter/metadata.json`};
+   return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${target}/nw/quarter/metadata.json`};
   }}});
  return {dbPath,db,checkpointRoot,calls,prepare,half,assemble};
 }
 test('V2V four separate tasks: each half can run first, and assembly waits for both',async t=>{
  const {dbPath,db,checkpointRoot,calls,prepare,half,assemble}=v2vFixture(t);
- assert.equal(db.prepare('SELECT COUNT(*) AS count FROM workflow_tasks').get().count,32);
+ assert.equal(db.prepare('SELECT COUNT(*) AS count FROM workflow_tasks').get().count,4);
  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM workflow_tasks WHERE worker_type='upscale'").get().count,0);
  assert.equal(nextNpcSpritesheetFromPath(dbPath),null);assert.equal(nextNpcSpriteHalfFromPath(dbPath),null);
  assert.equal((await half('front')).state,'not_claimable');

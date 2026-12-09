@@ -16,7 +16,7 @@ export const spritePostprocessPorts=({transport=raw,port=8030}={})=>({
  }
 });
 export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpritesheet,cut=cutSpritesheet,assembleV2v=assembleV2vBaseHalves,stage='postprocess',...options}){
- return runSprite({...options,stage,signal,perform:async({claim,input,predecessor,predecessors,prepare,checkpoint,markPublication})=>{
+ return runSprite({...options,stage,signal,perform:async({claim,input,predecessor,predecessors,prepare,checkpoint,markPublication,publicationItemId})=>{
   let raw,referenceSha256;
   if(stage==='assemble'){
    const prepared=await checkpoint.readPrepare({...claim,taskId:prepare.task_id},input,prepare.result_ref);
@@ -43,7 +43,7 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
   signal?.throwIfAborted();
   if(stage==='pixel')return checkpoint.put(claim,input,referenceSha256,packed,signal);
   const frames=['split','assemble'].includes(stage)?await cut(packed,{signal,geometry}):null;
-  const resultRef='binari/npcs/'+input.npcId+'/spritesheets/'+claim.officialRequestId+'/'+input.direction+'/'+input.variant+'/metadata.json';
+  const resultRef='binari/npcs/'+input.npcId+'/spritesheets/'+publicationItemId+'/'+input.direction+'/'+input.variant+'/metadata.json';
   const artifact=frames?{variant:input.variant,frames:frames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)})),width:Math.floor(width/columns),height:Math.floor(height/rows),columns,rows,frameCount,sourceWidth:width,sourceHeight:height}:
    {variant:input.variant,base64:packed.toString('base64'),bytes:packed.length,sha256:sha(packed),...geometry};
   // A failed PDS save may invalidate the exact claim. Retrying the same

@@ -60,13 +60,14 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
    const payload=JSON.parse(row.payload),input=JSON.parse(row.task_input),{direction,variant}=input;
    const isV2v=Object.hasOwn(payload,'v2vItemId');
    if(isV2v!==v2vStages.has(stage))return null;
-   const common={...payload,direction,variant},parentStages=parents(variant,stage);
+   const {selectedDirection,replaceItemId,expectedFrameSha256,...production}=payload;
+   const common={...production,direction,variant},parentStages=parents(variant,stage);
    const idFor=target=>taskIdFor(officialRequestId,taskKey(direction,variant,target));
    const expectParent=target=>target?idFor(target):null;
    need(row.project_id==='binari'&&payload.projectId===row.project_id&&row.schema_version==='ngs.npc-animation-spritesheet.v1'&&
     payload.schemaVersion===row.schema_version&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u.test(payload.npcId??'')&&
     hex.test(row.payload_sha256)&&sha(row.payload)===row.payload_sha256&&canonical(payload)===row.payload&&
-    spriteDirections.includes(direction)&&variantsFor(stage).includes(variant)&&
+    spriteDirections.includes(direction)&&(!Object.hasOwn(payload,'selectedDirection')||selectedDirection===direction)&&variantsFor(stage).includes(variant)&&
     (isV2v?typeof payload.v2vItemId==='string':Array.isArray(payload.variants)&&payload.variants.includes(variant))&&
     row.task_input===canonical({...common,...(isHalf(stage)?{motionHalf:stage}:{})})&&row.task_key===taskKey(direction,variant,stage)&&
     taskId===idFor(stage)&&row.depends_on_task_id===expectParent(parentStages[0])&&
@@ -87,7 +88,7 @@ export async function runSprite({dbPath,taskId,officialRequestId,signal,stage='r
     WHERE task_id=? AND official_request_id=? AND updated_at=? AND result_ref IS NULL AND ${workflowTaskEligibleSql(db)}`)
     .run(claimStamp,taskId,officialRequestId,row.stamp).changes===1);
    const claim={officialRequestId,taskId,claimStamp,projectId:row.project_id,payloadSha256:row.payload_sha256};
-   return {claim,input,common,predecessor:predecessors[0]??null,predecessors,prepare};
+   return {claim,input,common,publicationItemId:replaceItemId??officialRequestId,predecessor:predecessors[0]??null,predecessors,prepare};
   }),taskId);
   if(!job)return {state:'not_claimable',taskId};
   let publication=false,publicationDiagnostic;const {claim}=job;
