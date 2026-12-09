@@ -1,4 +1,3 @@
-import ast
 import base64
 import hashlib
 import json
@@ -54,82 +53,31 @@ class SpriteFrameRedrawTest(unittest.TestCase):
 
 
 class V2vSpritesheetTest(unittest.TestCase):
-    def test_v2v_runner_recovers_only_the_attested_output_before_base_verification(self):
-        source = Path(__file__).with_name("portrait-native.py").read_text()
-        bind = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "bind")
-        definition = next(n for n in bind.body if isinstance(n, ast.ClassDef) and n.name == "V2vSpriteReferenceRunner")
-        thread = "01234567-8123-4123-8123-0123456789ab"
-        call = "exec-0123456789ab"
-        verified = []
-
-        class Base:
-            def verify_arguments(self, claim, events):
-                if claim != "pinned":
-                    raise ValueError("argument mismatch")
-
-            def verified(self, claim, result, events):
-                verified.append(result.copy())
-                return result
-
-        class Evidence:
-            @staticmethod
-            def native_image_calls(*args):
-                return [call]
-
-        names = {"SpriteFrameRedrawRunner": Base, "native": Evidence,
-                 "recover_layer_cli_result": native["recover_layer_cli_result"]}
-        exec(compile(ast.Module(body=[definition], type_ignores=[]), "<v2v-runner>", "exec"), names)
-        runner = names["V2vSpriteReferenceRunner"]()
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            events = root / "events.jsonl"
-            events.write_text(json.dumps({"type": "thread.started", "thread_id": thread}) + "\n")
-            (root / "stderr.log").write_text("attested call fixture")
-            runner.output_roots = [(root, root)]
-            missing = {"state": "blocked", "outputPath": "", "error": "IMAGE_TOOL_OUTPUT_UNVERIFIED"}
-            with self.assertRaisesRegex(ValueError, "PNG_UNAVAILABLE"):
-                runner.verified("pinned", missing.copy(), events)
-            self.assertEqual(verified, [])
-            output = root / thread / (call + ".png")
-            output.parent.mkdir()
-            output.write_bytes(b"x" * 100)
-            with self.assertRaisesRegex(ValueError, "argument mismatch"):
-                runner.verified("bad", missing.copy(), events)
-            self.assertEqual(runner.verified("pinned", missing.copy(), events)["outputPath"], str(output))
-            self.assertEqual(verified[-1]["state"], "generated")
-            for reason in ("IMAGE_POLICY_BLOCKED", "IMAGE_TOOL_DENIED", "NODE_IMAGE_REQUEST_SOURCE_CONFLICT"):
-                blocked = runner.verified("pinned", {**missing, "error": reason}, events)
-                self.assertEqual(blocked["state"], "blocked")
-
     def test_motion_sheet_is_edit_target_portrait_identity_only(self):
         v2v_prompt = native["npc_spritesheet_prompt"]
         data = {"npcId": "npc.seojin", "v2vItemId": "v2v.walk", "direction": "se",
                 "referenceDirection": "center", "variant": "quarter", "reference": {}, "motionReference": {}, "v2vFrameCount": 16}
         instruction = v2v_prompt(data)
-        self.assertIn("Edit the first attached image", instruction)
-        self.assertIn("second attached image is solely", instruction)
-        self.assertIn("same overall character design", instruction)
-        self.assertIn("pose only from the first image", instruction)
         rear = v2v_prompt({**data, "direction": "nw"})
-        self.assertIn("northwest, rear three-quarter", rear)
         self.assertNotRegex(rear.lower(), r"\b(face|facial|eyes|expression)\b")
+        # Facing is taken from Image 1, not a competing text description.
+        self.assertEqual(rear, instruction)
         for count, cols, rows in ((9, 3, 3), (12, 4, 3), (16, 4, 4)):
             with self.subTest(count=count):
                 prompt = v2v_prompt({**data, "v2vFrameCount": count})
-                for requirement in ("geometry reference, cell by cell", "width and height", "matching input cell",
-                                    "foot contact or airborne height", "joint bends", "stride phase",
-                                    "intentional changes in size and silhouette", "Do not normalize",
-                                    "portrait never controls size, pose, or placement"):
+                for requirement in ("Image 1 is the animation guide", "pose, facing",
+                                    "on-canvas size, position and foot height", "changes between frames",
+                                    "Image 2 is the representative portrait", "design, outfit, colors",
+                                    "Do not copy its pose, angle or framing",
+                                    "space outside each sprite transparent", "No drawn grid"):
                     self.assertIn(requirement, prompt)
-                self.assertIn(f"{cols} equal columns and {rows} equal rows", prompt)
-                self.assertIn(f"exactly these {count} poses", prompt)
-                self.assertNotIn("about five percent", prompt)
-                self.assertNotIn("eight silhouettes", prompt)
-                self.assertIn("Do not normalize silhouettes to a common size", prompt)
+                self.assertIn(f"{cols} columns by {rows} rows", prompt)
+                self.assertIn(f"with {count} full-body frames", prompt)
+                self.assertNotRegex(prompt, r"eight silhouettes|about five percent|match the character silhouette")
         for bad in (8, "16", True):
             with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
                 v2v_prompt({**data, "v2vFrameCount": bad})
-        self.assertIn("transparent RGBA PNG", instruction)
+        self.assertIn("1024×1024 transparent PNG", instruction)
         with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
             v2v_prompt({**data, "variant": "pixel"})
         with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):

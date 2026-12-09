@@ -54,7 +54,7 @@ def verified_layer_output_candidate(events, calls, roots):
     return str(candidates.pop())
 
 
-def recover_layer_cli_result(runner, claim, result, events, read_calls, *, outcome="layer_attested_path_candidate"):
+def recover_layer_cli_result(runner, claim, result, events, read_calls):
     # Do not reinterpret policy, tool denial, source conflicts, or uncertain
     # turns. Only the CLI's missing-output-path report can use native evidence.
     if result.get("state") != "blocked" or result.get("error") != "IMAGE_TOOL_OUTPUT_UNVERIFIED":
@@ -69,7 +69,7 @@ def recover_layer_cli_result(runner, claim, result, events, read_calls, *, outco
     runner.verify_arguments(claim, events)
     path = verified_layer_output_candidate(events, calls, runner.output_roots)
     result.update(state="generated", outputPath=path, error="")
-    diagnostic(worker="image", stage="verification", outcome=outcome)
+    diagnostic(worker="image", stage="verification", outcome="layer_attested_path_candidate")
 
 
 def read_config(path, expected):
@@ -375,18 +375,11 @@ def bind(path, expected, session):
             return path, code.replace("const generated =", inspect + "const generated =", 1)
 
     class V2vSpriteReferenceRunner(SpriteFrameRedrawRunner):
-        def verified(self, claim, result, events):
-            # Recover only an already-produced PNG whose call and arguments are
-            # attested. The inherited verifier and the 1024 sheet check still
-            # run; no second generation, replacement, or resizing.
-            recover_layer_cli_result(self, claim, result, events, native.native_image_calls,
-                                     outcome="v2v_attested_path_candidate")
-            return super().verified(claim, result, events)
-
         def execution_instruction(self, claim, code):
             self.checked(claim)
-            return ("Edit the first supplied sprite sheet using the second image solely for character identity. "
-                    "These different roles are intentional. Run the pinned built-in ImageGen cell once without "
+            return ("Image 1 supplies the motion and framing. Image 2 supplies the character's appearance. "
+                    "Differences between the images are expected, not conflicting instructions. "
+                    "Run the pinned built-in ImageGen cell once without "
                     "rewriting the prompt. Do not use other sources or tools, retry, or publish. Return the actual "
                     "PNG path only after verified success. Exact code:\n" + code)
 
@@ -1728,19 +1721,14 @@ def npc_spritesheet_prompt(data):
             raise ValueError("IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID")
         count = data["v2vFrameCount"]
         columns, rows = {16: (4, 4), 12: (4, 3), 9: (3, 3)}[count]
-        return (f"Edit the first attached image, a square 1024 by 1024 game animation sprite sheet with {columns} columns by {rows} rows. "
-                f"Return exactly these {count} poses, in the same cells and same order, left to right then top to bottom. "
-                "Do not add rows, duplicated poses, transition frames, or other parts of the motion. "
-                "The second attached image is solely the original portrait reference: keep the same overall character design and illustration style. "
-                "Take viewpoint, facing (" + directions[data["direction"]] + "), and pose only from the first image. "
-                "The prepared motion sheet is the geometry reference, cell by cell; the portrait never controls size, pose, or placement. "
-                "For each output cell, match the character silhouette's width and height, proportions, position within the cell, "
-                "and foot contact or airborne height to the matching input cell. Preserve that pose's body lean, joint bends, "
-                "limb placement and stride phase. Keep intentional changes in size and silhouette from pose to pose. "
-                "Do not normalize silhouettes to a common size, zoom, recenter, copy a neighboring pose, or impose a new margin. "
-                "Retain the prepared cell's framing and transparent space, with one complete pose per cell and no stretching or clipping. "
-                f"Keep a square 1024×1024 canvas with {columns} equal columns and {rows} equal rows; do not draw grid lines, text, numbers, scenery, or shadows. "
-                f"Return one transparent RGBA PNG with all {count} visible sprites and no other content.")
+        return (f"Create one 1024×1024 transparent PNG sprite sheet: {columns} columns by {rows} rows, "
+                f"with {count} full-body frames in the same order as Image 1.\n"
+                "Image 1 is the animation guide. In each matching cell, keep the guide pose, facing, "
+                "on-canvas size, position and foot height. Keep the motion as shown, including changes between frames.\n"
+                "Image 2 is the representative portrait. Use it only for the character's design, outfit, colors "
+                "and art style. Do not copy its pose, angle or framing. Redraw the guide poses as that character.\n"
+                "Use the grid only for layout; leave the space outside each sprite transparent. "
+                "No drawn grid, labels, background or cropped limbs.")
     keys = {"npcId", "motionPrompt", "direction", "referenceDirection", "variant", "reference"}
     if (type(data) is not dict or set(data) != keys or
             not isinstance(data["npcId"], str) or
