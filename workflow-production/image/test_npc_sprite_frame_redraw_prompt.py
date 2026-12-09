@@ -76,6 +76,8 @@ class V2vSpritesheetTest(unittest.TestCase):
                 self.assertIn(f"{cols} equal columns and {rows} equal rows", prompt)
                 self.assertIn(f"exactly these {count} poses", prompt)
                 self.assertNotIn("about five percent", prompt)
+                self.assertNotIn("eight silhouettes", prompt)
+                self.assertIn("Do not normalize silhouettes to a common size", prompt)
         for bad in (8, "16", True):
             with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
                 v2v_prompt({**data, "v2vFrameCount": bad})

@@ -1729,7 +1729,7 @@ def npc_spritesheet_prompt(data):
                 "For each output cell, match the character silhouette's width and height, proportions, position within the cell, "
                 "and foot contact or airborne height to the matching input cell. Preserve that pose's body lean, joint bends, "
                 "limb placement and stride phase. Keep intentional changes in size and silhouette from pose to pose. "
-                "Do not normalize the eight silhouettes to a common size, zoom, recenter, copy a neighboring pose, or impose a new margin. "
+                "Do not normalize silhouettes to a common size, zoom, recenter, copy a neighboring pose, or impose a new margin. "
                 "Retain the prepared cell's framing and transparent space, with one complete pose per cell and no stretching or clipping. "
                 f"Keep a square 1024×1024 canvas with {columns} equal columns and {rows} equal rows; do not draw grid lines, text, numbers, scenery, or shadows. "
                 f"Return one transparent RGBA PNG with all {count} visible sprites and no other content.")
