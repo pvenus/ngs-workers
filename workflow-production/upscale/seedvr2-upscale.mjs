@@ -28,8 +28,8 @@ const largeFrameBytes=16*1024*1024;
 const grid=(n,max=512)=>Number.isSafeInteger(n)&&128<=n&&n<=max&&n%32===0;
 
 const cinematicFrames=n=>Number.isInteger(n)&&n>=17&&n<=81&&(n-1)%4===0;
-export function buildBackgroundSeedVR2Graph(frameCount=WAN_I2V_LENGTH,{npc=false,cinematic=false}={}){
- need(npc?Number.isSafeInteger(frameCount)&&frameCount>=8&&frameCount<=32:cinematic?cinematicFrames(frameCount):[8,WAN_I2V_LENGTH,WAN_CINEMATIC_LENGTH].includes(frameCount),'BACKGROUND_SEEDVR2_INPUT_SHAPE');
+export function buildBackgroundSeedVR2Graph(frameCount=WAN_I2V_LENGTH,{npc=false,cinematic=false,atlas=false}={}){
+ need(atlas?frameCount===1:npc?Number.isSafeInteger(frameCount)&&frameCount>=8&&frameCount<=32:cinematic?cinematicFrames(frameCount):[8,WAN_I2V_LENGTH,WAN_CINEMATIC_LENGTH].includes(frameCount),'BACKGROUND_SEEDVR2_INPUT_SHAPE');
  const prompt={};
  const node=(class_type,inputs)=>{
   const id=String(Object.keys(prompt).length+1);prompt[id]={class_type,inputs};return [id,0];
@@ -83,11 +83,11 @@ export function createSeedVR2Upscaler({binding,ports={}}){
    try{
     const timeout=AbortSignal.any([signal,AbortSignal.timeout(30*60_000)]);
     timeout.throwIfAborted();
-    const npc=profile==='npc-scale',max=npc?2048:512,limit=backgroundDerivative?largeFrameBytes:npc?8*1024*1024:maxFrameBytes;
-    need((profile===undefined||npc)&&!(npc&&backgroundDerivative)&&(output?.fps===WAN_I2V_FPS||!npc&&!backgroundDerivative&&output?.fps===WAN_CINEMATIC_FPS&&cinematicFrames(output?.frames?.length))&&
-     (backgroundDerivative?Number.isSafeInteger(output.width)&&Number.isSafeInteger(output.height)&&output.width>=128&&output.height>=128&&output.width<=2560&&output.width*9===output.height*16:grid(output.width,max)&&grid(output.height,max))&&Array.isArray(output.frames),
+    const npc=profile==='npc-scale',atlas=profile==='background-prop-atlas',largeBackground=atlas||backgroundDerivative,max=npc?2048:512,limit=atlas?64*1024*1024:backgroundDerivative?largeFrameBytes:npc?8*1024*1024:maxFrameBytes;
+    need((profile===undefined||npc||atlas)&&!((npc||atlas)&&backgroundDerivative)&&(output?.fps===WAN_I2V_FPS||!npc&&!backgroundDerivative&&output?.fps===WAN_CINEMATIC_FPS&&cinematicFrames(output?.frames?.length))&&
+     (atlas?output.width===2560&&output.height===1440:backgroundDerivative?Number.isSafeInteger(output.width)&&Number.isSafeInteger(output.height)&&output.width>=128&&output.height>=128&&output.width<=2560&&output.width*9===output.height*16:grid(output.width,max)&&grid(output.height,max))&&Array.isArray(output.frames),
      'BACKGROUND_SEEDVR2_INPUT_SHAPE');
-    const frameCount=output.frames.length,{prompt,saveId}=buildBackgroundSeedVR2Graph(frameCount,{npc,cinematic:!npc&&!backgroundDerivative&&cinematicFrames(frameCount)});
+    const frameCount=output.frames.length,{prompt,saveId}=buildBackgroundSeedVR2Graph(frameCount,{npc,atlas,cinematic:!npc&&!atlas&&!backgroundDerivative&&cinematicFrames(frameCount)});
     await inspect(binding,cache);
     const engine=join(await realpath(dir),'background-seedvr2'),models=join(engine,'models');
     const input=join(engine,'input'),out=join(engine,'output');
@@ -97,7 +97,7 @@ export function createSeedVR2Upscaler({binding,ports={}}){
      await symlink(join(binding.modelsRoot,name),join(models,scope,name));
     }
     for(const [i,bytes] of output.frames.entries()){
-     const shape=png(bytes,limit,{rgb:true,largeBackground:backgroundDerivative});
+     const shape=png(bytes,limit,{rgb:true,largeBackground});
      need(shape.width===output.width&&shape.height===output.height,'BACKGROUND_SEEDVR2_INPUT_SHAPE');
      await writeFile(join(input,inputFile(i)),bytes,{mode:0o600,flag:'wx'});
     }
@@ -136,7 +136,7 @@ export function createSeedVR2Upscaler({binding,ports={}}){
      timeout.throwIfAborted();
      const path=join(out,outputFile(i)),stat=await lstat(path);
      need(stat.isFile()&&!stat.isSymbolicLink()&&stat.size<=limit&&bytes+stat.size<=backgroundUpscaleMaxBytes,'BACKGROUND_SEEDVR2_OUTPUT_BYTES');
-     const b=await readFile(path),shape=png(b,limit,{rgb:true,largeBackground:backgroundDerivative});
+     const b=await readFile(path),shape=png(b,limit,{rgb:true,largeBackground});
      need(b.length===stat.size&&shape.width===width&&shape.height===height,'BACKGROUND_SEEDVR2_OUTPUT_SHAPE');
      frames.push(b);bytes+=b.length;
     }

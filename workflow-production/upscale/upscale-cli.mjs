@@ -1,3 +1,5 @@
+import {backgroundPropAtlasPorts} from './background-prop-atlas-worker.mjs';
+import {createBackgroundPropAtlasRenderer} from './background-prop-atlas-render.mjs';
 import {tryModelResourceSlot} from '../animation/model-resource-slot.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {homedir} from 'node:os';
@@ -31,6 +33,7 @@ async function main(){
   const model=createSeedVR2Upscaler({binding:{modelsRoot,comfyRoot:binding.comfyRoot,python:binding.python}});
   const renderNpc=createNpcAnimationUpscaler(binding.python,job=>model.render(job));
   let ownershipUncertain=false;
+  const propAtlas={ports:backgroundPropAtlasPorts(local),render:createBackgroundPropAtlasRenderer(job=>model.render(job))};
   const sprites=createNpcSpriteUpscale({call:local});
   const sequence=cinematicSequencePorts(local),npc=npcAnimationScalePorts(local);
   db=new DatabaseSync(dbPath);protectSchema(db);db.exec('PRAGMA busy_timeout=5000');
@@ -45,7 +48,7 @@ async function main(){
    let idle=true;
    if(!ownershipUncertain&&readiness.ready()){
     try{
-     const result=await upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,sprites,local,acquireResource:tryModelResourceSlot,
+     const result=await upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,sprites,propAtlas,local,acquireResource:tryModelResourceSlot,
       onIndependent:job=>console.log(JSON.stringify({state:'gpu_independent',lane:'npc-upscale',taskId:job.taskId})),
       onUncertain:async()=>{ownershipUncertain=true;await readiness.invalidate();}});
      idle=result.state==='idle'||result.state==='stale';

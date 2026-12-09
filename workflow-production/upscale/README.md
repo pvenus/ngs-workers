@@ -7,3 +7,10 @@ SpriteSheet 2× upscale claims only an explicit request after PDS advertises its
 Run exactly one OPS-managed process. The local singleton lease prevents duplicate instances; a separate resource lease serializes GPU execution with Wan. Unknown process cleanup keeps the lease and clears readiness instead of starting more work. Health is reported only after the pinned model and provider pass readiness. Do not start this alongside an older animation worker that can still claim upscale.
 
 Cut over only after old combined requests have drained or been cancelled. The current staged graph performs 16 renders, 16 upscales, and 16 finishing operations per single named, dual-appearance NPC request. Old combined named jobs must not be silently resumed or reshaped. The still-image renderer preserves its role: generation only, with pixel finishing in postprocess.
+
+Detailed background props use a dependent whole-atlas 2× task. The image
+worker saves the QHD rendered atlas as a private checkpoint; this worker takes
+the completed, hash-pinned checkpoint and makes one SeedVR2 still-image call
+for the entire atlas (2560×1440 → 5120×2880). It reapplies the exact 2× source
+alpha, then returns the atlas to PDS. PDS alone splits the final image; no
+per-prop upscale tasks, worker-side cropping, or logical placement changes.

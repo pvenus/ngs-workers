@@ -107,8 +107,8 @@ export function layerPrompt(p,splitRole=null){
 }
 
 const acceptedGeometry=(w,h,p,nativeFar)=>nativeFar?isNativeFarCanvas(w,h):isLayerCanvas(w,h,p.aspectRatio);
-function publicationMatches(receipt,p,expectedHash,nativeFar,flexAlpha){
- const path=layerManifest(p.bundleId,p.parentId,p.index,p.id);
+function publicationMatches(receipt,p,expectedHash,nativeFar,flexAlpha,draft=false){
+ const path=layerManifest(p.bundleId,p.parentId,p.index,draft?"prop-sheet-rendered":p.id);
  return keyset(receipt,['schemaVersion','status','childKey','parentId','bundleId','index','path','sha256','originalSha256','masterSha256','width','height','alpha'])&&
   receipt.schemaVersion==='ngs.background-layer-published.v1'&&receipt.status==='published'&&
   receipt.childKey===layerChildKey(p.parentId,p.index)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>receipt[k]===p[k])&&
@@ -237,11 +237,13 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    current();signal?.throwIfAborted();
    if(owner){expect(await settleFailure(()=>finishPortraitRead(db,claim)));owner=false;}
    sent=true;
+   const draft=claimed.propSheet&&!!db.prepare(`SELECT 1 FROM workflow_tasks
+    WHERE official_request_id=? AND depends_on_task_id=? AND task_type='background.prop-sheet.upscale' AND worker_type='upscale'`).get(officialRequestId,taskId);
    const flexAlpha=claimed.splitRole==='middle-props'&&!claimed.vision;
    const verified=r=>skipped?keyset(r,['schemaVersion','status','childKey','parentId','bundleId','index','path','originalSha256','masterSha256','reason'])&&
     r.schemaVersion==='ngs.background-layer-published.v1'&&r.status==='skipped'&&r.reason===absentReason&&r.childKey===layerChildKey(p.parentId,p.index)&&
     r.path===layerManifest(p.bundleId,p.parentId,p.index,p.id)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>r[k]===p[k]):
-    publicationMatches(r,p,encoded.sha256,false,flexAlpha);
+    publicationMatches(r,p,encoded.sha256,false,flexAlpha,draft);
    let proof;
    for(let i=0;i<2&&!proof;i++){
     try{const r=await pds.publishBackgroundLayer(claim,encoded);

@@ -1,3 +1,4 @@
+import {nextBackgroundPropAtlas,runBackgroundPropAtlas} from './background-prop-atlas-worker.mjs';
 import {nextSprite,runSprite} from '../image/npc-spritesheet-tasks.mjs';
 import {v2vSheetGeometry,pngSheetShape,verifyV2vRenderedSheet} from '../postprocess/npc-spritesheet-layout.mjs';
 import {nextNpcStage,runNpcStage} from '../animation/npc-staged-animation.mjs';
@@ -25,7 +26,7 @@ export const acquireUpscaleSlot=(port=18077)=>acquireHostSlot(port);
 
 // This worker has no entry point for text-to-image, text-to-video, pixel polish,
 // generic resize or general task execution.
-export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,sprites,local,acquireResource,onUncertain,onIndependent},
+export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpointRoot,renderNpc,sprites,propAtlas,local,acquireResource,onUncertain,onIndependent},
  {nextStaged=nextNpcStage,nextSequence=chooseCinematicSequence,nextNpc=nextNpcAnimationScale,pick=oldestRunnable,
   executeSequence=executeCinematicSequence,executeNpc=runNpcAnimationScale,executeStaged=runNpcStage}={}){
  signal.throwIfAborted();
@@ -44,6 +45,7 @@ export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpoin
   if(selected)candidates.push({...selected,lane:'sprite'});
  }
  if(renderNpc){const selected=nextSprite(dbPath,'upscale-sheet');if(selected)candidates.push({...selected,lane:'sprite-sheet'});}
+ if(propAtlas){const selected=nextBackgroundPropAtlas(dbPath);if(selected)candidates.push({...selected,lane:'prop-atlas'});}
  const job=pick(dbPath,candidates)[0];
  if(!job)return {state:'idle'};
  const {lane,...claim}=job;
@@ -61,6 +63,7 @@ export async function upscaleTick({dbPath,db,signal,model,sequence,npc,checkpoin
  }finally{if(!uncertain)await resource?.release();}
  async function executePicked(lane,claim){
 
+ if(lane==='prop-atlas')return runBackgroundPropAtlas({dbPath,...claim,signal,...propAtlas});
  if(lane==='sequence')return executeSequence(db,claim,signal,{checkpointRoot,lane:'upscale',ports:sequence,
   runUpscale:job=>model.render(job),probeUpscale:()=>model.probe()});
  if(lane==='staged-npc')return executeStaged({db,job:claim,stage:'upscale',render:renderNpc,local,signal});
