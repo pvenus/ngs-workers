@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
-import {fitV2vMotionCell} from "./npc-spritesheet-align.mjs";
+import {fitV2vMotionSequence} from "./npc-spritesheet-align.mjs";
 
 const run=promisify(execFile);
 const signature=Buffer.from('89504e470d0a1a0a','hex'), maxBytes=8*1024*1024;
@@ -154,23 +154,29 @@ export async function prepareV2vBaseSheet(frames,{signal,ffmpeg='/opt/homebrew/b
  if(!Array.isArray(frames)||frames.length!==g.frameCount)throw bad('V2V_FRAME_COUNT_INVALID');
  const dir=await mkdtemp(join(tmpdir(),'npc-v2v-grid-'));
  try{
-  await Promise.all(frames.map((raw,i)=>writeFile(join(dir,'frame-'+i+'.png'),raw,{flag:'wx',mode:0o600,signal})));
-  const path=join(dir,'sheet.png');
-  const filters=['format=rgba',
-   'scale='+cw+':'+ch+':force_original_aspect_ratio=decrease:flags=lanczos',
-   'pad='+cw+':'+ch+':(ow-iw)/2:(oh-ih)/2:color=black@0','tile='+g.columns+'x'+g.rows,'pad=1024:1024:0:0:color=black@0'].join(',');
-  await run(ffmpeg,['-nostdin','-v','error','-filter_threads','1','-threads','1','-start_number','0','-i',
-   join(dir,'frame-%d.png'),'-vf',filters,'-frames:v','1','-pix_fmt','rgba','-threads','1',path],
-   {signal,timeout:30000,maxBuffer:65536});
-  const tiled=await readFile(path,{signal});
-  return packSpritesheet(tiled,{signal,ffmpeg,geometry:g,transform:(raw,w,h)=>{
-   const target=Buffer.alloc(raw.length);
-   cutSpriteRgba(raw,w,h,g).forEach((frame,i)=>{
-    signal?.throwIfAborted();
-    writeCellGrid(target,fitV2vMotionCell(frame,cw,ch,i).frame,w,cw,ch,g.columns,i);
-   });
-   return target;
-  }});
+  const {width,height}=pngSheetShape(frames[0],{rgba:false});
+  const decoded=[];
+  // Decode in native coordinates. Do not resize and remeasure inside target cells.
+  const source=join(dir,'source.png');
+  for(const raw of frames){
+   signal?.throwIfAborted();
+   const shape=pngSheetShape(raw,{rgba:false});
+   if(shape.width!==width||shape.height!==height)throw bad('V2V_FRAME_SIZE_CHANGED');
+   await writeFile(source,raw,{mode:0o600,signal});
+   const {stdout}=await run(ffmpeg,['-nostdin','-v','error','-xerror','-err_detect','explode','-threads','1','-i',source,
+    '-frames:v','1','-pix_fmt','rgba','-threads','1','-f','rawvideo','pipe:1'],
+    {signal,timeout:30000,maxBuffer:width*height*4+4096,encoding:'buffer'});
+   if(stdout.length!==width*height*4)throw bad('V2V_FRAME_DECODE_INVALID');
+   decoded.push(stdout);
+  }
+  const {frames:fitted}=fitV2vMotionSequence(decoded,width,height,{signal,outputWidth:cw,outputHeight:ch});
+  const atlas=Buffer.alloc(g.width*g.height*4);
+  fitted.forEach((frame,i)=>{signal?.throwIfAborted();writeCellGrid(atlas,frame,g.width,cw,ch,g.columns,i);});
+  const channels=join(dir,'atlas.rgba'), path=join(dir,'sheet.png');
+  await writeFile(channels,atlas,{flag:'wx',mode:0o600,signal});
+  await run(ffmpeg,['-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size',g.width+'x'+g.height,
+   '-i',channels,'-frames:v','1','-threads','1','-pix_fmt','rgba',path],{signal,timeout:30000,maxBuffer:65536});
+  return await readFile(path,{signal});
  }finally{await rm(dir,{recursive:true,force:true});}
 }
 

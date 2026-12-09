@@ -1,5 +1,5 @@
-// Match a generated frame to the corresponding motion plate cell without
-// stretching its pose or changing the frame order. Alpha bounds are exclusive.
+// Normalize the V2V sequence as a single object in a shared coordinate space.
+// Alpha bounds are exclusive and ignore faint fringe pixels.
 export function alphaBounds(bytes,width,height,threshold=48) {
  let left=width,top=height,right=0,bottom=0;
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -15,12 +15,11 @@ function requireBounds(bytes,width,height,index){
  return b;
 }
 
-function transformRgba(source,width,height,{scale,sx,sy,tx,ty}){
- if(scale===1&&sx===tx&&sy===ty)return source;
- const out=Buffer.alloc(source.length);
- for(let y=0;y<height;y++){
+function transformRgba(source,width,height,{scale,sx,sy,tx,ty,insetX,insetY,outputWidth,outputHeight}){
+ const out=Buffer.alloc(outputWidth*outputHeight*4);
+ for(let y=insetY;y<outputHeight-insetY;y++){
   const iy=(y+.5-ty)/scale+sy-.5,y0=Math.floor(iy),fy=iy-y0;
-  for(let x=0;x<width;x++){
+  for(let x=insetX;x<outputWidth-insetX;x++){
    const ix=(x+.5-tx)/scale+sx-.5,x0=Math.floor(ix),fx=ix-x0;
    let a=0,r=0,g=0,b=0;
    for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){
@@ -30,26 +29,41 @@ function transformRgba(source,width,height,{scale,sx,sy,tx,ty}){
     a+=weight;r+=source[p]*weight;g+=source[p+1]*weight;b+=source[p+2]*weight;
    }
    if(Math.round(a)===0)continue;
-   const p=(y*width+x)*4;
+   const p=(y*outputWidth+x)*4;
    out[p]=Math.round(r/a);out[p+1]=Math.round(g/a);out[p+2]=Math.round(b/a);out[p+3]=Math.round(a);
   }
  }
  return out;
 }
 
-// Resize each source pose around its silhouette, aiming for 5% headroom and
-// 5% footroom. Wide poses shrink uniformly to keep the entire silhouette.
-export function fitV2vMotionCell(bytes,width,height,index){
- const b=requireBounds(bytes,width,height,index),sw=b.right-b.left,sh=b.bottom-b.top;
- const scale=Math.min((width*.90)/sw,(height*.90)/sh);
- const frame=transformRgba(bytes,width,height,{scale,sx:(b.left+b.right)/2,sy:(b.top+b.bottom)/2,
-  tx:width/2,ty:height*.95-sh*scale/2});
- const fitted=requireBounds(frame,width,height,index);
- return {frame,box:{left:fitted.left,top:fitted.top,right:fitted.right,bottom:fitted.bottom}};
-}
-export function fitV2vDrawingCell(bytes,width,height,target,index){
- const b=requireBounds(bytes,width,height,index),sw=b.right-b.left,sh=b.bottom-b.top;
- const scale=Math.min((target.right-target.left)/sw,(target.bottom-target.top)/sh);
- return transformRgba(bytes,width,height,{scale,sx:(b.left+b.right)/2,sy:(b.top+b.bottom)/2,
-  tx:(target.left+target.right)/2,ty:target.bottom-sh*scale/2});
+// One fit for the whole direction, never one fit per pose. Keeping
+// the source positions within this common envelope preserves travel,
+// crouching height, and foot lift instead of grounding every silhouette.
+export function fitV2vMotionSequence(frames,width,height,{signal,outputWidth=width,outputHeight=height}={}){
+ if(!Array.isArray(frames)||frames.length===0||!Number.isSafeInteger(width)||width<1||
+    !Number.isSafeInteger(height)||height<1||![outputWidth,outputHeight].every(n=>Number.isSafeInteger(n)&&n>0&&n<=4096)||frames.some(f=>!Buffer.isBuffer(f)||f.length!==width*height*4))
+  throw Error('NPC_SPRITESHEET_V2V_ALIGNMENT_INPUT_INVALID');
+ const b={left:width,top:height,right:0,bottom:0};
+ for(const [index,frame] of frames.entries()){
+  signal?.throwIfAborted();
+  const box=requireBounds(frame,width,height,index);
+  b.left=Math.min(b.left,box.left);b.top=Math.min(b.top,box.top);
+  b.right=Math.max(b.right,box.right);b.bottom=Math.max(b.bottom,box.bottom);
+ }
+ const center={x:Math.floor(width/2),y:Math.floor(height/2)};
+ const offsets={left:b.left-center.x,right:b.right-center.x,top:b.top-center.y,bottom:b.bottom-center.y};
+ const insetX=Math.ceil(outputWidth*.05),insetY=Math.ceil(outputHeight*.05);
+ const sw=b.right-b.left,sh=b.bottom-b.top;
+ const scale=Math.min((outputWidth-2*insetX)/sw,(outputHeight-2*insetY)/sh);
+ if(!(scale>0))throw Error('NPC_SPRITESHEET_V2V_ALIGNMENT_INPUT_INVALID');
+ // Translate the shared crop from its center-relative source coordinates.
+ // A sampling window replaces an intermediate cropped bitmap, so there is only one resampling.
+ const transform={scale,sx:center.x+(offsets.left+offsets.right)/2,sy:center.y+offsets.bottom,
+  tx:outputWidth/2,ty:outputHeight-insetY,insetX,insetY,outputWidth,outputHeight};
+ const fitted=frames.map(frame=>{
+  signal?.throwIfAborted();
+  return transformRgba(frame,width,height,transform);
+ });
+ const characterSize={width:sw*scale,height:sh*scale};
+ return {frames:fitted,bounds:b,center,offsets,characterSize,scale};
 }
