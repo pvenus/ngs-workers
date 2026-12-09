@@ -1725,8 +1725,12 @@ def npc_spritesheet_prompt(data):
                 "Do not add rows, duplicated poses, transition frames, or other parts of the motion. "
                 "The second attached image is solely the original portrait reference: keep the same overall character design and illustration style. "
                 "Take viewpoint, facing (" + directions[data["direction"]] + "), and pose only from the first image. "
-                "Maintain consistent camera, silhouette, costume, relative size and floor contact. Use one complete pose per cell, with tight "
-                "top/bottom breathing room (about five percent) and transparent margins, without stretching or cutting the character. "
+                "The prepared motion sheet is the geometry reference, cell by cell; the portrait never controls size, pose, or placement. "
+                "For each output cell, match the character silhouette's width and height, proportions, position within the cell, "
+                "and foot contact or airborne height to the matching input cell. Preserve that pose's body lean, joint bends, "
+                "limb placement and stride phase. Keep intentional changes in size and silhouette from pose to pose. "
+                "Do not normalize the eight silhouettes to a common size, zoom, recenter, copy a neighboring pose, or impose a new margin. "
+                "Retain the prepared cell's framing and transparent space, with one complete pose per cell and no stretching or clipping. "
                 "Keep a wide 2:1 composition with 4 equal columns and 2 equal rows; do not draw grid lines, text, numbers, scenery, or shadows. "
                 "Return one transparent RGBA PNG with all 8 visible sprites and no other content.")
     keys = {"npcId", "motionPrompt", "direction", "referenceDirection", "variant", "reference"}

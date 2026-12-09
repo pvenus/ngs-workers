@@ -68,6 +68,15 @@ class V2vSpritesheetTest(unittest.TestCase):
         self.assertIn("source poses 1 to 8", instruction)
         self.assertIn("source poses 9 to 16", v2v_prompt({**data, "motionHalf": 1}))
         self.assertIn("4 equal columns and 2 equal rows", instruction)
+        for half in (0, 1):
+            with self.subTest(half=half):
+                prompt = v2v_prompt({**data, "motionHalf": half})
+                for requirement in ("geometry reference, cell by cell", "width and height", "matching input cell",
+                                    "foot contact or airborne height", "joint bends", "stride phase",
+                                    "intentional changes in size and silhouette", "Do not normalize",
+                                    "portrait never controls size, pose, or placement"):
+                    self.assertIn(requirement, prompt)
+                self.assertNotIn("about five percent", prompt)
         with self.assertRaisesRegex(ValueError, "IMAGE_NATIVE_SPRITESHEET_INPUT_INVALID"):
             v2v_prompt({**data, "motionHalf": 2})
         self.assertIn("transparent RGBA PNG", instruction)
