@@ -10,7 +10,7 @@ export const spriteRedrawFamily='npc.animation.spritesheet.frame.redraw';
 export const spriteRedrawOperation=spriteRedrawFamily+'.render';
 export const spriteRedrawKey='npc_spritesheet_frame_redraw_render';
 const schema='ngs.npc-spritesheet-frame-redraw.v1';
-const pathSpec=/^((?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120})\/spritesheets\/(request\.official\.[a-f0-9]{64})\/(n|ne|e|se|s|sw|w|nw)\/(quarter|pixel)\/frames\/(raw|pixel)-(0|[1-9][0-9]?)\.png$/u;
+const pathSpec=/^((?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120})\/spritesheets\/(request\.official\.[a-f0-9]{64})\/(n|ne|e|se|s|sw|w|nw)\/(quarter|pixel|source)\/frames\/(raw|pixel)-(0|[1-9][0-9]?)\.png$/u;
 const check=(ok,code='NPC_SPRITESHEET_REDRAW_BINDING_INVALID')=>{if(!ok)throw Error(code);};
 export const nextSpriteRedraw=dbPath=>nextWorkflowTaskFromPath(dbPath,{workerType:'image',taskType:spriteRedrawOperation,taskKey:spriteRedrawKey,predecessorKey:null});
 const hashString=s=>typeof s==='string'&&hex.test(s);

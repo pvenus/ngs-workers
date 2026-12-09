@@ -230,10 +230,10 @@ test('sprite PDS diagnostics preserve safe HTTP rejection, uncertainty, and tran
 });
 
 import {runNpcSpriteSheetUpscale} from '../upscale/upscale-worker.mjs';
-function v2vFixture(t,count){
+function v2vFixture(t,count,{replace=true}={}){
  const {variants,motionPrompt,...source}=request,payload={...source,v2vItemId:'v2v.walk',v2vFrameCount:count};
- const target='request.official.'+'3'.repeat(64);
- const {dbPath,d,db}=fixture(t,{...payload,selectedDirection:'nw',replaceItemId:target,expectedFrameSha256:['b'.repeat(64)]},true),checkpointRoot=join(d,'checkpoint');
+ const target=replace?'request.official.'+'3'.repeat(64):oid;
+ const {dbPath,d,db}=fixture(t,replace?{...payload,selectedDirection:'nw',replaceItemId:target,expectedFrameSha256:['b'.repeat(64)]}:payload,true),checkpointRoot=join(d,'checkpoint');
  const available=Array.from({length:count},(_,i)=>{const frame=placeholder(24,18);frame[60]=i;return frame;});
  const indices=Array.from({length:count},(_,i)=>i*5),calls=[];
  const v2vFrames=available.map((f,i)=>({index:indices[i],sha256:sha(f),width:24,height:18}));
@@ -261,12 +261,23 @@ function v2vFixture(t,count){
   return [scaled];
  })=>runNpcSpriteSheetUpscale({...opts,taskId:id('nw','quarter','upscale-sheet'),renderNpc:fn,verifySheet:async bytes=>pngSheetShape(bytes)});
  const assemble=()=>runSpritePostprocess({...opts,taskId:id('nw','quarter','assemble'),stage:'assemble',
-  cut:async (bytes,options)=>{assert.deepEqual(bytes,scaled);assert.deepEqual(options.geometry,geometry);
-   return Array(count).fill(placeholder(Math.floor(2048/geometry.columns),Math.floor(2048/geometry.rows)));},
+  cut:async (bytes,options)=>{
+   const size=pngSheetShape(bytes).width;
+   assert.ok(size===2048||!replace&&size===1024);
+   assert.deepEqual(bytes,size===2048?scaled:raw);
+   assert.deepEqual(options.geometry,v2vSheetGeometry(size,count));
+   return Array(count).fill(placeholder(Math.floor(size/geometry.columns),Math.floor(size/geometry.rows)));},
   pds:{publish:async (claim,digest,artifact)=>{
    assert.equal(digest,refSha);assert.equal(claim.taskId,id('nw','quarter','assemble'));
    assert.equal(artifact.frames.length,count);assert.equal(artifact.sourceWidth,2048);assert.equal(artifact.sourceSheet.sha256,sha(raw));
    assert.equal(Buffer.from(artifact.sourceSheet.base64,'base64').compare(raw),0);
+   if(replace)assert.equal(artifact.sourceFrames,undefined);
+   else{
+    assert.equal(artifact.sourceFrames.length,count);
+    assert.deepEqual(pngSheetShape(Buffer.from(artifact.sourceFrames[0].base64,'base64')),
+      {width:Math.floor(1024/geometry.columns),height:Math.floor(1024/geometry.rows)});
+   }
+
    return {ok:true,resultRef:`binari/npcs/npc.seojin/spritesheets/${target}/nw/quarter/metadata.json`};
   }}});
  return {dbPath,db,checkpointRoot,calls,prepare,render,scale,assemble};
@@ -286,6 +297,12 @@ for(const count of [9,12,16])test('V2V '+count+': one image, one 2x whole-sheet 
  assert.equal((await assemble()).state,'completed');
  assert.deepEqual(calls,['image','upscale']);
  assert.throws(()=>statSync(join(checkpointRoot,oid)),{code:'ENOENT'});
+});
+for(const count of [9,12,16])test('V2V '+count+': new publication passes independent 1024 source and 2048 frames',async t=>{
+ const {prepare,render,scale,assemble,calls}=v2vFixture(t,count,{replace:false});
+ assert.equal((await prepare()).state,'completed'); assert.equal((await render()).state,'completed');
+ assert.equal((await scale()).state,'completed'); assert.equal((await assemble()).state,'completed');
+ assert.deepEqual(calls,['image','upscale']);
 });
 test('invalid sheet reports output-unverified and retains the prepared guide',async t=>{
  const {db,prepare,render,scale}=v2vFixture(t,12);

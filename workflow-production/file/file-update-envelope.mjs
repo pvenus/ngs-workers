@@ -8,10 +8,10 @@ export const fileUpdateTaskKey='file_update',fileUpdatePds='/v1/storage/workflow
 export const assemblyUpdateRoot='canonical-files/binari/cinematics/assemblies';
 export const mapUpdateRoot='canonical-files/binari/cinematics/maps';
 export const spriteUpdateRoot='canonical-files/binari/npcs';
-const spritePath='(?:npc|character)\\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}/spritesheets/request\\.official\\.[a-f0-9]{64}/(?:n|ne|e|se|s|sw|w|nw)/(?:quarter|pixel)/frames';
+const spritePath='(?:npc|character)\\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}/spritesheets/request\\.official\\.[a-f0-9]{64}/(?:n|ne|e|se|s|sw|w|nw)/(?:quarter|pixel|source)/frames';
 export const spriteTargetPattern='^'+spritePath+'/(?:raw|pixel)-(?:[0-9]|1[0-5])\\.png$';
 export const spriteBatchTargetId=v=>typeof v==='string'&&new RegExp('^'+spritePath+'$','u').test(v);
-const legacySpriteTargetId=v=>typeof v==='string'&&new RegExp(spriteTargetPattern,'u').test(v)&&(/\/pixel\/frames\/pixel-/.test(v)||/\/quarter\/frames\/raw-/.test(v));
+const legacySpriteTargetId=v=>typeof v==='string'&&new RegExp(spriteTargetPattern,'u').test(v)&&(/\/pixel\/frames\/pixel-/.test(v)||/\/(?:quarter|source)\/frames\/raw-/.test(v));
 export const spriteTargetId=v=>legacySpriteTargetId(v)||spriteBatchTargetId(v);
 const spriteHash=v=>typeof v==='string'&&v.length===64&&/^[a-f0-9]{64}$/u.test(v);
 const spriteOffset=v=>Number.isInteger(v)&&Math.abs(v)<=1024;

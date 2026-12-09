@@ -45,6 +45,13 @@ export async function runSpritePostprocess({signal,pds,renderScale,pack=packSpri
    need(originalShape.width===1024&&originalShape.height===1024&&original.referenceSha256===referenceSha256,
      'NPC_SPRITESHEET_BASE_SHEET_UNVERIFIED');
    artifact.sourceSheet={width:1024,height:1024,base64:original.raw.toString('base64'),bytes:original.raw.length,sha256:sha(original.raw)};
+   // Replacement is scoped to the selected edition. It cannot republish
+   // or overwrite an independently editable source edition.
+   if(publicationItemId===claim.officialRequestId){
+    const sourceFrames=await cut(original.raw,{signal,geometry:v2vSheetGeometry(1024,input.v2vFrameCount??16)});
+    artifact.sourceFrames=sourceFrames.map(frame=>({base64:frame.toString('base64'),bytes:frame.length,sha256:sha(frame)}));
+   }
+
   }
   // A failed PDS save may invalidate the exact claim. Retrying the same
   // packet can obscure the original failure or replay an uncertain write.

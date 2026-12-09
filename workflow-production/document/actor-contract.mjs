@@ -15,7 +15,7 @@ function frameFolder(v,npcId){
  if(!exact(v,['folderPath'])||typeof v.folderPath!=='string'||v.folderPath.length>700)return false;
  const p=v.folderPath.split('/');
  if(p.length!==7||!p.every(x=>/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(x))||p[0]!=='npcs'||p[1]!==npcId)return false;
- if(p[2]==='spritesheets')return officialId(p[3])&&directions.includes(p[4])&&['quarter','pixel'].includes(p[5])&&p[6]==='frames';
+ if(p[2]==='spritesheets')return officialId(p[3])&&directions.includes(p[4])&&['quarter','pixel','source'].includes(p[5])&&p[6]==='frames';
  if(p[2]==='animation-items')return /^animation\.[a-f0-9]{64}$/u.test(p[3])&&p[4]==='assets'&&p[5]==='raw'&&directions.includes(p[6]);
  return p[2]==='assets'&&['animation-sequences','animation-alpha','animation-processed-directions','animation-frames'].includes(p[3])&&
   ['idle','combat','representative'].includes(p[4])&&directions.includes(p[6]);
