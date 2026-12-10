@@ -7,7 +7,6 @@ import {createAssemblyValidator} from './assembly-validator.mjs';
 import {assemblyTypes,createAssemblyRenderer} from './assembly-worker.mjs';
 import {createDocumentSlot,documentSlotIdentity} from './document-slot.mjs';
 import {mapTypes} from './map-contract.mjs';
-import {createMapRenderer} from './map-worker.mjs';
 import {createPropDesignRenderer} from './prop-design-renderer.mjs';
 import {isPropDesignOperation} from './prop-design-contract.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -30,7 +29,7 @@ try{
  process.on('SIGINT',stopOrDrain);process.on('SIGTERM',stopOrDrain);
  const emit=x=>console.log(JSON.stringify({service:serverName,...x}));
  const validateDefinition=createAssemblyValidator();
- const rendererFor=operation=>isStoryAuthoringOperation(operation)?createStoryRenderer():operation===actorTypes[0]?createActorRenderer():operation===assemblyTypes[0]?createAssemblyRenderer():mapTypes.includes(operation)?createMapRenderer():isPropDesignOperation(operation)?createPropDesignRenderer():createRepresentativeRenderer({auditDirectory:settings.auditDirectory,operation});
+ const rendererFor=operation=>isStoryAuthoringOperation(operation)?createStoryRenderer():operation===actorTypes[0]?createActorRenderer():operation===assemblyTypes[0]?createAssemblyRenderer():mapTypes.includes(operation)?undefined:isPropDesignOperation(operation)?createPropDesignRenderer():createRepresentativeRenderer({auditDirectory:settings.auditDirectory,operation});
  if(settings.mode==='execute'){
   const release=workspace.tryEnter();
   let result;

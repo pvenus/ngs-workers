@@ -4,7 +4,7 @@ import {actorTypes,actorStage} from './actor-contract.mjs';
 import {runActorFromPath} from './actor-worker.mjs';
 import {titleType,titleTask,runTitleFromPath} from './title-worker.mjs';
 import {assemblyTypes,assemblyStage,runAssemblyFromPath} from './assembly-worker.mjs';
-import {mapTypes,mapStage,mapGenerateStages,mapDecorationStage} from './map-contract.mjs';
+import {mapTypes,mapStage} from './map-contract.mjs';
 import {runMapFromPath} from './map-worker.mjs';
 const runner=(op,ordinary,prop)=>op===titleType?runTitleFromPath:actorTypes.includes(op)?runActorFromPath:storyTypes.includes(op)?runStoryFromPath:assemblyTypes.includes(op)?runAssemblyFromPath:mapTypes.includes(op)?runMapFromPath:isPropDesignOperation(op)?prop:ordinary;
 import {isPropDesignOperation,propDesignKey,propDesignOperations} from './prop-design-contract.mjs';
@@ -33,7 +33,6 @@ const supported=Object.freeze([
  ...actorTypes.map(taskType=>({workerType:'document',taskType,taskKey:actorStage,predecessorKey:null})),
  ...assemblyTypes.map(taskType=>({workerType:'document',taskType,taskKey:assemblyStage,predecessorKey:null})),
  ...mapTypes.map(taskType=>({workerType:'document',taskType,taskKey:mapStage,predecessorKey:null})),
- ...[...mapGenerateStages,mapDecorationStage].map((taskKey,i)=>({workerType:'document',taskType:mapTypes[0],taskKey,predecessorKey:i===0?null:mapGenerateStages[i-1]})),
  ...Object.keys(propDesignOperations).map(taskType=>({workerType:'document',taskType,taskKey:propDesignKey,predecessorKey:null})),
 ]);
 export function parseArgs(args){
