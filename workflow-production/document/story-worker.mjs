@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {mapFields as exact,mapCanonical as canonical,officialId} from './map-contract.mjs';
 import {assertDatabasePath,protectSchema,documentTaskEligibleSql,workflowTaskRetrySetSql,markWorkflowTaskFailed} from './workflow-ready.mjs';
 import {executeTypedCodexDocument,REPRESENTATIVE_CODEX_PATH} from './representative-renderer.mjs';
-import {storyTypes,storyStage,storyRef,validStoryScript,validStoryRequest} from './story-contract.mjs';
+import {storyTypes,storyStage,storyRef,storyRequestId,validStoryScript,validStoryRequest} from './story-contract.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const string={type:'string'};
@@ -21,11 +21,11 @@ export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath
  return async (input,{signal}={})=>{
   const guide=await readFile(new URL('./guides/story-script.md',import.meta.url),'utf8');
   const mode=input.designMode;
-  const format=mode==='dialogue'?['dialogue','direction']:mode==='main'?['direction']:['direction','cinematic'];
+  const format=mode==='dialogue'?['dialogue','direction']:mode==='main'||mode?.startsWith('character-')?['direction']:['direction','cinematic'];
   const schema=structuredClone(outputSchema);
   if(mode)schema.properties.script.properties.beats.items.properties.kind.enum=format;
   const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:schema});
-  if(mode==='main'&&(!result?.script?.roles?.length||!result?.script?.beats?.some(beat=>/^#{1,4} /mu.test(beat.direction))))
+  if((mode==='main'||mode?.startsWith('character-'))&&(!result?.script?.roles?.length||!result?.script?.beats?.some(beat=>/^#{1,4} /mu.test(beat.direction))))
    throw Error('STORY_CLI_OUTPUT_INVALID');
   return result;
  };
@@ -62,7 +62,8 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    claim={taskId,officialRequestId,projectId:'binari',claimStamp,payloadSha256:row.payload_sha256};
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e;}
-  const resultRef=storyRef(p.storyId??officialRequestId);
+  const isCharacter=operation===storyTypes[4];
+  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter);
   const current=()=>db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(taskId,officialRequestId);
   const complete=v=>v?.status==='completed'&&v.result_ref===resultRef;
   let stage='render';
@@ -88,7 +89,10 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
         !context.continuity.every((ref,i)=>exact(ref,['kind','title','script'])&&ref.kind===p.references[i].kind&&validStoryScript(ref.script))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
    }
    stage='render';
-   const input=revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
+   const characterContext=isCharacter?await pds.readStoryContext(claim,signal):null;
+   if(isCharacter&&(!exact(characterContext,['priorCharacter','seedNpc'])||p.source&&!validStoryScript(characterContext.priorCharacter?.script)))
+    throw Error('STORY_CLI_OUTPUT_INVALID');
+   const input=isCharacter?{...characterContext,title:p.title,intent:p.intent,category:p.category,designMode:p.action==='plan'?'character-plan':'character-overview'}:revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
    content=await render({...input,...(p.cast?{cast:p.cast}:{}),authoringGuide:guide},{signal});
    if(p.cast){
     if(!Array.isArray(content?.script?.roles)||!p.cast.every(r=>content.script.roles.some(role=>role?.id===r.id)))

@@ -1,12 +1,13 @@
 import {mapFields as exact,mapCanonical as canonical,officialId} from './map-contract.mjs';
 import {actorText as text} from './actor-contract.mjs';
 
-export const storyTypes=['story.generate','story.update','story.revise','story.derive'];
-export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.story-revise.v1','ngs.story-derive'];
+export const storyTypes=['story.generate','story.update','story.revise','story.derive','character.design'];
+export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.story-revise.v1','ngs.story-derive','ngs.character-design'];
 export const storyStage='story_script';
 export const storyPds='/v1/stories/ownership/workflow-story';
 export const storyCapability='workflow.story.v1';
-export const storyRef=id=>'binari/cinematics/stories/'+id+'/metadata.json';
+export const storyRef=(id,isCharacter=false)=>'binari/cinematics/'+(isCharacter?'character-designs':'stories')+'/'+id+'/metadata.json';
+export const storyRequestId=(p,oid)=>p.action==='regenerate'&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
 const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);
 const assetId=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,159}$/u.test(v);
@@ -47,6 +48,7 @@ function validBindings(v,script){
   list(v.tts,['beatId','voiceId','sha256'],'beatId',dialogue,x=>assetId(x.voiceId)&&hash(x.sha256));
 }
 export function validStoryRequest(p,type){
+ if(type===storyTypes[4])return characterRequest(p);
  if(p&&Object.hasOwn(p,'references')){
   const {references,...rest}=p;
   return type!==storyTypes[1]&&validStoryReferences(references)&&references.every(x=>x.id!==rest.storyId)&&
@@ -75,4 +77,16 @@ const derivedStory=v=>exact(v,['schemaVersion','projectId','title','intent','des
 
 export const validStoryReferences=refs=>Array.isArray(refs)&&refs.length>=1&&refs.length<=16&&
  new Set(refs.map(r=>r?.id)).size===refs.length&&refs.every(r=>exact(r,['id','revision','officialRequestId','kind'])&&
-  ['story','chapter','dialogue'].includes(r.kind)&&designPin({id:r.id,revision:r.revision,officialRequestId:r.officialRequestId}));
+  ['story','chapter','dialogue','character-overview','character-plan'].includes(r.kind)&&designPin({id:r.id,revision:r.revision,officialRequestId:r.officialRequestId}));
+
+export const characterRoot='cinematics/character-designs';
+export const validCharacterRecord=v=>exact(v,['kind','category','base','sourceNpcId'])&&
+ (v.sourceNpcId===null||storyNpcId(v.sourceNpcId))&&
+ (v.kind==='overview'?v.category===null&&v.base===null:v.kind==='plan'&&text(v.category,100)&&designPin(v.base));
+function characterRequest(v){
+ return exact(v,['schemaVersion','projectId','action','title','intent','category','source','sourceNpcId'])&&
+ v.schemaVersion===storySchemas[4]&&v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&
+ (v.sourceNpcId===null||storyNpcId(v.sourceNpcId))&&
+ (v.action==='generate'?v.source===null&&v.category===null:v.action==='regenerate'?
+  designPin(v.source)&&v.category===null:v.action==='plan'&&designPin(v.source)&&text(v.category,100)&&v.sourceNpcId===null);
+}
