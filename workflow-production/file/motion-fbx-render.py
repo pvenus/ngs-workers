@@ -1,4 +1,4 @@
-"""Render one binary FBX clip from eight orthographic cameras for the file worker."""
+"""Retarget one FBX clip to the private Walk · Unlit guide and render eight views."""
 import math
 import os
 import re
@@ -11,13 +11,15 @@ import tempfile
 import zlib
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
+from bpy_extras.object_utils import world_to_camera_view
 
 MAX_INPUT = 768 * 1024
 MAX_CLIP = 2 * 1024 * 1024
 MAX_DECOMPRESSED = 24 * 1024 * 1024
 MAX_SECONDS = 10
-SIZE = 512
+FPS = 24
+SIZE = 432
 DIRECTIONS = ('n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw')
 FBX_MAGIC = b'Kaydara FBX Binary  \x00\x1a\x00'
 FFMPEG = '/opt/homebrew/bin/ffmpeg'
@@ -119,7 +121,7 @@ def read_motion(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     # This importer otherwise reads even explicit absolute and parent-traversal
     # image paths with use_image_search=False. Input video references are never
-    # needed: the scene uses only a neutral single-color material.
+    # needed: the independent guide supplies the entire rendered appearance.
     from io_scene_fbx import import_fbx
     placeholder = bpy.data.images.new('motion-untextured', width=1, height=1)
     read_texture = import_fbx.blen_read_texture_image
@@ -160,13 +162,12 @@ def read_motion(path):
             'FBX_CLIP_TIMING')
     seconds = (end - start) / source_fps
     require(0 < seconds <= MAX_SECONDS, 'FBX_CLIP_TOO_LONG')
-    fps = min(30, max(1, round(source_fps)))
-    count = min(240, 10 * fps, max(2, round(seconds * fps) + 1))
-    require(count / fps <= MAX_SECONDS, 'FBX_CLIP_TIMING')
+    count = min(240, FPS * MAX_SECONDS, max(2, round(seconds * FPS) + 1))
+    require(count / FPS <= MAX_SECONDS, 'FBX_CLIP_TIMING')
     require(sum(len(m.data.vertices) for m in meshes) <= 120000 and
             sum(len(m.data.polygons) for m in meshes) <= 160000, 'FBX_MESH_LIMIT')
     frames = [start + (end-start)*i/(count-1) for i in range(count)]
-    return scene, rig, meshes, fps, frames
+    return scene, rig, frames
 
 
 def pose(scene, frame):
@@ -174,192 +175,181 @@ def pose(scene, frame):
     scene.frame_set(whole, subframe=frame-whole)
 
 
-def bone_label(bone):
-    return re.sub(r'[^a-z0-9]', '', bone.name.lower().rsplit(':', 1)[-1])
+def normalized(name):
+    return re.sub(r'[^a-z0-9]', '', name.lower().rsplit(':', 1)[-1])
 
 
-def visible_bones(rig):
+def bindings(rig):
+    # Mixamo and the guide's native humanoid names use the same target rig.
+    names = {}
     for bone in rig.pose.bones:
-        name = bone_label(bone)
-        if name.endswith('end') or name.startswith(('ik', 'target', 'pole')):
-            continue
-        if bone.parent is None and bone.children and name in ('root', 'armature', 'rootmotion'):
-            continue
-        yield bone
+        names.setdefault(normalized(bone.name), []).append(bone)
+    aliases = {
+        'pelvis': ('Hips', 'Pelvis'), 'spine_01': ('Spine', 'Spine01'),
+        'spine_02': ('Spine1', 'Spine02'), 'spine_03': ('Spine2', 'Spine03'),
+        'neck_01': ('Neck', 'Neck01'), 'Head': ('Head',),
+    }
+    optional = {'spine_02', 'spine_03'}
+    for side, src in (('l','Left'), ('r','Right')):
+        for dst,label in (('clavicle','Shoulder'), ('upperarm','Arm'), ('lowerarm','ForeArm'),
+                          ('hand','Hand'), ('thigh','UpLeg'), ('calf','Leg'), ('foot','Foot'), ('ball','ToeBase')):
+            key = f'{dst}_{side}'
+            aliases[key] = (src+label, key, label+src)
+            if dst in ('clavicle','ball'):
+                optional.add(key)
+        for name in ('thumb','index','middle','ring','pinky'):
+            for i in range(1,4):
+                key = f'{name}_{i:02d}_{side}'
+                aliases[key] = (f'{src}Hand{name.title()}{i}', key)
+                optional.add(key)
+    result = {}
+    for key, candidates in aliases.items():
+        for candidate in candidates:
+            matches = names.get(normalized(candidate))
+            if matches is not None:
+                require(len(matches)==1, 'FBX_HUMANOID_BONE_AMBIGUOUS')
+                result[key] = matches[0]
+                break
+        else:
+            require(key in optional, 'FBX_HUMANOID_RIG_UNSUPPORTED')
+    require(len({bone.name for bone in result.values()})==len(result), 'FBX_HUMANOID_BONE_AMBIGUOUS')
+    return result
 
 
-def points(scene, rig, meshes, frame):
-    pose(scene, frame)
-    if meshes:
-        deps = bpy.context.evaluated_depsgraph_get()
-        for m in meshes:
-            evaluated = m.evaluated_get(deps)
-            for corner in evaluated.bound_box:
-                yield evaluated.matrix_world @ Vector(corner)
-    else:
-        for bone in visible_bones(rig):
-            yield rig.matrix_world @ bone.head
-            yield rig.matrix_world @ bone.tail
+def sample(scene, rig, frames):
+    select = bindings(rig)
+    pose(scene, frames[0])
+    rest = {name:rig.matrix_world @ bone.bone.matrix_local for name,bone in select.items()}
+    rotations = {name:mat.to_quaternion().inverted() for name,mat in rest.items()}
+    left, right = rest['foot_l'].translation, rest['foot_r'].translation
+    hip_height = rest['pelvis'].translation.z - (left.z+right.z)/2
+    require(math.isfinite(hip_height) and hip_height>1e-5, 'FBX_INVALID_GEOMETRY')
+    result = []
+    for f in frames:
+        pose(scene, f)
+        matrices = {name:rig.matrix_world @ bone.matrix for name,bone in select.items()}
+        require(all(math.isfinite(v) and abs(v)<=100000 for m in matrices.values()
+                    for row in m for v in row),'FBX_INVALID_GEOMETRY')
+        root = matrices['pelvis'].translation-rest['pelvis'].translation
+        result.append((root, {name:m.to_quaternion() @ rotations[name] for name,m in matrices.items()}))
+    return result,hip_height
 
 
-def framing(scene, rig, meshes, frames):
-    low = Vector((math.inf,)*3)
-    high = Vector((-math.inf,)*3)
-    for frame in frames:
-        for p in points(scene, rig, meshes, frame):
-            require(all(map(math.isfinite, p)) and all(abs(v) <= 100000 for v in p),
-                    'FBX_INVALID_GEOMETRY')
-            for idx, val in enumerate(p):
-                low[idx] = min(low[idx], val)
-                high[idx] = max(high[idx], val)
-    diameter = (high-low).length
-    require(math.isfinite(diameter) and diameter > 1e-5, 'FBX_INVALID_GEOMETRY')
-    return (low + high) / 2, diameter
+def retarget(guide, samples, hip_height):
+    bpy.ops.wm.open_mainfile(filepath=str(guide),load_ui=False)
+    scene = bpy.context.scene
+    rigs = [o for o in scene.objects if o.type=='ARMATURE']
+    body = scene.objects.get('Mannequin')
+    require(len(rigs)==1 and body is not None and len(scene.objects)==5 and
+            all(scene.objects.get(x) is not None for x in ('GuideNose','GuideEyeL','GuideEyeR')),
+            'FBX_GUIDE_STRUCTURE')
+    rig = rigs[0]
+    require(rig.matrix_world==Matrix.Identity(4) and not bpy.data.libraries, 'FBX_GUIDE_STRUCTURE')
+    rig.animation_data_clear()
+    rest = {p.name:p.bone.matrix_local.copy() for p in rig.pose.bones}
+    target_hip = rest['pelvis'].translation
+    scale = target_hip.z/hip_height
+    require(math.isfinite(scale) and 0<scale<100000, 'FBX_INVALID_GEOMETRY')
+    def depth(b):
+        d = 0
+        while b.parent:
+            d += 1
+            b = b.parent
+        return d
+    order = sorted(rig.pose.bones,key=depth)
+    prior = {}
+    for i,(root, delta) in enumerate(samples,1):
+        scene.frame_set(i)
+        solved = {}
+        for b in order:
+            r = rest[b.name]
+            base = solved[b.parent.name] @ rest[b.parent.name].inverted() @ r if b.parent else r
+            if b.name not in delta:
+                solved[b.name] = base
+                continue
+            p = target_hip+root*scale if b.name=='pelvis' else base.translation
+            q = delta[b.name] @ r.to_quaternion()
+            solved[b.name] = Matrix.LocRotScale(p,q,None)
+            loc,rot,_ = (base.inverted() @ solved[b.name]).decompose()
+            if b.name in prior:
+                rot.make_compatible(prior[b.name])
+            prior[b.name] = rot.copy()
+            b.rotation_mode = 'QUATERNION'
+            b.rotation_quaternion = rot
+            if b.name=='pelvis':
+                b.location = loc
+                b.keyframe_insert('location',frame=i,group=b.name)
+            b.keyframe_insert('rotation_quaternion',frame=i,group=b.name)
+    # Ground the complete clip once, never individual frames or directions.
+    def bbox(obj,frame):
+        scene.frame_set(frame)
+        e = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        return [e.matrix_world @ Vector(p) for p in e.bound_box]
+    points = [p for f in range(1,len(samples)+1) for p in bbox(body,f)]
+    require(all(math.isfinite(v) for p in points for v in p),'FBX_INVALID_GEOMETRY')
+    rig.location.z -= min(p.z for p in points)
+    scene.frame_start,scene.frame_end = 1,len(samples)
+    scene.render.fps,scene.render.fps_base = FPS,1
+    return scene, body, bbox
 
 
-def configure(scene, meshes, diameter):
-    for obj in list(scene.objects):
-        obj.hide_render = obj not in meshes
-    for obj in meshes:
-        obj.color = (0.65, 0.65, 0.65, 1)
-        for polygon in obj.data.polygons:
-            polygon.use_smooth = True
-    # Workbench never evaluates imported material nodes, images, light or cameras.
-    scene.render.engine = 'BLENDER_WORKBENCH'
+def configure(scene):
+    render = scene.render
+    render.engine = 'BLENDER_WORKBENCH'
+    scene.display.render_aa = 'FXAA'
     shade = scene.display.shading
-    shade.light = 'STUDIO'
-    shade.studiolight_rotate_z = 0
-    shade.color_type = 'OBJECT'
-    shade.show_shadows = False
-    shade.show_cavity = True
-    shade.cavity_type = 'BOTH'
-    shade.show_object_outline = True
+    shade.light = 'FLAT'
+    shade.color_type = 'MATERIAL'
+    shade.show_shadows = shade.show_cavity = shade.show_specular_highlight = shade.show_object_outline = False
     shade.background_type = 'WORLD'
-    scene.world = bpy.data.worlds.new('Motion background')
-    scene.world.color = (0.035, 0.035, 0.035)
+    scene.world = bpy.data.worlds.new('Walk Flat Backdrop')
+    scene.world.color = (.791,.838,.88)
     scene.view_settings.view_transform = 'Standard'
-    scene.render.film_transparent = False
-    scene.render.resolution_x = scene.render.resolution_y = SIZE
-    scene.render.resolution_percentage = 100
-    scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1
-    scene.render.image_settings.file_format = 'PNG'
-    scene.render.image_settings.color_mode = 'RGB'
-    scene.render.image_settings.color_depth = '8'
-    scene.render.image_settings.compression = 10
-    cam = bpy.data.objects.new('Motion camera', bpy.data.cameras.new('Motion camera'))
+    scene.view_settings.look = 'None'
+    render.film_transparent = True
+    render.resolution_x = render.resolution_y = SIZE
+    render.resolution_percentage = 100
+    render.pixel_aspect_x = render.pixel_aspect_y = 1
+    render.image_settings.file_format = 'PNG'
+    render.image_settings.color_mode = 'RGBA'
+    render.image_settings.color_depth = '8'
+    render.image_settings.compression = 10
+    render.threads_mode,render.threads = 'FIXED',4
+    cam = bpy.data.objects.new('Walk Unlit Camera', bpy.data.cameras.new('Walk Unlit Camera'))
     scene.collection.objects.link(cam)
     scene.camera = cam
     cam.data.type = 'ORTHO'
-    # One scale for all views/frames avoids per-direction or per-frame pulsing.
-    cam.data.ortho_scale = diameter * 1.18
-    cam.data.clip_start = max(1e-5, diameter * 0.01)
-    cam.data.clip_end = diameter * 8
+    cam.data.ortho_scale = 3.2
     return cam
 
 
-def mannequin(scene, rig, diameter):
-    """Make armature-only motion readable without guessing a humanoid asset."""
-    bones = list(visible_bones(rig))
-    by_name = {bone_label(b): b for b in bones}
-    pelvis = next((b for n,b in by_name.items() if n.startswith(('pelvis', 'hips'))), None)
-    neck = next((b for n,b in by_name.items() if n.startswith('neck')), None)
-    head = next((b for n,b in by_name.items() if n.startswith('head')), None)
-    humanoid = pelvis is not None and neck is not None
-    items = []
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10)
-    template = bpy.context.object
-    unit = template.data
-    for face in unit.polygons:
-        face.use_smooth = True
-
-    def orb(color):
-        o = bpy.data.objects.new('Motion mannequin', unit)
-        o.color = color
-        scene.collection.objects.link(o)
-        return o
-
-    torso_color = (0.37, 0.48, 0.54, 1)
-    limb_color = (0.52, 0.6, 0.63, 1)
-    end_color = (0.74, 0.77, 0.78, 1)
-    leg_color = (0.26, 0.33, 0.40, 1)
-    for bone in bones:
-        name = bone_label(bone)
-        if humanoid and (name.startswith(('pelvis','hips','spine','clavicle','neck','head',
-                'thumb','index','middle','ring','pinky','little','ball','toe'))):
-            continue
-        if 'thigh' in name or 'upleg' in name:
-            radius, color = 0.045, leg_color
-        elif any(n in name for n in ('calf','leg','shin')):
-            radius, color = 0.034, leg_color
-        elif any(n in name for n in ('foot','ankle')):
-            radius, color = 0.031, leg_color
-        elif 'arm' in name:
-            radius, color = 0.030, limb_color
-        elif 'hand' in name:
-            radius, color = 0.027, end_color
-        elif 'head' in name:
-            radius, color = 0.058, end_color
-        else:
-            radius, color = 0.029, torso_color
-        items.append((bone, orb(color), diameter * radius))
-    require(bool(items) or humanoid, 'FBX_INVALID_GEOMETRY')
-    if humanoid:
-        body, hip, skull = orb(torso_color), orb(leg_color), orb(end_color)
-        nose = orb((0.56, 0.62, 0.66, 1))
-        anchor = head if head is not None else neck
-        rest_rotation = (rig.matrix_world @ anchor.matrix).to_quaternion()
-    bpy.data.objects.remove(template, do_unlink=True)
-
-    def aim(obj, a, b, width, depth=None, along=0.62):
-        axis = b-a
-        obj.location = (a+b) / 2
-        obj.rotation_mode = 'QUATERNION'
-        if axis.length > 1e-8:
-            obj.rotation_quaternion = axis.to_track_quat('Z', 'Y')
-        obj.scale = (width, width if depth is None else depth, max(axis.length * along, width))
-
-    def update():
-        world = rig.matrix_world
-        for bone, obj, radius in items:
-            aim(obj, world @ bone.head, world @ bone.tail, radius)
-        if humanoid:
-            a, b = world @ pelvis.head, world @ neck.head
-            aim(body, a.lerp(b, .12), b, diameter*.112, diameter*.065)
-            aim(hip, a, a.lerp(b, .27), diameter*.084, diameter*.058)
-            h = world @ (head.head if head is not None else neck.tail)
-            rotation = (world @ anchor.matrix).to_quaternion() @ rest_rotation.inverted()
-            skull.location = h + rotation @ Vector((0,0,diameter*.045))
-            skull.rotation_mode = 'QUATERNION'
-            skull.rotation_quaternion = rotation
-            skull.scale = tuple(diameter*r for r in (.063,.054,.076))
-            # A neutral nose silhouette makes the front/back readable without
-            # inventing features, textures, or outfit from the input clip.
-            nose.location = skull.location + rotation @ Vector((0,-diameter*.052,0))
-            nose.rotation_mode = 'QUATERNION'
-            nose.rotation_quaternion = rotation
-            nose.scale = tuple(diameter*r for r in (.017,.028,.020))
-    return update
-
-
-def render_scene(scene, camera, center, diameter, fps, frames, output, update):
+def render_scene(scene, body, bbox, count, output):
     render = scene.render
-    # Pin media parameters. PNGs are discarded immediately after encoding a view.
+    camera = configure(scene)
+    center = Vector((0,0,.86))
+    frames = range(1,count+1)
     for i, direction in enumerate(DIRECTIONS):
         angle = i * math.pi / 4
-        camera.location = center + diameter * 2.6 * Vector((-math.sin(angle), math.cos(angle), 0.27))
+        camera.location = center + Vector((-math.sin(angle)*7.5, math.cos(angle)*7.5, 2.3))
         camera.rotation_euler = (center-camera.location).to_track_quat('-Z', 'Y').to_euler()
+        # The approved camera is fixed; fail rather than publish a cropped clip.
+        for frame in frames:
+            for point in bbox(body,frame):
+                uv = world_to_camera_view(scene,camera,point)
+                require(.02<uv.x<.98 and .02<uv.y<.98,'FBX_GUIDE_OUT_OF_FRAME')
         with tempfile.TemporaryDirectory(prefix='motion-view-', dir=output) as folder:
             root = Path(folder)
             for index, frame in enumerate(frames):
                 pose(scene, frame)
-                update()
                 render.filepath = str(root / f'{index:04d}.png')
                 bpy.ops.render.render(write_still=True)
             try:
                 result = subprocess.run([FFMPEG, '-nostdin', '-hide_banner', '-loglevel', 'error',
-                    '-framerate', str(fps), '-i', str(root / '%04d.png'), '-an', '-frames:v',
+                    '-framerate', str(FPS), '-i', str(root / '%04d.png'), '-filter_complex',
+                    'color=c=0xE6EDF1:s=768x432:r=24[bg];[bg][0:v]overlay=168:0:shortest=1:format=auto,format=yuv420p',
+                    '-an', '-frames:v',
                     str(len(frames)), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
-                    '-crf', '23', '-maxrate', '1000k', '-bufsize', '1000k', '-threads', '2',
+                    '-crf', '20', '-maxrate', '1000k', '-bufsize', '1000k', '-threads', '2',
                     '-movflags', '+faststart', '-metadata', 'comment=motion-preset-'+direction,
                     str(root / 'clip.mp4')], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.PIPE, check=False)
@@ -373,17 +363,15 @@ def render_scene(scene, camera, center, diameter, fps, frames, output, update):
 
 def main():
     args = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
-    require(len(args) == 2, 'FBX_RENDER_ARGUMENTS')
-    source, output = map(Path, args)
+    require(len(args) == 3, 'FBX_RENDER_ARGUMENTS')
+    source, output, guide = map(Path, args)
     require(output.is_dir() and not output.is_symlink() and not any(output.iterdir()),
             'FBX_OUTPUT_NOT_EMPTY')
     inspect_binary(source)
-    scene, rig, meshes, fps, frames = read_motion(source)
-    center, diameter = framing(scene, rig, meshes, frames)
-    camera = configure(scene, meshes, diameter)
-    pose(scene, frames[0])
-    update = (lambda: None) if meshes else mannequin(scene, rig, diameter)
-    render_scene(scene, camera, center, diameter, fps, frames, output, update)
+    scene, rig, frames = read_motion(source)
+    samples, hip_height = sample(scene,rig,frames)
+    scene,body,bbox = retarget(guide,samples,hip_height)
+    render_scene(scene,body,bbox,len(samples),output)
 
 
 if __name__ == '__main__':

@@ -1,11 +1,11 @@
 import {DatabaseSync} from 'node:sqlite';
 import {constants} from 'node:fs';
-import {access,mkdtemp,mkdir,writeFile,readFile,stat,rm} from 'node:fs/promises';
+import {access,mkdtemp,mkdir,writeFile,readFile,stat,rm,open} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {homedir,tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {retrySqliteBusy} from './sqlite-busy-retry.mjs';
 import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql,markWorkflowTaskFailed} from './workflow-ready.mjs';
@@ -20,18 +20,34 @@ const directions=['n','ne','e','se','s','sw','w','nw'];
 const maxClip=2*1024*1024;
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const fail=code=>Error(code);
+const guidePath=join(homedir(),'Workspaces','Workers','data','motion-preset-guide','walk-unlit.blend');
+const guideSha='38b5da003b6fe17ebc22679919c73ada1244e8ad0fc89dd25485cb99d6738f2f';
+async function verifiedGuide(){
+ const file=await open(guidePath,constants.O_RDONLY|constants.O_NOFOLLOW);
+ try{
+  const st=await file.stat();
+  if(!st.isFile()||st.uid!==process.getuid()||st.mode&0o077||st.nlink!==1||st.size<1||st.size>2*1024*1024)
+   throw fail('MOTION_FBX_GUIDE_INVALID');
+  const bytes=await file.readFile();
+  if(bytes.length!==st.size||digest(bytes)!==guideSha)throw fail('MOTION_FBX_GUIDE_CHANGED');
+  return bytes;
+ }finally{await file.close();}
+}
 export async function motionFbxRuntimeReady(){
- try{await Promise.all([access(blender,constants.X_OK),access(ffmpeg,constants.X_OK),access(renderer,constants.R_OK)]);return true;}
+ try{await Promise.all([access(blender,constants.X_OK),access(ffmpeg,constants.X_OK),access(renderer,constants.R_OK),verifiedGuide()]);return true;}
  catch{return false;}
 }
 async function renderMotion({bytes,signal}){
  const scratch=await mkdtemp(join(tmpdir(),'ngs-motion-fbx-'));
  try{
-  const input=join(scratch,'motion.fbx'),output=join(scratch,'output');
+  const input=join(scratch,'motion.fbx'),output=join(scratch,'output'),guide=join(scratch,'walk-unlit.blend');
   await mkdir(output,{mode:0o700});
-  await writeFile(input,bytes,{mode:0o600,flag:'wx'});
+  let template;
+  try{template=await verifiedGuide();}catch{throw fail('MOTION_FBX_GUIDE_UNAVAILABLE');}
+  await Promise.all([writeFile(input,bytes,{mode:0o600,flag:'wx'}),
+   writeFile(guide,template,{mode:0o600,flag:'wx'})]);
   try{await promisify(execFile)(blender,['-b','--factory-startup','--disable-autoexec','--python-exit-code','1',
-   '--python',renderer,'--',input,output],{signal,cwd:scratch,maxBuffer:4*1024*1024,
+   '--python',renderer,'--',input,output,guide],{signal,cwd:scratch,maxBuffer:4*1024*1024,
    env:{HOME:scratch,TMPDIR:scratch,PATH:'/opt/homebrew/bin:/usr/bin:/bin',LANG:'en_US.UTF-8'}});}
   catch(e){
    const error=String(e.stderr??'')+'\n'+String(e.stdout??'');
@@ -106,7 +122,7 @@ export async function runMotionFbx({dbPath,officialRequestId,taskId,pds,signal,r
    // PDS owns publication; never race its reserved save after a lost HTTP response.
    if(state()?.save_started_at!=null)return {state:'requires_reconciliation',taskId,code:'MOTION_FBX_PUBLICATION_UNCONFIRMED'};
    const code=/^MOTION_FBX_[A-Z0-9_]+$/u.test(error?.message??'')?error.message:'MOTION_FBX_EXECUTION_FAILED';
-   const terminal=/^MOTION_FBX_(?:PRESET_EXISTS|RENDER_FBX_(?:BINARY_REQUIRED|INPUT_SIZE|UNSUPPORTED_VERSION|INVALID_STRUCTURE|INVALID_PROPERTY|INVALID_ARRAY|TOO_COMPLEX|SINGLE_CLIP_REQUIRED|CLIP_TOO_LONG|CLIP_TIMING|ONE_ANIMATED_RIG_REQUIRED|RIG_BONE_LIMIT|MESH_LIMIT|INVALID_GEOMETRY|IMPORT_FAILED))$/u.test(code);
+   const terminal=/^MOTION_FBX_(?:PRESET_EXISTS|RENDER_FBX_(?:BINARY_REQUIRED|INPUT_SIZE|UNSUPPORTED_VERSION|INVALID_STRUCTURE|INVALID_PROPERTY|INVALID_ARRAY|TOO_COMPLEX|SINGLE_CLIP_REQUIRED|CLIP_TOO_LONG|CLIP_TIMING|ONE_ANIMATED_RIG_REQUIRED|RIG_BONE_LIMIT|MESH_LIMIT|INVALID_GEOMETRY|IMPORT_FAILED|HUMANOID_RIG_UNSUPPORTED|HUMANOID_BONE_AMBIGUOUS|GUIDE_OUT_OF_FRAME))$/u.test(code);
    await retrySqliteBusy(()=>terminal?db.prepare(`UPDATE workflow_tasks SET status='failed',retry_count=3,updated_at=?
     WHERE official_request_id=? AND task_id=? AND updated_at=? AND worker_type='file' AND status='running'
     AND result_ref IS NULL AND save_started_at IS NULL`).run(Math.max(Date.now(),selected.claim.claimStamp+1),officialRequestId,taskId,selected.claim.claimStamp):
