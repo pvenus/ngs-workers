@@ -14,9 +14,9 @@ import {validateWavWithDuration} from './audio-wav.mjs';
 const WORKER='audio';
 // The request already admitted before exact-sample VoiceDesign must not reach
 // the new engine or starve fresher work. Planner owns terminal acknowledgement.
-const retiredVoiceReason='WORKFLOW_TTS_VOICE_SAMPLE_REQUIRED';
+const retiredVoiceReason='WORKFLOW_TTS_VOICE_MODEL_AND_SAMPLE_REQUIRED';
 const retiredVoicePayload=`CASE WHEN r.schema_version='${ttsSchema[ttsVoiceType]}' AND json_valid(r.payload)
- THEN (json_type(r.payload,'$.referenceText') IS NULL OR json_type(r.payload,'$.npcId') IS NOT NULL) ELSE 0 END`;
+ THEN (json_type(r.payload,'$.model') IS NULL OR json_type(r.payload,'$.referenceText') IS NULL OR json_type(r.payload,'$.npcId') IS NOT NULL) ELSE 0 END`;
 const taskPattern=/^workflow\.task\.[a-f0-9]{64}$/u;
 const requestPattern=/^request\.official\.[a-f0-9]{64}$/u;
 const shaPattern=/^[a-f0-9]{64}$/u;
@@ -139,9 +139,9 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     let args,cue;
     if(voice){
      const source=await pds.readTtsVoice(claim,{signal});
-     check(exact(source,['title','voiceDirection','referenceText'])&&source.title===found.payload.label&&
+     check(exact(source,['title','voiceDirection','referenceText','model'])&&source.model===found.payload.model&&source.title===found.payload.label&&
       source.voiceDirection===found.payload.voiceDirection&&source.referenceText===found.payload.referenceText,code);
-     args={language:'ko',text:source.referenceText,instruct:source.voiceDirection};
+     args={language:'ko',model:source.model,text:source.referenceText,instruct:source.voiceDirection};
      code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
     }
     else{

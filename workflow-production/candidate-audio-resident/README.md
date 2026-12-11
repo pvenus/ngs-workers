@@ -150,14 +150,21 @@ silent/non-finite/grossly overloaded output, and never sends a temporary file
 name to PDS. All other audio ports remain independent.
 
 ### TTS model lanes
-The existing formal `tts_voice_generate` task renders a short clean Korean
-transcript with pinned local Qwen3-TTS 1.7B VoiceDesign (8-bit). A voice
-request carries only its title and voice direction, never an NPC or Actor
-selection. The worker reads the server's Korean seed transcript and passes
-it and the direction to the cue composer. It publishes the real clean
-transcript, distinct tagged cues and WAV without an NPC planning digest.
-The worker ignores unstarted legacy voice tasks that still carry the old
-NPC binding and leaves terminal acknowledgement to Planner.
+The formal `tts_voice_generate` task requires one model (`qwen3-tts` or
+`voxcpm2`). It sends the exact caller-supplied Korean transcript and merged
+voice direction to the selected offline adapter, without a composer or
+fallback. PDS binds the choice and publishes it with the reference WAV. The
+worker does not start previous queued jobs that lack the required choice;
+Planner owns terminal acknowledgement. Already published voices stay usable.
+
+The VoxCPM2 runtime uses MLX Audio 0.6.8 and `mlx-community/VoxCPM2-bf16`
+at revision `a7fb80d9056983135a54ca3f71fcc5a637ccddf5`. Verify the weights
+before provisioning `~/Workspaces/Workers/runtime/voxcpm2-voice-design`
+(private 0700 directory, actual files under `model/`, isolated `.venv`,
+`verified.offline` containing the revision and newline):
+- model-00001.safetensors: `676b05649d915e63f2291a0b091bd72250785b2448fe14ec81f3566cf5f47950`
+- model-00002.safetensors: `adddb9b85026763751beb20ba050aa46ef19b6b55cf6cb6a8c44ac8b06ec5cff`
+
 `tts_dialogue_generate` separately uses pinned
 Drama 3 and the published voice WAV/transcript. These lanes become available
 independently from their respective owner-provisioned offline runtimes.

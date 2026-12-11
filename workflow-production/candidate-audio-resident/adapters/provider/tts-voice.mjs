@@ -12,6 +12,28 @@ const weights={'codec.safetensors':1572080341,'model-00001.safetensors':43246253
 const runtime=join(homedir(),'Workspaces/Workers/runtime/drama3-tts-voice-design');
 const qwenRuntime=join(homedir(),'Workspaces/Workers/runtime/qwen3-tts-voice-design');
 const qwenConfigSha='b91c47798e77e259e6b86987e48d7a5eca8e703205e00afb63fe08ec5251f983';
+const voxRuntime=join(homedir(),'Workspaces/Workers/runtime/voxcpm2-voice-design');
+const voxRevision='a7fb80d9056983135a54ca3f71fcc5a637ccddf5';
+const voxConfigSha='cf9f7d2b880e63720b6d886319b0d6ab14182bcf2939915fdf3aad12d60bc071';
+const voxFiles={'config.json':5210,'model-00001.safetensors':4286190791,'model-00002.safetensors':669068875,
+ 'model.safetensors.index.json':67424,'special_tokens_map.json':1632,'tokenizer.json':3676772,'tokenizer_config.json':4952};
+
+export function availableVoxTtsVoiceRuntime(root=voxRuntime){
+ if(process.platform!=='darwin'||process.arch!=='arm64')return null;
+ try{
+  const st=lstatSync(root),model=join(root,'model'),marker=join(root,'verified.offline');
+  if(!st.isDirectory()||st.uid!==process.getuid()||(st.mode&0o077)!==0||realpathSync(root)!==root||
+     realpathSync(model)!==model)return null;
+  const safe=(f,size)=>{const e=lstatSync(f);return e.isFile()&&e.uid===process.getuid()&&
+   (e.mode&0o022)===0&&realpathSync(f)===f&&e.size===size;};
+  if(!safe(marker,voxRevision.length+1)||readFileSync(marker,'utf8')!==voxRevision+'\n')return null;
+  for(const [name,size] of Object.entries(voxFiles))if(!safe(join(model,name),size))return null;
+  if(createHash('sha256').update(readFileSync(join(model,'config.json'))).digest('hex')!==voxConfigSha)return null;
+  accessSync(join(root,'.venv/bin/python'),constants.X_OK);
+  return root;
+ }catch{return null;}
+}
+
 const qwenWeights={'model.safetensors':2393308931,'speech_tokenizer/model.safetensors':682293092};
 
 export function availableQwenTtsVoiceRuntime(root=qwenRuntime){
@@ -59,13 +81,14 @@ export function ttsVoiceFailure(error,stderr){
    error?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?'AUDIO_TTS_OUTPUT_LIMIT':'AUDIO_TTS_PROVIDER_FAILED';
  return Error(code);
 }
-function adapter(dialogue,qwenRoot){
+function adapter(dialogue,qwenRoot,voxRoot){
  return (input,{signal}={})=>new Promise((resolve,reject)=>{
-  const homeRuntime=dialogue?availableTtsDialogueRuntime():availableQwenTtsVoiceRuntime(qwenRoot);
+  const homeRuntime=dialogue?availableTtsDialogueRuntime():input.model==='qwen3-tts'?availableQwenTtsVoiceRuntime(qwenRoot):
+   input.model==='voxcpm2'?availableVoxTtsVoiceRuntime(voxRoot):null;
   if(!homeRuntime){reject(Error('AUDIO_TTS_PROVIDER_UNAVAILABLE'));return;}
   const body=Buffer.from(JSON.stringify(dialogue?{language:input.language,taggedText:input.taggedText,referenceText:input.referenceText,referenceBase64:input.referenceWav.toString('base64')}:input));
   if(body.length>(dialogue?5690000:16384)){reject(Error('AUDIO_TTS_INPUT_INVALID'));return;}
-  const child=execFile(join(runtime,'.venv/bin/python'),['-I','-B',runner,homeRuntime],{
+  const child=execFile(join(homeRuntime,'.venv/bin/python'),['-I','-B',runner,homeRuntime],{
    signal,cwd:homeRuntime,timeout:180000,maxBuffer:4*1024*1024,encoding:'buffer',
    env:{HOME:homedir(),PATH:'/opt/homebrew/bin:/usr/bin:/bin',LANG:'en_US.UTF-8',HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'},
   },(error,wav,stderr)=>error?reject(ttsVoiceFailure(error,stderr)):resolve({wav}));
@@ -74,5 +97,5 @@ function adapter(dialogue,qwenRoot){
  });
 }
 
-export const createTtsVoiceAdapter=({root}={})=>adapter(false,root);
+export const createTtsVoiceAdapter=({root,voxRoot}={})=>adapter(false,root,voxRoot);
 export const createTtsDialogueAdapter=()=>adapter(true);

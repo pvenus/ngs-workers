@@ -438,7 +438,8 @@ test('formal voice uses the exact submitted multiline sample and publishes witho
  const {db,dbPath}=fixture(t);
  const requestType='audio.tts.voice.generate',schemaVersion='ngs.audio-tts-voice.v1',projectId='binari';
  const label='노년 음색',voiceDirection='낮고 쇤 목소리',referenceText='괜찮다.\n내가 먼저 가마?';
- const payload={schemaVersion,projectId,label,referenceText,voiceDirection},officialRequestId='request.official.'+sha('independent-voice');
+ const model='voxcpm2';
+ const payload={schemaVersion,projectId,label,referenceText,voiceDirection,model},officialRequestId='request.official.'+sha('independent-voice');
  const row={officialRequestId,registeredAt:1000,projectId,requestType,schemaVersion,payload,payloadSha256:sha(canonical(payload)),status:'registered'};
  const plan=buildTtsPlan(row),[task]=plan.tasks,taskId=task.id;
  const stage=(id,taskId,wire,registeredAt,stamp)=>{
@@ -450,7 +451,7 @@ test('formal voice uses the exact submitted multiline sample and publishes witho
  stage(officialRequestId,taskId,plan.payload,row.registeredAt,Date.now());
  const legacyId='request.official.'+sha('obsolete-before-independent-voice'),
   legacyTask='workflow.task.'+sha(canonical([legacyId,task.key]));
- stage(legacyId,legacyTask,canonical({schemaVersion,projectId,label,voiceDirection}),row.registeredAt-1,Date.now()-900000);
+ stage(legacyId,legacyTask,canonical({schemaVersion,projectId,label,referenceText,voiceDirection}),row.registeredAt-1,Date.now()-900000);
  const legacyState=()=>db.prepare('SELECT status,retry_count,updated_at,result_ref FROM workflow_tasks WHERE task_id=?').get(legacyTask);
  for(const status of ['pending','failed']){
   db.prepare('UPDATE workflow_tasks SET status=? WHERE task_id=?').run(status,legacyTask);
@@ -459,7 +460,7 @@ test('formal voice uses the exact submitted multiline sample and publishes witho
   const shouldNotRun=async()=>{throw Error('unexpected legacy provider call');};
   assert.deepEqual(await runAudioFromPath({dbPath,taskId:legacyTask,officialRequestId:legacyId,
    pds:{readTtsVoice:shouldNotRun,publishTts:shouldNotRun},adapters:{ttsVoice:shouldNotRun}}),
-   {state:'not_claimable',taskId:legacyTask,code:'WORKFLOW_TTS_VOICE_SAMPLE_REQUIRED'});
+   {state:'not_claimable',taskId:legacyTask,code:'WORKFLOW_TTS_VOICE_MODEL_AND_SAMPLE_REQUIRED'});
   assert.deepEqual(legacyState(),before);
  }
  const effects=[],voiceWav=wav(1);
@@ -470,7 +471,7 @@ test('formal voice uses the exact submitted multiline sample and publishes witho
    claimStamp:db.prepare('SELECT updated_at FROM workflow_tasks WHERE task_id=?').get(taskId).updated_at});
   if(path.endsWith('/voice/read')){
    effects.push('voice-read');assert.deepEqual(Object.keys(body),['claim']);
-   return {status:200,value:{title:label,voiceDirection,referenceText}};
+   return {status:200,value:{title:label,voiceDirection,referenceText,model}};
   }
   assert.match(path,/\/workflow-tts\/voice$/);effects.push('voice-publish');
   assert.deepEqual(Object.keys(body).sort(),['artifact','claim']);
@@ -479,10 +480,10 @@ test('formal voice uses the exact submitted multiline sample and publishes witho
  }});
  const result=await runAudioFromPath({dbPath,taskId,officialRequestId,pds,
   adapters:{ttsVoice:async args=>{
-   effects.push('qwen-voice-design');assert.deepEqual(args,{language:'ko',text:referenceText,instruct:voiceDirection});
+   effects.push('selected-voice-design');assert.deepEqual(args,{language:'ko',model,text:referenceText,instruct:voiceDirection});
    return {wav:voiceWav};
   }},
  });
- assert.deepEqual(effects,['voice-read','qwen-voice-design','voice-publish']);
+ assert.deepEqual(effects,['voice-read','selected-voice-design','voice-publish']);
  assert.deepEqual(result,{state:'handed_off',taskId,resultRef});
 });
