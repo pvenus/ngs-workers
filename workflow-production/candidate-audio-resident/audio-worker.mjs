@@ -137,7 +137,8 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
      const cues=await composeTts(Object.freeze(performance),{signal});
      code='AUDIO_TTS_CUES_INVALID';cancelled(signal);
      performanceScript=renderTtsPerformance(cues);
-     args={language:'ko',taggedText:performanceScript.taggedText};
+     args={language:'ko',text:performanceScript.spokenText,
+       instruct:'Fictional Korean game character. '+cues[0].cue+' '+found.payload.voiceDirection};
      code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
     }
     else{

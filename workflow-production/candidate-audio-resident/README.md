@@ -148,3 +148,11 @@ terminal completion at `canonical-files/binari/audio/effect/<officialRequestId>/
 The renderer applies bounded waveform gain and short edge fades, rejects
 silent/non-finite/grossly overloaded output, and never sends a temporary file
 name to PDS. All other audio ports remain independent.
+
+### TTS model lanes
+The existing formal `tts_voice_generate` task renders a short clean Korean
+transcript with pinned local Qwen3-TTS 1.7B VoiceDesign (8-bit). Its NPC
+planning digest, clean transcript, acting cues and artifact keep the same
+publication contract. `tts_dialogue_generate` separately uses pinned
+Drama 3 and the published voice WAV/transcript. These lanes become available
+independently from their respective owner-provisioned offline runtimes.

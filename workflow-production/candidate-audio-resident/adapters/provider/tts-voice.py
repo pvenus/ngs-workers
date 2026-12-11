@@ -1,4 +1,4 @@
-"""Synthesize a Codex-written Korean performance with the pinned local Drama 3."""
+"""Qwen VoiceDesign for a reference; Drama 3 for dialogue using that reference."""
 import contextlib
 import base64
 import tempfile
@@ -13,17 +13,23 @@ def main():
     root=Path(sys.argv[1])
     value=json.loads(sys.stdin.buffer.read(5690001))
     dialogue=type(value) is dict and set(value)=={'taggedText','language','referenceText','referenceBase64'}
-    if type(value) is not dict or (not dialogue and set(value)!={'taggedText','language'}) or value['language']!='ko':
+    design=type(value) is dict and set(value)=={'text','instruct','language'}
+    if not (dialogue or design) or value['language']!='ko':
         raise ValueError('AUDIO_TTS_INPUT_INVALID')
-    tagged=value['taggedText']
-    cue=re.compile(r"\[[A-Za-z][A-Za-z ,.'-]{0,94}[A-Za-z.]\] ")
+    cue=re.compile(r'(?<!\S)\[([A-Za-z]+(?:[ -][A-Za-z]+){0,3})\] ')
     if dialogue:
-        cue=re.compile(r'(?<!\S)\[([A-Za-z]+(?:[ -][A-Za-z]+){0,3})\] ')
-    if type(tagged) is not str or not 0<len(tagged.encode('utf-8'))<=(16384 if dialogue else 1800) or not (cue.search(tagged) if dialogue else cue.match(tagged)):
-        raise ValueError('AUDIO_TTS_INPUT_INVALID')
-    spoken=cue.sub('',tagged)
-    if not spoken or (dialogue and (re.search(r'[\[\]\x00-\x1f\x7f]',spoken) or any(len(t)>32 for t in cue.findall(tagged)))) or (not dialogue and (not re.fullmatch(r"[가-힣0-9 .,?!…·’'“”„「」]+",spoken) or not re.search(r'[가-힣]',spoken))):
-        raise ValueError('AUDIO_TTS_INPUT_INVALID')
+        tagged=value['taggedText']
+        if type(tagged) is not str or not 0<len(tagged.encode('utf-8'))<=16384 or not cue.search(tagged):
+            raise ValueError('AUDIO_TTS_INPUT_INVALID')
+        spoken=cue.sub('',tagged)
+        if not spoken or re.search(r'[\[\]\x00-\x1f\x7f]',spoken) or any(len(t)>32 for t in cue.findall(tagged)):
+            raise ValueError('AUDIO_TTS_INPUT_INVALID')
+    else:
+        spoken=value['text']; instruct=value['instruct']
+        if (type(spoken) is not str or not 0<len(spoken.encode('utf-8'))<=1100
+                or not re.fullmatch(r"[가-힣0-9 .,?!…·’'“”„「」]+",spoken) or not re.search('[가-힣]',spoken)
+                or type(instruct) is not str or not 0<len(instruct.encode('utf-8'))<=3500):
+            raise ValueError('AUDIO_TTS_INPUT_INVALID')
     model_dir=root/'model'
     if model_dir.is_symlink() or not (model_dir/'config.json').is_file():
         raise ValueError('AUDIO_TTS_MODEL_MISSING')
@@ -46,7 +52,13 @@ def main():
         if not 8000<=rate<=96000:raise ValueError('AUDIO_TTS_RATE_INVALID')
         output=[]
         total=0
-        for part in model.generate(text=tagged,max_tokens=660 if dialogue and len(cue.findall(tagged))>4 else 420,stream=False,**reference):
+        if design:
+            if getattr(model.config,'tts_model_type',None)!='voice_design':
+                raise ValueError('AUDIO_TTS_MODEL_MISMATCH')
+            parts=model.generate_voice_design(text=spoken,instruct=instruct,language='korean',max_tokens=500,stream=False)
+        else:
+            parts=model.generate(text=tagged,max_tokens=660 if len(cue.findall(tagged))>4 else 420,stream=False,**reference)
+        for part in parts:
             a=np.asarray(part.audio,dtype=np.float32).squeeze()
             if not a.size:continue
             total+=a.size

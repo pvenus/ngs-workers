@@ -1,5 +1,5 @@
 import {createTtsPerformanceComposer,createGuidedTtsDialogueComposer} from './tts-performance.mjs';
-import {availableTtsVoiceRuntime,createTtsVoiceAdapter,createTtsDialogueAdapter} from './adapters/provider/tts-voice.mjs';
+import {availableTtsDialogueRuntime,availableQwenTtsVoiceRuntime,createTtsVoiceAdapter,createTtsDialogueAdapter} from './adapters/provider/tts-voice.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {resolve,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -58,7 +58,10 @@ async function main(){
  assertDatabasePath(dbPath);
  const {loadAudioAdapters}=await import(pathToFileURL(modulePath).href);
  const configured=await loadAudioAdapters(configPath);
- const adapters=availableTtsVoiceRuntime()?{...configured,ttsVoice:createTtsVoiceAdapter(),ttsDialogue:createTtsDialogueAdapter(),[audioLifecycle]:configured[audioLifecycle]}:configured; // trusted deployment-owned module/config, never request-configurable
+ const adapters={...configured,
+  ...(availableQwenTtsVoiceRuntime()?{ttsVoice:createTtsVoiceAdapter()}:{}),
+  ...(availableTtsDialogueRuntime()?{ttsDialogue:createTtsDialogueAdapter()}:{}),
+  ...(configured[audioLifecycle]?{[audioLifecycle]:configured[audioLifecycle]}:{})}; // trusted deployment-owned module/config, never request-configurable
  const stop=new AbortController();
  process.once('SIGTERM',()=>stop.abort());process.once('SIGINT',()=>stop.abort());
  await residentAudio({dbPath,pds:audioPorts(),adapters,composeCaption:createCaptionComposer(),composeLyrics:createLyricsComposer(),composeTts:createTtsPerformanceComposer(),composeDialogue:createGuidedTtsDialogueComposer(),guidedDialogue:true,signal:stop.signal});
