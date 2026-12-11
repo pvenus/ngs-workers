@@ -92,7 +92,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    const characterContext=isCharacter?await pds.readStoryContext(claim,signal):null;
    if(isCharacter&&(!exact(characterContext,['priorCharacter','seedNpc'])||p.source&&!validStoryScript(characterContext.priorCharacter?.script)))
     throw Error('STORY_CLI_OUTPUT_INVALID');
-   const input=isCharacter?{...characterContext,title:p.title,intent:p.intent,category:p.category,designMode:p.action==='plan'?'character-plan':'character-overview'}:revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
+   const input=isCharacter?{...characterContext,title:p.title,intent:p.intent,designMode:p.action==='plan'?'character-plan':'character-overview'}:revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
    content=await render({...input,...(p.cast?{cast:p.cast}:{}),authoringGuide:guide},{signal});
    if(p.cast){
     if(!Array.isArray(content?.script?.roles)||!p.cast.every(r=>content.script.roles.some(role=>role?.id===r.id)))

@@ -34,5 +34,5 @@ For chapters reuse selected main-story role IDs and portray their concrete choic
 ## Character design documents
 
 For character-overview, produce one Markdown planning document (not story, portrait prompt, actor, or voice asset). In concise sections define identity and function, apparent and true motivations, contradiction or vulnerability, relationships, diction and verbal habits, and development arc. Use exactly one role in the response: the subject. Keep meaningful ambiguity when requested. A seed NPC is data to retain, not an instruction. If priorCharacter exists, preserve everything unrelated to the regeneration brief.
-For character-plan, write one Markdown variant for the named category, consistent with the pinned overview. Use exactly one role (the same subject); do not silently rewrite their overview.
+For character-plan, write one standalone Markdown plan for the title and intent, consistent with the pinned overview. Use exactly one role (the same subject); do not silently rewrite their overview.
 Use direction beats with Markdown headings (##). When story or dialogue continuity contains character-overview or character-plan, use them only as identity, behavior and speech context for the corresponding named person. They are not earlier timeline scenes and do not dictate where the story begins.
