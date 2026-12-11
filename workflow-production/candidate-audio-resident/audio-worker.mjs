@@ -1,5 +1,5 @@
 import {renderTtsDialogue,exactTtsCuePrefix,validateTaggedDialogue} from './tts-performance.mjs';
-import {ttsVoiceType,ttsDialogueType,ttsTypes,ttsRef,ttsTask,buildTtsPlan} from './vendor/planner/audio-tts-envelope.mjs';
+import {ttsVoiceType,ttsDialogueType,ttsTypes,ttsRef,ttsSchema,ttsTask,buildTtsPlan} from './vendor/planner/audio-tts-envelope.mjs';
 import {renderTtsPerformance} from './tts-performance.mjs';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
@@ -13,6 +13,11 @@ import {validateCaption,validateGeneratedLyrics} from './bgm-caption.mjs';
 import {validateWavWithDuration} from './audio-wav.mjs';
 
 const WORKER='audio';
+// The request already admitted before independent VoiceDesign must not reach
+// the new engine or starve fresher work. Planner owns terminal acknowledgement.
+const retiredVoiceReason='WORKFLOW_TTS_VOICE_NPC_BINDING_RETIRED';
+const retiredVoicePayload=`CASE WHEN r.schema_version='${ttsSchema[ttsVoiceType]}' AND json_valid(r.payload)
+ THEN json_type(r.payload,'$.npcId') IS 'text' ELSE 0 END`;
 const taskPattern=/^workflow\.task\.[a-f0-9]{64}$/u;
 const requestPattern=/^request\.official\.[a-f0-9]{64}$/u;
 const shaPattern=/^[a-f0-9]{64}$/u;
@@ -34,7 +39,7 @@ export function nextAudioFromPath(dbPath,{generate=true,separate=false,effect=fa
       (CASE WHEN json_valid(t.task_input) THEN json_extract(t.task_input,'$.kind') END)=?) OR
      (? AND r.request_type=? AND t.task_type=? AND t.task_key=?) OR
      (? AND r.request_type=? AND t.task_type=? AND t.task_key=?) OR
-     (? AND r.request_type=? AND t.task_type=? AND t.task_key=?) OR
+     (? AND r.request_type=? AND t.task_type=? AND t.task_key=? AND NOT (${retiredVoicePayload})) OR
      (? AND r.request_type=? AND t.task_type=? AND t.task_key=?))
    ORDER BY r.registered_at,t.official_request_id,t.task_id LIMIT 1`).get(WORKER,
     +generate,audioRequestType,audioRequestType,audioTaskKey,audioKind,+separate,audioSeparateType,audioSeparateType,audioSeparateTaskKey,
@@ -102,6 +107,12 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');protectSchema(db);
   if(signal?.aborted)return {state:'stopping'};
   const admitted=tx(db,()=>{
+   const retired=db.prepare(`SELECT 1 FROM workflow_tasks t JOIN workflow_runs r USING (official_request_id)
+    WHERE r.state='planned' AND t.task_id=? AND t.official_request_id=? AND r.request_type=?
+     AND t.task_type=? AND t.task_key=? AND t.worker_type=? AND t.status IN ('pending','failed')
+     AND t.depends_on_task_id IS NULL AND t.result_ref IS NULL AND (${retiredVoicePayload})`)
+    .get(taskId,officialRequestId,ttsVoiceType,ttsVoiceType,ttsTask[ttsVoiceType],WORKER);
+   if(retired)return {retired:true};
    const found=selected(db,taskId,officialRequestId,'eligible');
    if(!found)return null;
    const kind=found.tts?(found.tts===ttsVoiceType?'ttsVoice':'ttsDialogue'):found.separate?'separate':found.effect?'effect':found.payload.kind;
@@ -114,6 +125,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
    return {found,claim:Object.freeze({officialRequestId,taskId,projectId:found.row.project_id,payloadSha256:found.row.payload_sha256,claimStamp})};
   });
   if(!admitted)return {state:'not_claimable',taskId};
+  if(admitted.retired)return {state:'not_claimable',taskId,code:retiredVoiceReason};
   if(admitted.unavailable)return {state:'provider_unavailable',code:'AUDIO_PROVIDER_UNAVAILABLE',taskId,kind:admitted.kind};
   const {found,claim}=admitted;
   let publishing=false,code='AUDIO_MASTER_READ_FAILED';

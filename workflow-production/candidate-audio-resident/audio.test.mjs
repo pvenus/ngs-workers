@@ -441,11 +441,27 @@ test('independent formal voice claim sends the server sample to Qwen and publish
  const payload={schemaVersion,projectId,label,voiceDirection},officialRequestId='request.official.'+sha('independent-voice');
  const row={officialRequestId,registeredAt:1000,projectId,requestType,schemaVersion,payload,payloadSha256:sha(canonical(payload)),status:'registered'};
  const plan=buildTtsPlan(row),[task]=plan.tasks,taskId=task.id;
- db.prepare("INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,?,'planned',?,?)")
-  .run(officialRequestId,projectId,requestType,schemaVersion,plan.payload,row.payloadSha256,row.registeredAt,Date.now(),null);
- db.prepare('INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,task_input,depends_on_task_id,updated_at) VALUES(?,?,?,?,?,?,?,?)')
-  .run(taskId,officialRequestId,task.key,task.type,task.workerType,canonical(task.input),task.dependsOn,Date.now());
- assert.deepEqual({...nextAudioFromPath(dbPath,{generate:false,ttsVoice:true})}, {taskId,officialRequestId});
+ const stage=(id,taskId,wire,registeredAt,stamp)=>{
+  db.prepare("INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,?,'planned',?,?)")
+   .run(id,projectId,requestType,schemaVersion,wire,sha(wire),registeredAt,stamp,null);
+  db.prepare('INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,task_input,depends_on_task_id,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+   .run(taskId,id,task.key,task.type,task.workerType,canonical(task.input),task.dependsOn,stamp);
+ };
+ stage(officialRequestId,taskId,plan.payload,row.registeredAt,Date.now());
+ const legacyId='request.official.'+sha('obsolete-before-independent-voice'),
+  legacyTask='workflow.task.'+sha(canonical([legacyId,task.key]));
+ stage(legacyId,legacyTask,canonical({...payload,npcId:'npc.old'}),row.registeredAt-1,Date.now()-900000);
+ const legacyState=()=>db.prepare('SELECT status,retry_count,updated_at,result_ref FROM workflow_tasks WHERE task_id=?').get(legacyTask);
+ for(const status of ['pending','failed']){
+  db.prepare('UPDATE workflow_tasks SET status=? WHERE task_id=?').run(status,legacyTask);
+  const before=legacyState();
+  assert.deepEqual({...nextAudioFromPath(dbPath,{generate:false,ttsVoice:true})},{taskId,officialRequestId});
+  const shouldNotRun=async()=>{throw Error('unexpected legacy provider call');};
+  assert.deepEqual(await runAudioFromPath({dbPath,taskId:legacyTask,officialRequestId:legacyId,
+   pds:{readTtsVoice:shouldNotRun,publishTts:shouldNotRun},adapters:{ttsVoice:shouldNotRun},composeTts:shouldNotRun}),
+   {state:'not_claimable',taskId:legacyTask,code:'WORKFLOW_TTS_VOICE_NPC_BINDING_RETIRED'});
+  assert.deepEqual(legacyState(),before);
+ }
  const effects=[],voiceWav=wav(1);
  const resultRef=ttsRef(officialRequestId);
  const pds=audioPorts({transport:async ({path,method,body})=>{

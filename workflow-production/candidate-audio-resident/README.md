@@ -156,6 +156,8 @@ request carries only its title and voice direction, never an NPC or Actor
 selection. The worker reads the server's Korean seed transcript and passes
 it and the direction to the cue composer. It publishes the real clean
 transcript, distinct tagged cues and WAV without an NPC planning digest.
+The worker ignores unstarted legacy voice tasks that still carry the old
+NPC binding and leaves terminal acknowledgement to Planner.
 `tts_dialogue_generate` separately uses pinned
 Drama 3 and the published voice WAV/transcript. These lanes become available
 independently from their respective owner-provisioned offline runtimes.
