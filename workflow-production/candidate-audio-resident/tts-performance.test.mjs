@@ -24,16 +24,18 @@ test('Codex protocol sends fixed seed and accepts an adapted Korean take, but re
  const message=JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify({cues})}});
  await writeFile(cli,`#!/bin/sh
 input="$(cat)"
-printf '%s' "$input" | grep -q '"seedDialogue":"쉿, 잠깐.' || exit 7
+printf '%s' "$input" | grep -Fq '"seedDialogue":"쉿, 잠깐. 내가 먼저 가마."' || exit 7
+printf '%s' "$input" | grep -Fq '"voiceDirection":"속삭여"' || exit 8
+if printf '%s' "$input" | grep -Fq '독립 기획'; then exit 9; fi
 printf '%s\\n' '${message}' '{"type":"turn.completed"}'
 `,{mode:0o700});
  const compose=createTtsPerformanceComposer({codexPath:cli});
- assert.deepEqual(await compose({planning:'독립 기획',voiceDirection:'속삭여'}),cues);
+ assert.deepEqual(await compose({planning:'독립 기획',referenceText:'쉿, 잠깐. 내가 먼저 가마.',voiceDirection:'속삭여'}),cues);
  await writeFile(cli,`#!/bin/sh
 cat >/dev/null
 printf '%s\\n' '${message}'
 `,{mode:0o700});
- await assert.rejects(compose({planning:'독립 기획',voiceDirection:'속삭여'}),/AUDIO_TTS_CODEX_/);
+ await assert.rejects(compose({planning:'독립 기획',referenceText:'쉿, 잠깐. 내가 먼저 가마.',voiceDirection:'속삭여'}),/AUDIO_TTS_CODEX_/);
 });
 
 test('TTS classifies actual model failures without inferring that a killed process was OOM',async()=>{

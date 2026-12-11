@@ -151,8 +151,11 @@ name to PDS. All other audio ports remain independent.
 
 ### TTS model lanes
 The existing formal `tts_voice_generate` task renders a short clean Korean
-transcript with pinned local Qwen3-TTS 1.7B VoiceDesign (8-bit). Its NPC
-planning digest, clean transcript, acting cues and artifact keep the same
-publication contract. `tts_dialogue_generate` separately uses pinned
+transcript with pinned local Qwen3-TTS 1.7B VoiceDesign (8-bit). A voice
+request carries only its title and voice direction, never an NPC or Actor
+selection. The worker reads the server's Korean seed transcript and passes
+it and the direction to the cue composer. It publishes the real clean
+transcript, distinct tagged cues and WAV without an NPC planning digest.
+`tts_dialogue_generate` separately uses pinned
 Drama 3 and the published voice WAV/transcript. These lanes become available
 independently from their respective owner-provisioned offline runtimes.

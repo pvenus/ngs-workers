@@ -125,14 +125,12 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     const voice=found.tts===ttsVoiceType;
     resultRef=ttsRef(officialRequestId);
     code='AUDIO_TTS_SOURCE_INVALID';
-    let args,planningSha256,performanceScript,cue;
+    let args,performanceScript,cue;
     if(voice){
      const source=await pds.readTtsVoice(claim,{signal});
-     check(exact(source,['npcId','planning','planningSha256'])&&source.npcId===found.payload.npcId&&
-      sourceText(source.planning,7600)&&shaPattern.test(source.planningSha256)&&
-      createHash('sha256').update(canonical({id:source.npcId,excerpt:source.planning})).digest('hex')===source.planningSha256,code);
-     planningSha256=source.planningSha256;
-     const performance={voiceDirection:found.payload.voiceDirection,planning:source.planning};
+     check(exact(source,['title','voiceDirection','referenceText'])&&source.title===found.payload.label&&
+      source.voiceDirection===found.payload.voiceDirection&&sourceText(source.referenceText,1100),code);
+     const performance={voiceDirection:source.voiceDirection,referenceText:source.referenceText};
      code='AUDIO_TTS_CODEX_FAILED';cancelled(signal);
      const cues=await composeTts(Object.freeze(performance),{signal});
      code='AUDIO_TTS_CUES_INVALID';cancelled(signal);
@@ -182,7 +180,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     check(exact(outcome,['wav']),code);
     const rendered=validateWavWithDuration(outcome.wav,'tts',null);
     code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
-    publishing=true;r=voice?await pds.publishTts(claim,rendered.artifact,planningSha256,performanceScript):
+    publishing=true;r=voice?await pds.publishTts(claim,rendered.artifact,performanceScript):
      await pds.publishTtsDialogue(claim,rendered.artifact,cue);
    }else if(found.effect){
     code='AUDIO_RENDER_FAILED';

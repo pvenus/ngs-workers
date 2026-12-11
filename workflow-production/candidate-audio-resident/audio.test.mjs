@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import separationGolden from './vendor/planner/audio-separate.v1.fixture.json' with {type:'json'};
 import {PlannerStore,buildPlan} from './vendor/planner/planner.mjs';
+import {buildTtsPlan,ttsRef} from './vendor/planner/audio-tts-envelope.mjs';
 import {canonical,sha} from './vendor/planner/envelope.mjs';
 import {AudioDefinitelyRejected,runAudioFromPath,nextAudioFromPath,audioResultRef} from './audio-worker.mjs';
 import {validateWav} from './audio-wav.mjs';
@@ -431,4 +432,46 @@ test('new SFX graph makes audio forward the untouched WAV to the private stage o
   }}});
  assert.deepEqual(result,{state:'handed_off',taskId,resultRef:ref});
  assert.equal(db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(child).status,'pending');
+});
+
+test('independent formal voice claim sends the server sample to Qwen and publishes without Actor or NPC planning',async t=>{
+ const {db,dbPath}=fixture(t);
+ const requestType='audio.tts.voice.generate',schemaVersion='ngs.audio-tts-voice.v1',projectId='binari';
+ const label='노년 음색',voiceDirection='낮고 쇤 목소리',referenceText='괜찮다. 내가 먼저 가마.';
+ const payload={schemaVersion,projectId,label,voiceDirection},officialRequestId='request.official.'+sha('independent-voice');
+ const row={officialRequestId,registeredAt:1000,projectId,requestType,schemaVersion,payload,payloadSha256:sha(canonical(payload)),status:'registered'};
+ const plan=buildTtsPlan(row),[task]=plan.tasks,taskId=task.id;
+ db.prepare("INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,?,'planned',?,?)")
+  .run(officialRequestId,projectId,requestType,schemaVersion,plan.payload,row.payloadSha256,row.registeredAt,Date.now(),null);
+ db.prepare('INSERT INTO workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,task_input,depends_on_task_id,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+  .run(taskId,officialRequestId,task.key,task.type,task.workerType,canonical(task.input),task.dependsOn,Date.now());
+ assert.deepEqual({...nextAudioFromPath(dbPath,{generate:false,ttsVoice:true})}, {taskId,officialRequestId});
+ const effects=[],voiceWav=wav(1);
+ const resultRef=ttsRef(officialRequestId);
+ const pds=audioPorts({transport:async ({path,method,body})=>{
+  assert.equal(method,'POST');
+  assert.deepEqual(body.claim,{officialRequestId,taskId,projectId,payloadSha256:row.payloadSha256,
+   claimStamp:db.prepare('SELECT updated_at FROM workflow_tasks WHERE task_id=?').get(taskId).updated_at});
+  if(path.endsWith('/voice/read')){
+   effects.push('voice-read');assert.deepEqual(Object.keys(body),['claim']);
+   return {status:200,value:{title:label,voiceDirection,referenceText}};
+  }
+  assert.match(path,/\/workflow-tts\/voice$/);effects.push('voice-publish');
+  assert.deepEqual(Object.keys(body).sort(),['artifact','claim','performance']);
+  assert.equal(body.artifact.sha256,sha(voiceWav));
+  assert.deepEqual(body.performance,{spokenText:referenceText,taggedText:'[aged warm voice] '+referenceText});
+  return {status:200,value:{ok:true,resultRef}};
+ }});
+ const result=await runAudioFromPath({dbPath,taskId,officialRequestId,pds,
+  adapters:{ttsVoice:async args=>{
+   effects.push('qwen-voice-design');assert.deepEqual(args,{language:'ko',text:referenceText,instruct:'Fictional Korean game character. aged warm voice '+voiceDirection});
+   return {wav:voiceWav};
+  }},
+  composeTts:async args=>{
+   effects.push('compose');assert.deepEqual(args,{voiceDirection,referenceText});
+   return [{cue:'aged warm voice',text:referenceText}];
+  },
+ });
+ assert.deepEqual(effects,['voice-read','compose','qwen-voice-design','voice-publish']);
+ assert.deepEqual(result,{state:'handed_off',taskId,resultRef});
 });

@@ -59,8 +59,8 @@ export function audioPorts({transport=requestLocalJson}={}){
    if(status!==200)throw Error('AUDIO_TTS_SOURCE_UNAVAILABLE');
    return value;
   },
-  async publishTts(claim,artifact,planningSha256,performance){
-   const {status,value}=await call(ttsVoicePath,'POST',{deadline:120000,body:{claim,artifact,planningSha256,performance}});
+  async publishTts(claim,artifact,performance){
+   const {status,value}=await call(ttsVoicePath,'POST',{deadline:120000,body:{claim,artifact,performance}});
    if(status===422&&exact(value,['error'])&&value.error===rejectBeforeWrite)throw new AudioDefinitelyRejected(rejectBeforeWrite);
    if(status!==200)throw Error('AUDIO_PUBLICATION_UNCERTAIN');
    return value;
