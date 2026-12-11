@@ -163,3 +163,25 @@ test('CLI renderer routing selects Codex authorship for Story generate and revis
  for(const operation of ['story.generate','story.revise'])assert.equal(isStoryAuthoringOperation(operation),true);
  for(const operation of ['story.update','npc.planning.update'])assert.equal(isStoryAuthoringOperation(operation),false);
 });
+
+test('main roster asks for one invariant line and keeps Character Design details in references',async()=>{
+ const script={roles:[{id:'myeongseon',label:'명선',description:'서진 가문의 선대 무당'}],
+  beats:[{id:'turn',kind:'direction',roleId:null,text:'',direction:'## 첫 전환\n명선은 굿을 하기로 결정한다.'}]};
+ const observations=[];
+ const render=createStoryRenderer({execute:async args=>{observations.push(args);return {script};}});
+ const continuity=[{kind:'character-overview',title:'명선',script:{...script,beats:[
+  {id:'voice',kind:'direction',roleId:null,text:'',direction:'## 말투\n짧게 말하고 기다린다.'}
+ ]}}];
+ for(const refs of [{},{continuity}]){
+  assert.deepEqual(await render({designMode:'main',title:'명선의 선택',intent:'주요 사건',...refs,authoringGuide}),{script});
+ }
+ for(const {prompt,outputSchema} of observations){
+  assert.match(prompt,/indispensable, invariant fact.*one short line/);
+  assert.match(prompt,/Do not list personality traits, speech patterns/);
+  assert.match(prompt,/without copying the documents into the main roster/);
+  assert.match(prompt,/If none was selected, do not fill in a detailed profile/);
+  assert.deepEqual(outputSchema.properties.script.properties.beats.items.properties.kind.enum,['direction']);
+ }
+ assert.equal(JSON.parse(observations[0].prompt.split('\n\n').at(-1)).continuity,undefined);
+ assert.deepEqual(JSON.parse(observations[1].prompt.split('\n\n').at(-1)).continuity,continuity);
+});
