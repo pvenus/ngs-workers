@@ -88,3 +88,13 @@ test('guided tags preserve literal speech and put a short point tag at the reque
  for(const bad of ['아직 [long breath] 들리나요.','[eyes on the yard waiting] 아직 들려요.','아직 [pause]들려요.','아직 들려요.'])
   assert.throws(()=>validateTaggedDialogue(text,bad),/AUDIO_TTS_CUES_INVALID/);
 });
+
+
+test('exact word cues do not have a count limit and preserve connective pause position', async()=>{
+ const {validateTaggedDialogue}=await import('./tts-performance.mjs');
+ const raw='그리고, 지금은 내가 먼저 간다.';
+ const cue='[low] 그리고, [thoughtful pause] [more animated] 지금은 [rising slightly] 내가 [short and low] 먼저 [firmly falling] 간다.';
+ assert.equal(validateTaggedDialogue(raw,cue),cue);
+ assert.throws(()=>validateTaggedDialogue(raw,cue.replace('간다.','갔다.')),/AUDIO_TTS_CUES_INVALID/);
+ assert.throws(()=>validateTaggedDialogue('먼저 간다.','먼[low] 저 간다.'),/AUDIO_TTS_CUES_INVALID/);
+});

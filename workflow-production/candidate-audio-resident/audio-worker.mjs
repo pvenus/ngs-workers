@@ -1,4 +1,4 @@
-import {renderTtsDialogue,validateTaggedDialogue} from './tts-performance.mjs';
+import {renderTtsDialogue,exactTtsCuePrefix,validateTaggedDialogue} from './tts-performance.mjs';
 import {ttsVoiceType,ttsDialogueType,ttsTypes,ttsRef,ttsTask,buildTtsPlan} from './vendor/planner/audio-tts-envelope.mjs';
 import {renderTtsPerformance} from './tts-performance.mjs';
 import {createHash} from 'node:crypto';
@@ -163,7 +163,9 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
       voiceContext.id===voicePin.id&&voiceContext.sha256===voicePin.sha256&&voiceContext.actorId===actorId&&voiceContext.npcId===npcId&&
       typeof voiceContext.actorName==='string'&&typeof voiceContext.characterNotes==='string',code);
      code='AUDIO_TTS_CODEX_FAILED';cancelled(signal);
-     cue=await composeDialogue(Object.freeze({text:source.text,direction:source.direction,selectedBeatId:lineId??null,
+     const exactCue=direct&&source.direction.startsWith(exactTtsCuePrefix)?source.direction.slice(exactTtsCuePrefix.length):null;
+     check(exactCue===null||guidedDialogue,'AUDIO_TTS_EXACT_CUES_UNAVAILABLE');
+     cue=exactCue??await composeDialogue(Object.freeze({text:source.text,direction:source.direction,selectedBeatId:lineId??null,
       story:direct?null:{title:story.title,intent:story.intent,script},
       ...(performanceRequest===undefined?{}:{performanceRequest}),...(guidedDialogue?{actingGuide:source.guide}:{}),voice:{id:voiceContext.id,actorName:voiceContext.actorName,
        characterNotes:voiceContext.characterNotes,referenceText:source.referenceText}}),{signal});

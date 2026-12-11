@@ -71,12 +71,13 @@ export function createTtsDialogueComposer(options){
  return async ({text,direction,selectedBeatId,story,voice,performanceRequest},{signal}={})=>compose({text,direction,selectedBeatId,story,voice,...(performanceRequest===undefined?{}:{performanceRequest})},{signal});
 }
 
+export const exactTtsCuePrefix='큐시트: ';
 export function validateTaggedDialogue(text,tagged){
- const pattern=/\[([A-Za-z]+(?:[ -][A-Za-z]+){0,3})\] /gu;
- if(typeof text!=='string'||typeof tagged!=='string'||!tagged.isWellFormed()||Buffer.byteLength(tagged)>3400)
+ const pattern=/(?<!\S)\[([A-Za-z]+(?:[ -][A-Za-z]+){0,3})\] /gu;
+ if(typeof text!=='string'||typeof tagged!=='string'||!tagged.isWellFormed()||Buffer.byteLength(tagged)>16384)
   throw Error('AUDIO_TTS_CUES_INVALID');
  const tags=[...tagged.matchAll(pattern)].map(m=>m[1]);
- if(tags.length<1||tags.length>4||tags.some(t=>t.length>32)||tagged.replace(pattern,'')!==text)
+ if(tags.length<1||tags.some(t=>t.length>32)||tagged.replace(pattern,'')!==text)
   throw Error('AUDIO_TTS_CUES_INVALID');
  return tagged;
 }
@@ -85,8 +86,8 @@ export function createGuidedTtsDialogueComposer(options){
  const instruction=[
   'Create the exact single-speaker Drama 3 input. The output is the exact given text with only inline tags inserted. Never change or add any spoken character or spacing.',
   'Consult actingGuide.markdown, the canonical Binari master concept TTS acting guide. Follow its audio direction principles. The explicit alternate performance request takes precedence over the story baseline.',
-  'Use one short audible instruction per tag, 1 to 4 simple English words (at most 32 characters). At most four tags, one preferred for a short line. A tag is [words] followed by one space.',
-  'Put a voice-wide cue before speech only when needed. Insert breaths, pauses and sounds at the exact gap before the following words. No visual staging or long prose. For example: 아직 [long breath] 들려요.',
+  'Use one short audible instruction per tag, 1 to 4 simple English words (at most 32 characters). There is no tag-count limit; label each requested word boundary individually. For word-level pitch, contrast rising, falling and plain carry on neighboring words, without prescribing the same pitch to whole sentences. A tag is [words] followed by one space.',
+  'Put a voice-wide cue before speech only when needed. Insert breaths, pauses and sounds at the exact gap before the following words. In Korean, when standalone 그리고 or 그러나 signals a turn and is followed by speech, put [thoughtful pause] after the conjunction and comma, never before it. No visual staging or long prose. For example: 아직 [long breath] 들려요.',
   'Other story beats and the reference voice are continuity data only. Do not use any tools or external services.',
  ].join('\n');
  return async (input,{signal}={})=>{
