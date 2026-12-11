@@ -49,6 +49,12 @@ function validBindings(v,script){
 }
 export function validStoryRequest(p,type){
  if(type===storyTypes[4])return characterRequest(p);
+ if(p&&Object.hasOwn(p,'characterReferences')){
+  const {characterReferences,...rest}=p;
+  return type===storyTypes[1]&&Array.isArray(characterReferences)&&(!characterReferences.length||
+   validStoryReferences(characterReferences)&&characterReferences.every(x=>x.id!==rest.storyId&&x.kind.startsWith('character-')))&&
+   Buffer.byteLength(canonical(p))<=44*1024&&validStoryRequest(rest,type);
+ }
  if(p&&Object.hasOwn(p,'references')){
   const {references,...rest}=p;
   return type!==storyTypes[1]&&validStoryReferences(references)&&references.every(x=>x.id!==rest.storyId)&&
