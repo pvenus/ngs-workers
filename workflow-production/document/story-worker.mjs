@@ -63,7 +63,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e;}
   const isCharacter=operation===storyTypes[4];
-  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter);
+  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter,isCharacter&&p.action==='plan'?p.source.id:null);
   const current=()=>db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(taskId,officialRequestId);
   const complete=v=>v?.status==='completed'&&v.result_ref===resultRef;
   let stage='render';

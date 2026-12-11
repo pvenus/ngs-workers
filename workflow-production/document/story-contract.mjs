@@ -6,7 +6,9 @@ export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.st
 export const storyStage='story_script';
 export const storyPds='/v1/stories/ownership/workflow-story';
 export const storyCapability='workflow.story.v1';
-export const storyRef=(id,isCharacter=false)=>'binari/cinematics/'+(isCharacter?'character-designs':'stories')+'/'+id+'/metadata.json';
+export const storyRef=(id,isCharacter=false,parent=null)=>isCharacter?
+ 'binari/character-plans/'+(parent?parent+'/plans/'+id:id+'/overview')+'/metadata.json':
+ 'binari/cinematics/stories/'+id+'/metadata.json';
 export const storyRequestId=(p,oid)=>p.action==='regenerate'&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
 const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);
@@ -85,7 +87,7 @@ export const validStoryReferences=refs=>Array.isArray(refs)&&refs.length>=1&&ref
  new Set(refs.map(r=>r?.id)).size===refs.length&&refs.every(r=>exact(r,['id','revision','officialRequestId','kind'])&&
   ['story','chapter','dialogue','character-overview','character-plan'].includes(r.kind)&&designPin({id:r.id,revision:r.revision,officialRequestId:r.officialRequestId}));
 
-export const characterRoot='cinematics/character-designs';
+export const characterRoot='character-plans';
 export const validCharacterRecord=v=>exact(v,['kind','category','base','sourceNpcId'])&&
  (v.sourceNpcId===null||storyNpcId(v.sourceNpcId))&&
  (v.kind==='overview'?v.category===null&&v.base===null:v.kind==='plan'&&(v.category===null||text(v.category,100))&&designPin(v.base));
