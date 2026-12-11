@@ -1,6 +1,5 @@
 import {renderTtsDialogue,exactTtsCuePrefix,validateTaggedDialogue} from './tts-performance.mjs';
 import {ttsVoiceType,ttsDialogueType,ttsTypes,ttsRef,ttsSchema,ttsTask,buildTtsPlan} from './vendor/planner/audio-tts-envelope.mjs';
-import {renderTtsPerformance} from './tts-performance.mjs';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {buildPlan,exact} from './vendor/planner/planner.mjs';
@@ -13,11 +12,11 @@ import {validateCaption,validateGeneratedLyrics} from './bgm-caption.mjs';
 import {validateWavWithDuration} from './audio-wav.mjs';
 
 const WORKER='audio';
-// The request already admitted before independent VoiceDesign must not reach
+// The request already admitted before exact-sample VoiceDesign must not reach
 // the new engine or starve fresher work. Planner owns terminal acknowledgement.
-const retiredVoiceReason='WORKFLOW_TTS_VOICE_NPC_BINDING_RETIRED';
+const retiredVoiceReason='WORKFLOW_TTS_VOICE_SAMPLE_REQUIRED';
 const retiredVoicePayload=`CASE WHEN r.schema_version='${ttsSchema[ttsVoiceType]}' AND json_valid(r.payload)
- THEN json_type(r.payload,'$.npcId') IS 'text' ELSE 0 END`;
+ THEN (json_type(r.payload,'$.referenceText') IS NULL OR json_type(r.payload,'$.npcId') IS NOT NULL) ELSE 0 END`;
 const taskPattern=/^workflow\.task\.[a-f0-9]{64}$/u;
 const requestPattern=/^request\.official\.[a-f0-9]{64}$/u;
 const shaPattern=/^[a-f0-9]{64}$/u;
@@ -92,13 +91,13 @@ function captionInput(payload,source){
   request:{title:payload.title,brief:payload.brief,durationSeconds:payload.durationSeconds,
    vocalMode:payload.text||payload.lyricsRequest?'use supplied vocal text only':'instrumental'}});
 }
-export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adapters,composeCaption,composeLyrics,composeTts,composeDialogue,guidedDialogue=false,signal}){
+export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adapters,composeCaption,composeLyrics,composeDialogue,guidedDialogue=false,signal}){
  check(typeof taskId==='string'&&taskPattern.test(taskId)&&typeof officialRequestId==='string'&&requestPattern.test(officialRequestId),'AUDIO_IDS_REQUIRED');
  check(pds&&typeof pds==='object'&&adapters&&typeof adapters==='object'&&
   Object.keys(adapters).every(k=>[audioKind,'separate','effect','ttsVoice','ttsDialogue'].includes(k)&&typeof adapters[k]==='function')&&
   (!Object.hasOwn(adapters,audioKind)||(typeof pds.read==='function'&&typeof pds.publish==='function'&&typeof composeCaption==='function'))&&
   (!Object.hasOwn(adapters,'separate')||(typeof pds.readSeparate==='function'&&typeof pds.publishSeparate==='function'))&&
-  (!Object.hasOwn(adapters,'ttsVoice')||(typeof pds.publishTts==='function'&&typeof pds.readTtsVoice==='function'&&typeof composeTts==='function'))&&
+  (!Object.hasOwn(adapters,'ttsVoice')||(typeof pds.publishTts==='function'&&typeof pds.readTtsVoice==='function'))&&
   (!Object.hasOwn(adapters,'ttsDialogue')||(typeof pds.readTts==='function'&&typeof pds.publishTtsDialogue==='function'&&typeof composeDialogue==='function'))&&
   (!Object.hasOwn(adapters,'effect')||typeof pds.publishEffect==='function'||typeof pds.stageEffect==='function'),'AUDIO_PORTS_REQUIRED');
  assertDatabasePath(dbPath);
@@ -137,18 +136,12 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     const voice=found.tts===ttsVoiceType;
     resultRef=ttsRef(officialRequestId);
     code='AUDIO_TTS_SOURCE_INVALID';
-    let args,performanceScript,cue;
+    let args,cue;
     if(voice){
      const source=await pds.readTtsVoice(claim,{signal});
      check(exact(source,['title','voiceDirection','referenceText'])&&source.title===found.payload.label&&
-      source.voiceDirection===found.payload.voiceDirection&&sourceText(source.referenceText,1100),code);
-     const performance={voiceDirection:source.voiceDirection,referenceText:source.referenceText};
-     code='AUDIO_TTS_CODEX_FAILED';cancelled(signal);
-     const cues=await composeTts(Object.freeze(performance),{signal});
-     code='AUDIO_TTS_CUES_INVALID';cancelled(signal);
-     performanceScript=renderTtsPerformance(cues);
-     args={language:'ko',text:performanceScript.spokenText,
-       instruct:'Fictional Korean game character. '+cues[0].cue+' '+found.payload.voiceDirection};
+      source.voiceDirection===found.payload.voiceDirection&&source.referenceText===found.payload.referenceText,code);
+     args={language:'ko',text:source.referenceText,instruct:source.voiceDirection};
      code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
     }
     else{
@@ -192,7 +185,7 @@ export async function runAudioFromPath({dbPath,taskId,officialRequestId,pds,adap
     check(exact(outcome,['wav']),code);
     const rendered=validateWavWithDuration(outcome.wav,'tts',null);
     code='AUDIO_CLAIM_CHANGED';sameClaim(db,claim,found);
-    publishing=true;r=voice?await pds.publishTts(claim,rendered.artifact,performanceScript):
+    publishing=true;r=voice?await pds.publishTts(claim,rendered.artifact):
      await pds.publishTtsDialogue(claim,rendered.artifact,cue);
    }else if(found.effect){
     code='AUDIO_RENDER_FAILED';

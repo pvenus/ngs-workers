@@ -434,11 +434,11 @@ test('new SFX graph makes audio forward the untouched WAV to the private stage o
  assert.equal(db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(child).status,'pending');
 });
 
-test('independent formal voice claim sends the server sample to Qwen and publishes without Actor or NPC planning',async t=>{
+test('formal voice uses the exact submitted multiline sample and publishes without Actor or NPC planning',async t=>{
  const {db,dbPath}=fixture(t);
  const requestType='audio.tts.voice.generate',schemaVersion='ngs.audio-tts-voice.v1',projectId='binari';
- const label='노년 음색',voiceDirection='낮고 쇤 목소리',referenceText='괜찮다. 내가 먼저 가마.';
- const payload={schemaVersion,projectId,label,voiceDirection},officialRequestId='request.official.'+sha('independent-voice');
+ const label='노년 음색',voiceDirection='낮고 쇤 목소리',referenceText='괜찮다.\n내가 먼저 가마?';
+ const payload={schemaVersion,projectId,label,referenceText,voiceDirection},officialRequestId='request.official.'+sha('independent-voice');
  const row={officialRequestId,registeredAt:1000,projectId,requestType,schemaVersion,payload,payloadSha256:sha(canonical(payload)),status:'registered'};
  const plan=buildTtsPlan(row),[task]=plan.tasks,taskId=task.id;
  const stage=(id,taskId,wire,registeredAt,stamp)=>{
@@ -450,7 +450,7 @@ test('independent formal voice claim sends the server sample to Qwen and publish
  stage(officialRequestId,taskId,plan.payload,row.registeredAt,Date.now());
  const legacyId='request.official.'+sha('obsolete-before-independent-voice'),
   legacyTask='workflow.task.'+sha(canonical([legacyId,task.key]));
- stage(legacyId,legacyTask,canonical({...payload,npcId:'npc.old'}),row.registeredAt-1,Date.now()-900000);
+ stage(legacyId,legacyTask,canonical({schemaVersion,projectId,label,voiceDirection}),row.registeredAt-1,Date.now()-900000);
  const legacyState=()=>db.prepare('SELECT status,retry_count,updated_at,result_ref FROM workflow_tasks WHERE task_id=?').get(legacyTask);
  for(const status of ['pending','failed']){
   db.prepare('UPDATE workflow_tasks SET status=? WHERE task_id=?').run(status,legacyTask);
@@ -458,8 +458,8 @@ test('independent formal voice claim sends the server sample to Qwen and publish
   assert.deepEqual({...nextAudioFromPath(dbPath,{generate:false,ttsVoice:true})},{taskId,officialRequestId});
   const shouldNotRun=async()=>{throw Error('unexpected legacy provider call');};
   assert.deepEqual(await runAudioFromPath({dbPath,taskId:legacyTask,officialRequestId:legacyId,
-   pds:{readTtsVoice:shouldNotRun,publishTts:shouldNotRun},adapters:{ttsVoice:shouldNotRun},composeTts:shouldNotRun}),
-   {state:'not_claimable',taskId:legacyTask,code:'WORKFLOW_TTS_VOICE_NPC_BINDING_RETIRED'});
+   pds:{readTtsVoice:shouldNotRun,publishTts:shouldNotRun},adapters:{ttsVoice:shouldNotRun}}),
+   {state:'not_claimable',taskId:legacyTask,code:'WORKFLOW_TTS_VOICE_SAMPLE_REQUIRED'});
   assert.deepEqual(legacyState(),before);
  }
  const effects=[],voiceWav=wav(1);
@@ -473,21 +473,16 @@ test('independent formal voice claim sends the server sample to Qwen and publish
    return {status:200,value:{title:label,voiceDirection,referenceText}};
   }
   assert.match(path,/\/workflow-tts\/voice$/);effects.push('voice-publish');
-  assert.deepEqual(Object.keys(body).sort(),['artifact','claim','performance']);
+  assert.deepEqual(Object.keys(body).sort(),['artifact','claim']);
   assert.equal(body.artifact.sha256,sha(voiceWav));
-  assert.deepEqual(body.performance,{spokenText:referenceText,taggedText:'[aged warm voice] '+referenceText});
   return {status:200,value:{ok:true,resultRef}};
  }});
  const result=await runAudioFromPath({dbPath,taskId,officialRequestId,pds,
   adapters:{ttsVoice:async args=>{
-   effects.push('qwen-voice-design');assert.deepEqual(args,{language:'ko',text:referenceText,instruct:'Fictional Korean game character. aged warm voice '+voiceDirection});
+   effects.push('qwen-voice-design');assert.deepEqual(args,{language:'ko',text:referenceText,instruct:voiceDirection});
    return {wav:voiceWav};
   }},
-  composeTts:async args=>{
-   effects.push('compose');assert.deepEqual(args,{voiceDirection,referenceText});
-   return [{cue:'aged warm voice',text:referenceText}];
-  },
  });
- assert.deepEqual(effects,['voice-read','compose','qwen-voice-design','voice-publish']);
+ assert.deepEqual(effects,['voice-read','qwen-voice-design','voice-publish']);
  assert.deepEqual(result,{state:'handed_off',taskId,resultRef});
 });

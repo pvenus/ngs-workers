@@ -27,7 +27,7 @@ def main():
     else:
         spoken=value['text']; instruct=value['instruct']
         if (type(spoken) is not str or not 0<len(spoken.encode('utf-8'))<=1100
-                or not re.fullmatch(r"[가-힣0-9 .,?!…·’'“”„「」]+",spoken) or not re.search('[가-힣]',spoken)
+                or spoken.strip()!=spoken or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]",spoken) or not re.search('[가-힣]',spoken)
                 or type(instruct) is not str or not 0<len(instruct.encode('utf-8'))<=3500):
             raise ValueError('AUDIO_TTS_INPUT_INVALID')
     model_dir=root/'model'

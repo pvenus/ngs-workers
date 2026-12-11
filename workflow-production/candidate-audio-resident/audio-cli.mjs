@@ -1,4 +1,4 @@
-import {createTtsPerformanceComposer,createGuidedTtsDialogueComposer} from './tts-performance.mjs';
+import {createGuidedTtsDialogueComposer} from './tts-performance.mjs';
 import {availableTtsDialogueRuntime,availableQwenTtsVoiceRuntime,createTtsVoiceAdapter,createTtsDialogueAdapter} from './adapters/provider/tts-voice.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {resolve,isAbsolute} from 'node:path';
@@ -15,9 +15,9 @@ export function parseArgs(args){
   throw Error('AUDIO_EXPLICIT_CONFIG_REQUIRED');
  return {dbPath:args[2],modulePath:args[4],configPath:args[6]};
 }
-export async function residentAudio({dbPath,pds,adapters,composeCaption,composeLyrics,composeTts,composeDialogue,guidedDialogue=false,signal,log=console.log,pause=delay}){
+export async function residentAudio({dbPath,pds,adapters,composeCaption,composeLyrics,composeDialogue,guidedDialogue=false,signal,log=console.log,pause=delay}){
  assertDatabasePath(dbPath);
- const hasBgm=typeof adapters?.bgm==='function',hasSeparate=typeof adapters?.separate==='function',base={dbPath,pds,adapters,composeCaption,composeLyrics,composeTts,composeDialogue,guidedDialogue,signal};
+ const hasBgm=typeof adapters?.bgm==='function',hasSeparate=typeof adapters?.separate==='function',base={dbPath,pds,adapters,composeCaption,composeLyrics,composeDialogue,guidedDialogue,signal};
  const lifecycle=adapters?.[audioLifecycle],hasEffect=typeof adapters?.effect==='function',hasTtsVoice=typeof adapters?.ttsVoice==='function',hasTtsDialogue=typeof adapters?.ttsDialogue==='function';
  let ready=false,pulsing=false,last;
  const pulse=async()=>{
@@ -64,7 +64,7 @@ async function main(){
   ...(configured[audioLifecycle]?{[audioLifecycle]:configured[audioLifecycle]}:{})}; // trusted deployment-owned module/config, never request-configurable
  const stop=new AbortController();
  process.once('SIGTERM',()=>stop.abort());process.once('SIGINT',()=>stop.abort());
- await residentAudio({dbPath,pds:audioPorts(),adapters,composeCaption:createCaptionComposer(),composeLyrics:createLyricsComposer(),composeTts:createTtsPerformanceComposer(),composeDialogue:createGuidedTtsDialogueComposer(),guidedDialogue:true,signal:stop.signal});
+ await residentAudio({dbPath,pds:audioPorts(),adapters,composeCaption:createCaptionComposer(),composeLyrics:createLyricsComposer(),composeDialogue:createGuidedTtsDialogueComposer(),guidedDialogue:true,signal:stop.signal});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
  main().catch(()=>{console.error('AUDIO_START_FAILED');process.exitCode=1;});
