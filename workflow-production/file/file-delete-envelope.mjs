@@ -7,6 +7,7 @@ export const validNpcAnimationItemDeletePath=value=>typeof value==='string'&&npc
 export const npcPortraitGroupDeleteRoot='canonical-files/binari/npcs/portrait-groups';
 export const validNpcPortraitGroupDeletePath=path=>typeof path==='string'&&path===path.trim()&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}\/(?:standard-(?:idle|combat)|named-(?!(?:representative|con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z0-9][a-z0-9_-]{0,47})$/u.test(path);
 export const npcDeleteRoot='canonical-files/binari/npcs';
+export const storyDeleteRoot='canonical-files/binari/cinematics/stories';
 export const actorDeleteRoot='canonical-files/binari/cinematics/actors';
 export const assemblyDeleteRoot='canonical-files/binari/cinematics/assemblies';
 export const uiDeleteRoot='canonical-files/binari/ui/assets';
@@ -27,7 +28,7 @@ export const uiTitleDeleteId=id=>typeof id==='string'&&id.length===81&&source.te
 export const cinematicDeleteRoot='canonical-files/binari/cinematics';
 // All consumers, including the resident poller and exact-task preflight, use this same scope list.
 export const fileDeleteRoots=Object.freeze([propDeleteRoot,npcDeleteRoot,backgroundDeleteRoot,cinematicDeleteRoot,
- mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,
+ mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,storyDeleteRoot,
  motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,ttsDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot]);
 const sourcePath=/^sources\/([a-f0-9]{64})\.(png|json)$/u;
 const sequencePath=/^sequences\/request\.official\.[a-f0-9]{64}$/u;
@@ -83,7 +84,7 @@ export function validateFileDelete(value,projectId){
  if(common&&t.root===cinematicDeleteRoot&&exact(p,['sourceSha256','sequenceId'])&&typeof p.sourceSha256==='string'&&
     p.sourceSha256.length===64&&sha.test(p.sourceSha256)&&cinematicSequenceDeleteTarget(t.path,t.kind,p.sourceSha256,p.sequenceId))
   expected={sequenceId:p.sequenceId,sourceSha256:p.sourceSha256};
- if(common&&t.kind==='directory'&&([mapDeleteRoot,assemblyDeleteRoot,actorDeleteRoot].includes(t.root)&&source.test(t.path)||t.root===backgroundLayerDeleteRoot&&/^background\.layers\.[a-f0-9]{64}$/u.test(t.path)||t.root===assemblyPropDeleteRoot&&/^prop\.assembly\.[a-f0-9]{64}$/u.test(t.path))&&
+ if(common&&t.kind==='directory'&&([mapDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,storyDeleteRoot].includes(t.root)&&source.test(t.path)||t.root===backgroundLayerDeleteRoot&&/^background\.layers\.[a-f0-9]{64}$/u.test(t.path)||t.root===assemblyPropDeleteRoot&&/^prop\.assembly\.[a-f0-9]{64}$/u.test(t.path))&&
     exact(p,['revision','officialRequestId'])&&Number.isSafeInteger(p.revision)&&p.revision>=1&&
     typeof p.officialRequestId==='string'&&source.test(p.officialRequestId))
   expected={officialRequestId:p.officialRequestId,revision:p.revision};

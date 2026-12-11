@@ -1,8 +1,8 @@
 import {mapFields as exact,mapCanonical as canonical,officialId} from './map-contract.mjs';
 import {actorText as text} from './actor-contract.mjs';
 
-export const storyTypes=['story.generate','story.update','story.revise'];
-export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.story-revise.v1'];
+export const storyTypes=['story.generate','story.update','story.revise','story.derive'];
+export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.story-revise.v1','ngs.story-derive'];
 export const storyStage='story_script';
 export const storyPds='/v1/stories/ownership/workflow-story';
 export const storyCapability='workflow.story.v1';
@@ -47,6 +47,12 @@ function validBindings(v,script){
   list(v.tts,['beatId','voiceId','sha256'],'beatId',dialogue,x=>assetId(x.voiceId)&&hash(x.sha256));
 }
 export function validStoryRequest(p,type){
+ if(p&&Object.hasOwn(p,'references')){
+  const {references,...rest}=p;
+  return type!==storyTypes[1]&&validStoryReferences(references)&&references.every(x=>x.id!==rest.storyId)&&
+   Buffer.byteLength(canonical(p))<=44*1024&&validStoryRequest(rest,type);
+ }
+ if(type===storyTypes[3])return derivedStory(p)&&Buffer.byteLength(canonical(p))<=44*1024;
  const i=storyTypes.indexOf(type),base=['schemaVersion','projectId'],pin=['storyId','expectedRevision','expectedOfficialRequestId'];
  const hasCast=p!==null&&typeof p==='object'&&Object.hasOwn(p,'cast');
  if(i<0||!exact(p,i===0?[...base,'title','intent',...(hasCast?['cast']:[])]:i===1?[...base,...pin,'script','bindings']:[...base,...pin,'instructions','cast'])||
@@ -56,3 +62,17 @@ export function validStoryRequest(p,type){
   p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&
   (i===1?validStoryScript(p.script)&&validBindings(p.bindings,p.script):text(p.instructions,4000)&&validStoryCast(p.cast));
 }
+
+const designId=officialId;
+const designPin=p=>exact(p,['id','revision','officialRequestId'])&&designId(p.id)&&designId(p.officialRequestId)&&Number.isSafeInteger(p.revision)&&p.revision>=1;
+export function validStoryDesign(v){
+ return exact(v,['kind','story','chapter'])&&designPin(v.story)&&
+ (v.kind==='chapter'?v.chapter===null:v.kind==='dialogue'&&designPin(v.chapter)&&v.chapter.id!==v.story.id);
+}
+const derivedStory=v=>exact(v,['schemaVersion','projectId','title','intent','design','cast'])&&v.schemaVersion===storySchemas[3]&&
+ v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&validStoryDesign(v.design)&&validStoryCast(v.cast)&&
+ (v.design.kind==='chapter'||v.cast.length>0)&&new Set(v.cast.map(x=>x.npcId).filter(Boolean)).size===v.cast.filter(x=>x.npcId!==null).length;
+
+export const validStoryReferences=refs=>Array.isArray(refs)&&refs.length>=1&&refs.length<=16&&
+ new Set(refs.map(r=>r?.id)).size===refs.length&&refs.every(r=>exact(r,['id','revision','officialRequestId','kind'])&&
+  ['story','chapter','dialogue'].includes(r.kind)&&designPin({id:r.id,revision:r.revision,officialRequestId:r.officialRequestId}));

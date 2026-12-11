@@ -114,7 +114,9 @@ export function validCinematicReferenceContext(refs,v){
      raw.toString('base64')!==image.base64||sha(raw)!==hash)return false;
  }
  if(refs.story===null)return v.story===null;
- if(!exact(v.story,['title','beats'])||!contextText(v.story.title,480)||!Array.isArray(v.story.beats)||
+ const uncast=v.story?.casting==='uncast';
+ if(uncast&&(expected.length||refs.story.beatIds.length!==1))return false;
+ if(!exact(v.story,['title','beats',...(uncast?['casting']:[])])||!contextText(v.story.title,480)||!Array.isArray(v.story.beats)||
     v.story.beats.length<1||v.story.beats.length>128||
     !v.story.beats.every(b=>exact(b,['id','kind','roleId','text','direction'])&&beatId(b.id)&&
         contextText(b.direction,4000)&&(b.kind==='dialogue'?beatId(b.roleId)&&contextText(b.text,16000):
@@ -157,7 +159,7 @@ export function selectSpiritualDesign(snapshot){
  return result;
 }
 export {validSpiritualDesign};
-export function selectCinematicDesign(snapshot,background=false){
+export function selectCinematicDesign(snapshot,background=false,uncast=false){
  const id=background?backgroundDesignId:cinematicDesignId,title=background?backgroundDesignTitle:cinematicDesignTitle;
  const doc=snapshot?.document,groups=doc?.hierarchy?.groups,archived=doc?.hierarchy?.archivedCategoryIds;
  require(doc?.projectId===masterConceptProjectId&&Array.isArray(doc.sections)&&Array.isArray(groups)&&
@@ -170,7 +172,13 @@ export function selectCinematicDesign(snapshot,background=false){
  require(design.length===1&&section.title===title&&Array.isArray(section.fields)&&
   section.fields.length===1&&section.fields[0]?.id==='content'&&typeof section.fields[0]?.value==='string',
   'CINEMATIC_DESIGN_UNAVAILABLE');
- const markdown=section.fields[0].value;
+ const sourceMarkdown=section.fields[0].value;
+ const directionHeading='## 스토리 연출 이미지 · 미캐스팅';
+ const marker=sourceMarkdown.indexOf('\n'+directionHeading+'\n');
+ require(!uncast||!background&&marker>=0&&sourceMarkdown.slice(marker+directionHeading.length+2).trim(),
+  'STORY_DIRECTION_MASTER_GUIDE_UNAVAILABLE');
+ // The new section is scoped to storyboard outputs, never generic cinematic production.
+ const markdown=marker<0||uncast?sourceMarkdown:sourceMarkdown.slice(0,marker).trimEnd();
  const selected={categoryId:id,markdown,sha256:sha(markdown)};
  require(validCinematicDesign(selected,background),'CINEMATIC_DESIGN_UNAVAILABLE');
  if(!background)return selected;
@@ -403,7 +411,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    }else require(sourceSha256===undefined&&base64===undefined);
    stage='read-design';
    const snapshot=await pds.readCinematicConcept(signal);
-   const selected=background?selectCinematicDesign(snapshot,true):{design:selectCinematicDesign(snapshot)};
+   const selected=background?selectCinematicDesign(snapshot,true):{design:selectCinematicDesign(snapshot,false,referenceContext?.story?.casting==='uncast')};
    signal?.throwIfAborted();verifyCurrent();
    stage='render';
    const backgroundStage=v2?(profile.v2??'pixel'):null;

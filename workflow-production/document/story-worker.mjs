@@ -15,12 +15,19 @@ const outputSchema=object({script:object({
 })});
 const outcomes=new Set(['cancelled','timeout','output_limit','invalid_output','invalid_event','start_failed','turn_failed','turn_interrupted','invalid_schema']);
 const proof=new Set(['STORY_REVISION_OR_PIN_CONFLICT','DOCUMENT_PDS_CONNECT_REFUSED_BEFORE_SEND']);
-export const isStoryAuthoringOperation=operation=>operation===storyTypes[0]||operation===storyTypes[2];
+export const isStoryAuthoringOperation=operation=>operation!==storyTypes[1]&&storyTypes.includes(operation);
 
 export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath=REPRESENTATIVE_CODEX_PATH}={}){
  return async (input,{signal}={})=>{
   const guide=await readFile(new URL('./guides/story-script.md',import.meta.url),'utf8');
-  return execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema});
+  const mode=input.designMode;
+  const format=mode==='dialogue'?['dialogue','direction']:mode==='main'?['direction']:['direction','cinematic'];
+  const schema=structuredClone(outputSchema);
+  if(mode)schema.properties.script.properties.beats.items.properties.kind.enum=format;
+  const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:schema});
+  if(mode==='main'&&(!result?.script?.roles?.length||!result?.script?.beats?.some(beat=>/^#{1,4} /mu.test(beat.direction))))
+   throw Error('STORY_CLI_OUTPUT_INVALID');
+  return result;
  };
 }
 
@@ -68,16 +75,20 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    if(!exact(guide,['sha256','markdown'])||typeof guide.markdown!=='string'||!guide.markdown.trim()||
       Buffer.byteLength(guide.markdown)>12000||guide.sha256!==sha(guide.markdown))throw Error('STORY_AUTHORING_GUIDE_UNAVAILABLE');
    stage='context';
-   const revise=operation===storyTypes[2];
-   const context=Object.hasOwn(p,'cast')?await pds.readStoryContext(claim,signal):null;
-   if(Object.hasOwn(p,'cast')){
-    const ids=new Set(p.cast.map(x=>x.npcId).filter(Boolean));
-    if(!exact(context,revise?['title','intent','priorScript','npcs']:['npcs'])||!Array.isArray(context.npcs)||
+   const revise=operation===storyTypes[2],derived=operation===storyTypes[3];
+   const hasContext=Object.hasOwn(p,'cast')||Object.hasOwn(p,'references');
+   const context=hasContext?await pds.readStoryContext(claim,signal):null;
+   if(hasContext){
+    const ids=new Set((p.cast??[]).map(x=>x.npcId).filter(Boolean));
+    if(!exact(context,[...(derived?['mainStory','chapter','npcs']:revise?['title','intent','priorScript','npcs']:['npcs']),...(p.references?['continuity']:[])])||!Array.isArray(context.npcs)||
        context.npcs.length!==ids.size||!context.npcs.every(x=>ids.delete(x?.npcId))||
-       revise&&!validStoryScript(context.priorScript))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
+       derived&&(!validStoryScript(context.mainStory?.script)||(p.design.kind==='dialogue'?!validStoryScript(context.chapter?.script):context.chapter!==null))||
+       revise&&!validStoryScript(context.priorScript)||
+       p.references&&(!Array.isArray(context.continuity)||context.continuity.length!==p.references.length||
+        !context.continuity.every((ref,i)=>exact(ref,['kind','title','script'])&&ref.kind===p.references[i].kind&&validStoryScript(ref.script))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
    }
    stage='render';
-   const input=revise?{...context,instructions:p.instructions}:{title:p.title,intent:p.intent,...(context??{})};
+   const input=revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
    content=await render({...input,...(p.cast?{cast:p.cast}:{}),authoringGuide:guide},{signal});
    if(p.cast){
     if(!Array.isArray(content?.script?.roles)||!p.cast.every(r=>content.script.roles.some(role=>role?.id===r.id)))
@@ -87,6 +98,11 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    }
   }
    if(!exact(content,['script'])||!validStoryScript(content.script))throw Error('STORY_CLI_OUTPUT_INVALID');
+   if(operation===storyTypes[3]){
+    const kinds=content.script.beats.map(b=>b.kind);
+    const submitted=new Set(p.cast.map(r=>r.id));
+    if(p.design.kind==='chapter'?kinds.includes('dialogue'):!kinds.includes('dialogue')||kinds.includes('cinematic')||content.script.roles.some(r=>!submitted.has(r.id)))throw Error('STORY_CLI_OUTPUT_INVALID');
+   }
    signal?.throwIfAborted();
    stage='publish';
    const ack=await pds.publishStory(claim,content,signal);

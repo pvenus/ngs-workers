@@ -77,7 +77,7 @@ test('resident story generation passes exact title, intent and verified publishe
  const f=fixture(t,'story.generate');
  assert.equal(parseArgs(['--run','--db',f.dbPath,'--operation',f.operation]).operation,f.operation);
  assert.deepEqual(await documentTick(f),{state:'completed',taskId,resultRef:f.resultRef,operation:f.operation});
- assert.deepEqual(f.inputs,[{title:generation.title,intent:generation.intent,authoringGuide}]);
+ assert.deepEqual(f.inputs,[{title:generation.title,intent:generation.intent,designMode:'main',authoringGuide}]);
  assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath],['POST',storyPds]]);
 });
 test('story update is deterministic and sends only the exact selected revision script',async t=>{
@@ -146,9 +146,10 @@ test('Story metadata update rejects duplicate, stale-kind or external-looking bi
 });
 test('typed Story Codex schema cannot add unowned properties and prohibits external work',async()=>{
  const seen=[];
- const render=createStoryRenderer({execute:async args=>{seen.push(args);return {script};}});
- const input={title:generation.title,intent:generation.intent,authoringGuide};
- assert.deepEqual(await render(input),{script});
+ const markdown={roles:script.roles,beats:[{id:'part',kind:'direction',roleId:null,text:'',direction:'## 도입\n서진이 문을 두드린다.'}]};
+ const render=createStoryRenderer({execute:async args=>{seen.push(args);return {script:markdown};}});
+ const input={title:generation.title,intent:generation.intent,designMode:'main',authoringGuide};
+ assert.deepEqual(await render(input),{script:markdown});
  const [{prompt,outputSchema}]=seen;
  assert.deepEqual(JSON.parse(prompt.split('\n\n').at(-1)),input);
  assert.match(prompt,/Never create any bindings/);

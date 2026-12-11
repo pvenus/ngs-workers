@@ -809,7 +809,12 @@ def cinematic_reference_prompt(data):
             row["npcId"] = context["characters"][character_index]["npcId"]
             character_index += 1
         slots.append(row)
-    return ("\n\n[3 Scoped cinematic references]\n"
+    uncast = (context["story"] or {}).get("casting") == "uncast"
+    board = ("\n[미캐스팅 연출 보드] "
+             "마스터 컨셉의 ‘스토리 연출 이미지 · 미캐스팅’ 조항을 이 이미지에 적용한다. "
+             "장면 요청이나 대본에서 인물 이름을 발견하더라도 얼굴·의상·고유 표식을 확정하라는 지시로 읽지 않는다.\n"
+             if uncast else "")
+    return ("\n\n[3 Scoped cinematic references]\n" + board +
             "The published cinematic design is the only authority for visual treatment, including for "
             "both characters and environment. Redraw the entire shot from scratch as one painting in that "
             "style. Apply its palette, linework, surface texture, lighting treatment and level of detail "
