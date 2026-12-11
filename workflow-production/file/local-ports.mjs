@@ -1,6 +1,6 @@
 import {motionFbxPath} from './motion-fbx-worker.mjs';
 import {fileUpdatePds} from './file-update-envelope.mjs';
-import {fileDeleteType,cinematicDeleteRoot,backgroundDeleteRoot,mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot} from './file-delete-envelope.mjs';
+import {fileDeleteType,cinematicDeleteRoot,backgroundDeleteRoot,mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,ttsDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot} from './file-delete-envelope.mjs';
 import {request} from 'node:http';
 import {exactDeleteTarget,workflowDeleteFolder,singleTargetDeleteSchema,conceptDeleteRoot,npcDeleteRoot,audioDeleteRoot,propDeleteRoot,conceptDelete,npcDelete,audioDelete} from './file-delete.mjs';
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
@@ -62,11 +62,11 @@ export function localPorts({transport=requestLocalJson,singleTarget=false}={}){
     if(operation!==undefined&&operation!==fileDeleteType&&!roots.has(operation))return false;
     try{
      const path=storageDeletePath+(operation===fileDeleteType?
-      targetRoot===npcDeleteRoot?'/npc-standalone':targetRoot===cinematicDeleteRoot?'/cinematic':targetRoot===backgroundDeleteRoot?'/background':targetRoot===backgroundLayerDeleteRoot?'/background-layer':targetRoot===assemblyPropDeleteRoot?'/assembly-prop':targetRoot===mapDeleteRoot?'/map':targetRoot===assemblyDeleteRoot?'/assembly':targetRoot===actorDeleteRoot?'/actor':targetRoot===motionPresetDeleteRoot?'/motion-preset':targetRoot===uiDeleteRoot?'/ui':targetRoot===titleDeleteRoot?'/title':targetRoot===effectDeleteRoot?'/effect':targetRoot===npcAnimationItemDeleteRoot?'/npc-animation-item':targetRoot===npcPortraitGroupDeleteRoot?'/npc-portrait-group':'':'');
+      targetRoot===npcDeleteRoot?'/npc-standalone':targetRoot===cinematicDeleteRoot?'/cinematic':targetRoot===backgroundDeleteRoot?'/background':targetRoot===backgroundLayerDeleteRoot?'/background-layer':targetRoot===assemblyPropDeleteRoot?'/assembly-prop':targetRoot===mapDeleteRoot?'/map':targetRoot===assemblyDeleteRoot?'/assembly':targetRoot===actorDeleteRoot?'/actor':targetRoot===motionPresetDeleteRoot?'/motion-preset':targetRoot===uiDeleteRoot?'/ui':targetRoot===titleDeleteRoot?'/title':targetRoot===effectDeleteRoot?'/effect':targetRoot===ttsDeleteRoot?'/tts':targetRoot===npcAnimationItemDeleteRoot?'/npc-animation-item':targetRoot===npcPortraitGroupDeleteRoot?'/npc-portrait-group':'':'');
      const data=await transport({port:8030,path,method:'GET',deadline:5000,signal});
      if(!exact(data,['enabled','schemaVersion','roots'])||data.enabled!==true||data.schemaVersion!==singleTargetDeleteSchema||
         !Array.isArray(data.roots)||!data.roots.length||
-        !data.roots.every((root,i)=>[conceptDeleteRoot,npcDeleteRoot,audioDeleteRoot,propDeleteRoot,cinematicDeleteRoot,backgroundDeleteRoot,mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot].includes(root)&&(i===0||data.roots[i-1]<root)))return false;
+        !data.roots.every((root,i)=>[conceptDeleteRoot,npcDeleteRoot,audioDeleteRoot,propDeleteRoot,cinematicDeleteRoot,backgroundDeleteRoot,mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,ttsDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot].includes(root)&&(i===0||data.roots[i-1]<root)))return false;
      return operation===undefined||operation===fileDeleteType&&data.roots.includes(targetRoot??propDeleteRoot)||data.roots.includes(roots.get(operation));
     }catch{return false;}
    }

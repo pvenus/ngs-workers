@@ -11,6 +11,7 @@ export const actorDeleteRoot='canonical-files/binari/cinematics/actors';
 export const assemblyDeleteRoot='canonical-files/binari/cinematics/assemblies';
 export const uiDeleteRoot='canonical-files/binari/ui/assets';
 export const titleDeleteRoot='canonical-files/binari/ui/titles';
+export const ttsDeleteRoot='canonical-files/binari/tts';
 export const effectDeleteRoot='canonical-files/binari/effect';
 export const motionPresetDeleteRoot='canonical-files/binari/motion-presets';
 const motionPresetId=/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
@@ -27,7 +28,7 @@ export const cinematicDeleteRoot='canonical-files/binari/cinematics';
 // All consumers, including the resident poller and exact-task preflight, use this same scope list.
 export const fileDeleteRoots=Object.freeze([propDeleteRoot,npcDeleteRoot,backgroundDeleteRoot,cinematicDeleteRoot,
  mapDeleteRoot,backgroundLayerDeleteRoot,assemblyPropDeleteRoot,assemblyDeleteRoot,actorDeleteRoot,
- motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot]);
+ motionPresetDeleteRoot,uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,ttsDeleteRoot,npcAnimationItemDeleteRoot,npcPortraitGroupDeleteRoot]);
 const sourcePath=/^sources\/([a-f0-9]{64})\.(png|json)$/u;
 const sequencePath=/^sequences\/request\.official\.[a-f0-9]{64}$/u;
 export function cinematicSequenceDeleteTarget(path,kind,sourceSha256,sequenceId){
@@ -61,7 +62,7 @@ export function validateFileDelete(value,projectId){
  if(common&&t.kind==='directory'&&t.root===npcPortraitGroupDeleteRoot&&validNpcPortraitGroupDeletePath(t.path)&&
     exact(p,['sourceSha256'])&&typeof p.sourceSha256==='string'&&p.sourceSha256.length===64&&sha.test(p.sourceSha256))
   expected={sourceSha256:p.sourceSha256};
- if(common&&t.kind==='directory'&&[uiDeleteRoot,titleDeleteRoot,effectDeleteRoot].includes(t.root)&&uiTitleDeleteId(t.path)&&
+ if(common&&t.kind==='directory'&&[uiDeleteRoot,titleDeleteRoot,effectDeleteRoot,ttsDeleteRoot].includes(t.root)&&uiTitleDeleteId(t.path)&&
     exact(p,['sha256'])&&typeof p.sha256==='string'&&p.sha256.length===64&&sha.test(p.sha256))
   expected={sha256:p.sha256};
  if(common&&t.kind==='directory'&&t.root===motionPresetDeleteRoot&&motionPresetDeleteId(t.path)&&

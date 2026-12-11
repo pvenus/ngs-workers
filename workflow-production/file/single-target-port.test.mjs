@@ -356,9 +356,9 @@ test('motion preset resident refuses unavailable capability and changed pins, th
  assert.equal((await pollOnce({...f,pds})).state,'idle');
 });
 
-for(const [scope,folder] of [['ui','assets'],['title','titles']])
+for(const [scope,folder] of [['ui','assets'],['title','titles'],['tts',null]])
  test(scope+' delete claims no work before its dedicated capability, then posts one exact folder',async t=>{
- const f=audioSetup(t),root='canonical-files/binari/ui/'+folder;
+ const f=audioSetup(t),root='canonical-files/binari/'+(folder?'ui/'+folder:'tts');
  const target={root,path:'request.official.'+'b'.repeat(64),kind:'directory'};
  const expected={sha256:'c'.repeat(64)};
  const schemaVersion='ngs.file-delete.v1',type='file.delete',key='file_delete';

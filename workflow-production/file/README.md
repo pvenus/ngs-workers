@@ -158,3 +158,8 @@ Assembly metadata edits use the existing generic `file.update` workflow. The
 puzzle list can contain ritual wells and one-way spirit manifestations
 together. A manifestation binds one pinned spirit prop at one region position;
 it does not accept bowl portal conditions or require a new worker route.
+
+For published TTS results, `file.delete` maps the pinned directory
+`canonical-files/binari/tts/<officialRequestId>` to the same single-target
+execution. The worker requires the dedicated PDS `/tts` capability and
+does not run synthesis or decide whether the asset is still referenced.
