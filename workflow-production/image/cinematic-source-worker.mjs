@@ -82,10 +82,24 @@ const validText=(v,points,max)=>typeof v==='string'&&v.trim()===v&&v.length>0&&v
 const npcId=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(v);
 const beatId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const refImageLimit=5*1024*1024,refTotalLimit=22*1024*1024;
+const pinnedCinematicMaxImages=12;
+const pinnedCinematicKinds={'background-layer':'background',prop:'prop',portrait:'character'};
+const revision=v=>Number.isSafeInteger(v)&&v>=1;
+const validCinematicImagePin=p=>{
+ if(p?.kind==='background-layer')return exact(p,['kind','bundleId','revision','officialRequestId','sha256'])&&
+  typeof p.bundleId==='string'&&/^background[.]layers[.][a-f0-9]{64}$/u.test(p.bundleId)&&revision(p.revision)&&official(p.officialRequestId)&&digest(p.sha256);
+ if(p?.kind==='prop')return exact(p,['kind','propId','revision','sha256','assetSha256'])&&
+  typeof p.propId==='string'&&p.propId.length>=2&&p.propId.length<=80&&/^[a-z0-9]+(?:[-._][a-z0-9]+)*$/u.test(p.propId)&&
+  revision(p.revision)&&digest(p.sha256)&&digest(p.assetSha256);
+ if(p?.kind==='portrait')return exact(p,['kind','npcId','posePreset','sha256'])&&
+  npcId(p.npcId)&&typeof p.posePreset==='string'&&/^(?:representative|idle|combat|named-[a-z0-9][a-z0-9_-]{0,47})$/u.test(p.posePreset)&&digest(p.sha256);
+ return false;
+};
 const contextText=(v,bytes,{empty=false}={})=>typeof v==='string'&&v.isWellFormed()&&Buffer.byteLength(v)<=bytes&&
  (empty||v.trim().length>0)&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(v);
 export function validCinematicReferences(v){
- return exact(v,['backgroundSha256','characters','story'])&&
+ const ordered=Object.hasOwn(v??{},'images');
+ return exact(v,['backgroundSha256','characters','story',...(ordered?['images']:[])])&&
   (v.backgroundSha256===null||digest(v.backgroundSha256))&&
   Array.isArray(v.characters)&&v.characters.length<=4&&
   v.characters.every(c=>exact(c,['npcId','portraitSha256'])&&npcId(c.npcId)&&digest(c.portraitSha256))&&
@@ -93,6 +107,9 @@ export function validCinematicReferences(v){
   (v.story===null||exact(v.story,['storyId','revision','beatIds'])&&official(v.story.storyId)&&
     Number.isSafeInteger(v.story.revision)&&v.story.revision>=1&&Array.isArray(v.story.beatIds)&&
     v.story.beatIds.length<=24&&v.story.beatIds.every(beatId)&&new Set(v.story.beatIds).size===v.story.beatIds.length)&&
+  (!ordered||v.backgroundSha256===null&&v.characters.length===0&&v.story!==null&&v.story.beatIds.length===1&&
+   Array.isArray(v.images)&&v.images.length>0&&v.images.length<=pinnedCinematicMaxImages&&v.images.every(validCinematicImagePin)&&
+   new Set(v.images.map(canonical)).size===v.images.length)&&
   Boolean(v.backgroundSha256||v.characters.length||v.story);
 }
 export function validCinematicReferenceContext(refs,v){
@@ -100,13 +117,14 @@ export function validCinematicReferenceContext(refs,v){
     !Array.isArray(v.characters)||v.characters.length!==refs.characters.length||
     !v.characters.every((c,i)=>exact(c,['npcId','name','planning'])&&c.npcId===refs.characters[i].npcId&&
       contextText(c.name,480)&&contextText(c.planning,16*1024,{empty:true})))return false;
- const expected=[...(refs.backgroundSha256?[['background',refs.backgroundSha256]]:[]),...refs.characters.map(c=>['character',c.portraitSha256])];
+ const ordered=Object.hasOwn(refs,'images');
+ const expected=ordered?refs.images.map(pin=>[pinnedCinematicKinds[pin.kind],pin.kind==='prop'?pin.assetSha256:pin.sha256]):[...(refs.backgroundSha256?[['background',refs.backgroundSha256]]:[]),...refs.characters.map(c=>['character',c.portraitSha256])];
  if(v.images.length!==expected.length)return false;
  let total=0;
  for(const [i,image] of v.images.entries()){
   const [kind,hash]=expected[i];
   if(!exact(image,['kind','sha256','base64','label'])||image.kind!==kind||image.sha256!==hash||
-     !contextText(image.label,480)||typeof image.base64!=='string'||image.base64.length>4*Math.ceil(refImageLimit/3))return false;
+     !contextText(image.label,ordered?1024:480)||typeof image.base64!=='string'||image.base64.length>4*Math.ceil(refImageLimit/3))return false;
   const raw=Buffer.from(image.base64,'base64');
   total+=raw.length;
   if(raw.length<33||raw.length>refImageLimit||total>refTotalLimit||
@@ -114,12 +132,16 @@ export function validCinematicReferenceContext(refs,v){
      raw.toString('base64')!==image.base64||sha(raw)!==hash)return false;
  }
  if(refs.story===null)return v.story===null;
- const uncast=v.story?.casting==='uncast';
- if(uncast&&(expected.length||refs.story.beatIds.length!==1||!official(v.story.parentStoryId)||v.story.parentStoryId===refs.story.storyId))return false;
- if(!exact(v.story,['title','beats',...(uncast?['casting','parentStoryId']:[])])||!contextText(v.story.title,480)||!Array.isArray(v.story.beats)||
+ const casting=v.story?.casting;
+ const chapter=casting==='uncast'||casting==='referenced';
+ if(ordered&&casting!=='referenced'||
+    casting==='referenced'&&!ordered||
+    chapter&&(refs.story.beatIds.length!==1||!official(v.story.parentStoryId)||v.story.parentStoryId===refs.story.storyId||
+      casting==='uncast'&&expected.length))return false;
+ if(!exact(v.story,['title','beats',...(chapter?['casting','parentStoryId']:[])])||!contextText(v.story.title,480)||!Array.isArray(v.story.beats)||
     v.story.beats.length<1||v.story.beats.length>128||
     !v.story.beats.every(b=>exact(b,['id','kind','roleId','text','direction'])&&beatId(b.id)&&
-        contextText(b.direction,b.id==='chapter-source'&&uncast?40*1024:4000)&&(b.kind==='dialogue'?beatId(b.roleId)&&contextText(b.text,16000):
+        contextText(b.direction,b.id==='chapter-source'&&chapter?40*1024:4000)&&(b.kind==='dialogue'?beatId(b.roleId)&&contextText(b.text,16000):
           ['direction','cinematic'].includes(b.kind)&&b.roleId===null&&b.text===''))||
     Buffer.byteLength(JSON.stringify(v.story))>42*1024)return false;
  const ids=new Set(v.story.beats.map(b=>b.id));
@@ -419,7 +441,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    const png=await renderCinematicSource({...background?{title:input.title,prompt:backgroundStagePrompt(input,backgroundStage)}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(profile.vision?{backgroundWorkflow:'vision'}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{}),...(referenceContext?{referenceContext}:{})},{signal});
    stage='validate-png';
    const geometry=sourceGeometry(png,{background,pixelDraft:backgroundStage==='pixel'}),sha256=sha(png);
-   const resultRef=referenceContext?.story?.casting==='uncast'?
+   const resultRef=referenceContext?.story?.parentStoryId?
     `binari/stories/${referenceContext.story.parentStoryId}/directions/${officialRequestId}/metadata.json`:refFor(sha256,profile);
    require(!v2||!reference||sha256!==reference.sha256,'BACKGROUND_RENDER_UNCHANGED');
    require(!referenceContext?.images.some(image=>image.sha256===sha256),'CINEMATIC_SOURCE_RENDER_UNCHANGED');

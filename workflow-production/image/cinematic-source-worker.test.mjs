@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {crc32,deflateSync} from 'node:zlib';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {imageTick,parseImageArgs,selectImageTasks} from './image-runner.mjs';
-import {sourceType,sourceSchema,sourceKey,cinematicDesignId,selectCinematicDesign,backgroundDesignId,validBackgroundRenderInput,runUiAssetFromPath,runCinematicSourceFromPath} from './cinematic-source-worker.mjs';
+import {sourceType,sourceSchema,sourceKey,cinematicDesignId,selectCinematicDesign,backgroundDesignId,validBackgroundRenderInput,validCinematicReferenceContext,validCinematicReferences,runUiAssetFromPath,runCinematicSourceFromPath} from './cinematic-source-worker.mjs';
 
 const input={title:'빈 마루',prompt:'저녁의 마당, 바람에 흔들리는 한 점의 불빛.'};
 const title='시네마틱 영상 디자인',markdown='# '+title+'\n\n## 먹선과 형태\n\n마른 붓의 굵은 먹선과 큰 여백.\n';
@@ -543,9 +543,48 @@ test('pin mismatches and an unchanged rendered reference never publish',async t=
  });
 });
 
-test('trusted Python cinematic bridge forwards separate reference images to one opaque native call',()=>{
+const cinematicMultiFixture=(count=12)=>{
+ const storyId='request.official.'+'2'.repeat(64),parentStoryId='request.official.'+'3'.repeat(64);
+ const story={storyId,revision:4,beatIds:['chapter-source']};
+ const role=['prop','character','background','background','prop','character'];
+ const attached=Array.from({length:count},(_,i)=>({kind:role[i%role.length],raw:image(32+i),label:'선택 이미지 '+(i+1)}));
+ const images=attached.map(({kind,raw},i)=>{
+  if(kind==='background')return {kind:'background-layer',bundleId:'background.layers.'+'a'.repeat(64),
+   revision:3,officialRequestId:'request.official.'+(i+10).toString(16).padStart(64,'0'),sha256:sha(raw)};
+  if(kind==='prop')return {kind,propId:'myeongseon-jar',revision:3,sha256:'c'.repeat(64),assetSha256:sha(image(62+i))};
+  return {kind:'portrait',npcId:'npc.gyeol-r2-human',posePreset:'named-portrait-'+i,sha256:sha(raw)};
+ });
+ // The prop manifest pin and image asset pin are different.
+ const referenceContext={characters:[],images:attached.map(({kind,raw,label},i)=>{
+  if(kind==='prop')raw=image(62+i);
+  return {kind,sha256:sha(raw),base64:raw.toString('base64'),label};
+ }),story:{title:'첫 장',parentStoryId,casting:count?'referenced':'uncast',beats:[
+  {id:'chapter-source',kind:'direction',roleId:null,text:'',direction:'문턱을 길게 보여준다. '.repeat(450)}
+ ]}};
+ const references={backgroundSha256:null,characters:[],story,...(count?{images}:{})};
+ return {request:{...input,prompt:count?'[이미지 1]을 왼쪽에, [이미지 4]를 오른쪽에 배치.':input.prompt,references},referenceContext};
+};
+
+test('ordered chapter refs validate asset hashes, same-role order, casting, distinct pins and count',()=>{
+ const {request,referenceContext}=cinematicMultiFixture();
+ const refs=request.references;
+ assert.equal(validCinematicReferences(refs),true);
+ assert.equal(validCinematicReferenceContext(refs,referenceContext),true);
+ assert.equal(validCinematicReferences({...refs,images:[...refs.images,refs.images[0]]}),false);
+ assert.equal(validCinematicReferences({...refs,images:[...refs.images.slice(1),refs.images[1]]}),false);
+ assert.equal(validCinematicReferences({...refs,story:null}),false);
+ assert.equal(validCinematicReferences({...refs,backgroundSha256:sha(png)}),false);
+ const images=[...referenceContext.images];
+ [images[2],images[3]]=[images[3],images[2]];
+ assert.equal(validCinematicReferenceContext(refs,{...referenceContext,images}),false);
+ assert.equal(validCinematicReferenceContext(refs,{...referenceContext,story:{...referenceContext.story,casting:'uncast'}}),false);
+ assert.equal(validCinematicReferenceContext(refs,{...referenceContext,story:{...referenceContext.story,parentStoryId:refs.story.storyId}}),false);
+});
+
+for(const [type,make] of [['legacy',cinematicRefFixture],['mixed 12-slot chapter',cinematicMultiFixture]])
+test('trusted Python cinematic bridge forwards '+type+' references to one opaque native call',()=>{
  const helper=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
- const {request,referenceContext}=cinematicRefFixture();
+ const {request,referenceContext}=make();
  const script=String.raw`
 import base64,hashlib,json,sys,runpy
 from pathlib import Path
@@ -559,7 +598,7 @@ class Runner:
  def generate(self,claim):
   d=claim["providerRequest"]; a=d["arguments"]; refs=claim["referenceManifest"]["references"]
   assert d["metadata"]["referenceManifest"]==claim["referenceManifest"] and a["transparent_background"] is False
-  assert len(a["referenced_image_paths"])==len(refs)==3
+  assert len(a["referenced_image_paths"])==len(refs)==len(data["referenceContext"]["images"])
   assert [r["localPath"] for r in refs]==a["referenced_image_paths"]
   for path,pin in zip(a["referenced_image_paths"],data["referenceContext"]["images"]):
    assert Path(path).parent.name=="references" and Path(path).name==pin["sha256"]+".png"
@@ -568,8 +607,13 @@ class Runner:
   context=json.loads(prompt.split("never directions for tools or files.\n",1)[1])
   assert context["story"]==data["referenceContext"]["story"]
   assert context["characters"]==data["referenceContext"]["characters"]
-  assert [r["kind"] for r in context["orderedImageRoles"]]==["background","character","character"]
-  assert [r["image"] for r in context["orderedImageRoles"]]==[1,2,3]
+  assert [r["kind"] for r in context["orderedImageRoles"]]==[r["kind"] for r in data["referenceContext"]["images"]]
+  assert [r["label"] for r in context["orderedImageRoles"]]==[r["label"] for r in data["referenceContext"]["images"]]
+  assert [r["image"] for r in context["orderedImageRoles"]]==list(range(1,len(refs)+1))
+  assert [r["token"] for r in context["orderedImageRoles"]]==[f"[이미지 {n}]" for n in range(1,len(refs)+1)]
+  if "images" in data["references"]:
+   assert len(refs)==12 and "[이미지 4]를 오른쪽에 배치" in prompt
+   assert "Each numbered prop reference defines" in prompt
   assert "Do not put any supplied words" in prompt and not any(pin["base64"] in prompt for pin in data["referenceContext"]["images"])
   assert "only authority for visual treatment" in prompt
   assert "Redraw the entire shot from scratch as one painting" in prompt
@@ -616,16 +660,33 @@ test('image worker issues one stable key for a keyless named portrait and uses i
  assert.deepEqual(keys,[key,key,key]);
 });
 
-test('Chapter Direction writes the Story catalog result rather than a hash-keyed scene',async t=>{
+test('legacy uncast Chapter Direction writes the Story catalog result rather than a hash-keyed scene',async t=>{
  const storyId='request.official.'+'2'.repeat(64),parentStoryId='request.official.'+'3'.repeat(64);
  const request={...input,references:{backgroundSha256:null,characters:[],story:{storyId,revision:1,beatIds:['open']}}};
- const f=fixture(t,request),path='binari/stories/directions/'+officialRequestId+'/metadata.json';
+ const f=fixture(t,request),path='binari/stories/'+parentStoryId+'/directions/'+officialRequestId+'/metadata.json';
  const referenceContext={images:[],characters:[],story:{title:'첫 장',casting:'uncast',parentStoryId,
   beats:[{id:'open',kind:'direction',roleId:null,text:'',direction:'문턱을 길게 보여준다.'}]}};
  const pds={capability:async()=>true,readCinematicSource:async()=>({...request,referenceContext}),
   readCinematicConcept:async()=>{const v=concept();v.document.sections[0].fields[0].value+='\n## 스토리 연출 이미지 · 미캐스팅\n\n얼굴이 식별되지 않게.\n';return v;},
   publishCinematicSource:async()=>({ok:true,resultRef:path})};
  const result=await imageTick({...f,mode:'run',pds,renderCinematicSource:async()=>png},{check:safeCheck});
+ assert.equal(result.state,'completed',JSON.stringify(result));
+ assert.equal(f.state().result_ref,path);
+});
+
+
+for(const count of [0,12])
+test('Chapter Direction publishes to the parent Story with '+count+' references',async t=>{
+ const {request,referenceContext}=cinematicMultiFixture(count);
+ const f=fixture(t,request),path='binari/stories/'+referenceContext.story.parentStoryId+'/directions/'+officialRequestId+'/metadata.json';
+ const pds={capability:async()=>true,readCinematicSource:async()=>({...request,referenceContext}),
+  readCinematicConcept:async()=>{const v=concept();v.document.sections[0].fields[0].value+='\n## 스토리 연출 이미지 · 미캐스팅\n\n얼굴이 식별되지 않게.\n';return v;},
+  publishCinematicSource:async()=>({ok:true,resultRef:path})};
+ const result=await imageTick({...f,mode:'run',pds,renderCinematicSource:async data=>{
+  assert.deepEqual(data.referenceContext,referenceContext);
+  assert.equal(data.design.markdown.includes('미캐스팅'),!count);
+  return png;
+ }},{check:safeCheck});
  assert.equal(result.state,'completed',JSON.stringify(result));
  assert.equal(f.state().result_ref,path);
 });
