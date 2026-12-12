@@ -10,6 +10,7 @@ import {crc32,deflateSync} from 'node:zlib';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {cutoutNpcDesign} from './npc-direct-image.mjs';
 import {imageTick,parseImageArgs} from './image-runner.mjs';
+import {localPorts,npcDirectDesignPath} from './local-ports.mjs';
 import {npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath} from './npc-direct-design-worker.mjs';
 
 const u32=n=>{const out=Buffer.alloc(4);out.writeUInt32BE(n);return out;};
@@ -30,6 +31,14 @@ function fixturePng(color=2,subject=true){
   chunk('IDAT',deflateSync(data)),chunk('IEND',Buffer.alloc(0))]);
 }
 const original=fixturePng(),transparent=fixturePng(6),reference=fixturePng(6,false);
+test('checks the registry readiness path rather than the publish route',async()=>{
+ const pds=localPorts({transport:async req=>{
+  assert.equal(req.path,npcDirectDesignPath+'/readiness');
+  assert.equal(req.method,'GET');
+  return {enabled:true,schemaVersion:'workflow.npc-design-write'};
+ }});
+ assert.equal(await pds.capability(undefined,npcDirectDesignOperation),true);
+});
 const ffmpeg='/opt/homebrew/bin/ffmpeg';
 test('native green matte preserves original bytes, padding and a populated visible silhouette',
  {skip:!existsSync(ffmpeg)},async()=>{
