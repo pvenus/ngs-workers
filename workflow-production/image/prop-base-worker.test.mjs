@@ -42,21 +42,24 @@ function fixture(t,operation='prop.generate',mode='valid'){
  const linkedProp=mode.startsWith('reference')?{propId:'original-prop',revision:1,sha256:'c'.repeat(64)}:null;
  const backgroundLayer={bundleId:'background.layers.'+'b'.repeat(64),revision:3,officialRequestId:'request.official.'+'c'.repeat(64),sha256:sha(environmentPng)};
  const reference=mode.startsWith('reference dual')?{backgroundLayer,prop:linkedProp}:mode==='reference environment'?{backgroundLayer}:linkedProp;
+ const direct=mode.startsWith('original');
  const payload={schemaVersion,projectId:'binari',propId:'12.candle',designContextSha256:contextSha256,
-  intent:'raw request should not be model input',...(mode==='spirit'?{presentationProfile:'spirit-v1'}:mode.startsWith('pixel-v2')?{presentationProfile:'spirit-v2'}:{}),...(reference?{reference}:{}),...(operation==='prop.regenerate'?{source:{revision:3,sha256:'a'.repeat(64)}}:{})};
+  intent:'raw request should not be model input',...(direct?{presentationProfile:'original'}:mode==='spirit'?{presentationProfile:'spirit-v1'}:mode.startsWith('pixel-v2')?{presentationProfile:'spirit-v2'}:{}),...(reference?{reference}:{}),...(operation==='prop.regenerate'?{source:{revision:3,sha256:'a'.repeat(64)}}:{})};
  const payloadSha256=sha(canonical(payload));
  const artifact={schemaVersion:'ngs.prop-design-spec.v1',propId:payload.propId,designContextSha256:contextSha256,
   title:'촛불',appearancePrompt:'exact approved game prop, clear design',motion:'still',motionPrompt:null,
   interaction:{pixelOpen:null,detailTrigger:null}};
  const designRef=propRef(propKeys.design,sha(canonical(artifact)));
- const [design,initialBase,...remaining]=buildPropGeneratePlan({officialRequestId,requestType:operation,payload});
+ const plan=buildPropGeneratePlan({officialRequestId,requestType:operation,payload});
+ const design=plan.find(row=>row.key===propKeys.design),initialBase=plan.find(row=>row.key===propKeys.base);
+ const remaining=plan.filter(row=>row!==design&&row!==initialBase);
  const pixel=mode.startsWith('pixel-v2'),base=pixel?remaining.find(row=>row.key===propKeys.pixelSource):initialBase;
  const detail=remaining.find(row=>row.key===propKeys.detail),detailPng=basePng({alpha:true});
  const prior=new Map([[design,mode==='blocked'?null:designRef],...(pixel?
   [[initialBase,propRef(propKeys.base,sha(png))],[detail,propRef(propKeys.detail,sha(detailPng))]]:[])]);
  db.prepare(`INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,1,'planned',2,NULL)`)
   .run(officialRequestId,'binari',operation,schemaVersion,canonical(payload),payloadSha256);
- for(const row of [design,initialBase,...remaining])db.prepare(`INSERT INTO workflow_tasks
+ for(const row of plan)db.prepare(`INSERT INTO workflow_tasks
    (task_id,official_request_id,task_key,task_type,worker_type,task_input,result_ref,updated_at,depends_on_task_id,status)
    VALUES(?,?,?,?,?,?,?,2,?,?)`)
   .run(row.id,officialRequestId,row.key,row.type,row.workerType,canonical(row.input),
@@ -94,8 +97,8 @@ function fixture(t,operation='prop.generate',mode='valid'){
       background:{pin:{backgroundLayer:reference.backgroundLayer},assetId:bgHash+'.png',sha256:bgHash,
        base64:(mode==='reference dual corrupt'?Buffer.from('corrupt'):environmentPng).toString('base64')}};
     }
-    return {design:{officialRequestId,taskId:design.id,key:design.key,resultRef:designRef,
-     artifact:mode==='wrong design'?{...artifact,appearancePrompt:'tampered'}:artifact,lineage:null},context,...(actualRef?{reference:actualRef}:{}),
+    return {...(direct?{intent:mode==='original altered'?'tampered':payload.intent}:{design:{officialRequestId,taskId:design.id,key:design.key,resultRef:designRef,
+     artifact:mode==='wrong design'?{...artifact,appearancePrompt:'tampered'}:artifact,lineage:null}}),context,...(actualRef?{reference:actualRef}:{}),
      ...(pixel?{source:{taskId:detail.id,resultRef:prior.get(detail)},media:{sha256:sha(detailPng),bytes:detailPng.length,width:1536,height:1024,mediaType:'image/png'},
       canvas:{width:1536,height:1024}}:{})};
    }
@@ -248,4 +251,18 @@ test('one corrupt image in a pair never degrades to a one-reference render',asyn
  const result=await imageTick(f.options);
  assert.equal(result.code,'WORKFLOW_PROP_BASE_REFERENCE_INVALID');
  assert(!f.calls.some(c=>c[0]==='render'));
+});
+
+test('original prop claims the root directly and renders only the pinned request and concept',async t=>{
+ const f=fixture(t,'prop.generate','original');
+ assert.equal(f.design,undefined);
+ assert.equal(nextPropBaseFromPath(f.options.dbPath)?.taskId,f.base.id);
+ assert.equal((await imageTick(f.options)).state,'completed');
+ assert.deepEqual(f.calls.find(x=>x[0]==='render')[1],{
+  projectId:'binari',propId:'12.candle',state:'base',lane:'detail',background:'green-screen.v1',
+  intent:f.base.input.intent,sources,contextSha256
+ });
+ const changed=fixture(t,'prop.generate','original altered');
+ assert.equal((await imageTick(changed.options)).state,'failed');
+ assert(!changed.calls.some(x=>x[0]==='render'));
 });

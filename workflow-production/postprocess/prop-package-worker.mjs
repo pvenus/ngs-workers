@@ -60,7 +60,8 @@ export function nextPropPackageFromPath(dbPath,{appendEnabled=false}={}){
          AND w.task_key IN (?,?,?) AND w.status='completed' AND w.result_ref IS NOT NULL)=3 ELSE
         (SELECT count(*) FROM workflow_tasks w WHERE w.official_request_id=t.official_request_id
          AND w.task_key IN (?,?,?,?) AND w.status='completed' AND w.result_ref IS NOT NULL)
-        =CASE WHEN json_extract(r.payload,'$.presentationProfile')='original' THEN 3 ELSE 4 END
+        =CASE WHEN json_extract(r.payload,'$.presentationProfile')='original' THEN
+          CASE WHEN json_array_length(t.task_input,'$.dependsOnTaskIds')=2 THEN 2 ELSE 3 END ELSE 4 END
         AND (json_extract(r.payload,'$.presentationProfile') IS NULL OR json_extract(r.payload,'$.presentationProfile')='original' OR EXISTS (
          SELECT 1 FROM workflow_tasks w WHERE w.official_request_id=t.official_request_id AND w.task_key=?
           AND w.status='completed' AND w.result_ref IS NOT NULL)) END))

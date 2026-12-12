@@ -33,7 +33,8 @@ function selected(db,taskId,officialRequestId,status,stamp){
  const payload=JSON.parse(row.payload);
  check(payload.schemaVersion===row.schema_version&&propValidator[row.request_type](payload,row.project_id)===row.payload&&
     sha(row.payload)===row.payload_sha256&&Number.isSafeInteger(row.registered_at)&&row.registered_at>=0);
- const plan=buildPropGeneratePlan({officialRequestId,requestType:row.request_type,payload});
+ const keepStoredOriginalDesign=payload.presentationProfile==='original'&&Object.hasOwn(JSON.parse(task.task_input),'designTaskId');
+ const plan=buildPropGeneratePlan({officialRequestId,requestType:row.request_type,payload},{keepStoredOriginalDesign});
  const target=plan.find(x=>x.id===taskId),parent=plan.find(x=>x.id===target?.dependsOn);
  check(target&&parent&&exactPropTask(task,target)&&target.type===task.task_type);
  const read=key=>db.prepare('SELECT * FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(key,officialRequestId);

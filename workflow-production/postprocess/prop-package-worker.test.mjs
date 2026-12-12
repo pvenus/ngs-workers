@@ -13,7 +13,7 @@ import {nextPropDerivationFromPath,runPropDerivationFromPath} from './prop-deriv
 
 const officialRequestId='request.official.'+'3'.repeat(64);
 const dig=i=>String(i).repeat(64);
-function make(t,{regenerate=false,motion='still',spirit=false,original=false,scale=false,splitScales=true}={}){
+function make(t,{regenerate=false,motion='still',spirit=false,original=false,keepStoredOriginalDesign=false,scale=false,splitScales=true}={}){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'prop-publish-')));
  const dbPath=join(root,'plan.sqlite');writeFileSync(dbPath,'',{mode:0o600});
  const db=new DatabaseSync(dbPath);t.after(()=>{db.close();rmSync(root,{recursive:true,force:true});});
@@ -25,7 +25,7 @@ function make(t,{regenerate=false,motion='still',spirit=false,original=false,sca
  const source=canonical(payload),requestSha256=sha(source);
  db.prepare("INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,1,'planned',1,NULL)")
   .run(officialRequestId,'binari',type,payload.schemaVersion,source,requestSha256);
- const plan=buildPropGeneratePlan({officialRequestId,requestType:type,payload},{splitScales});
+ const plan=buildPropGeneratePlan({officialRequestId,requestType:type,payload},{splitScales,keepStoredOriginalDesign});
  const by=Object.fromEntries(plan.map(x=>[x.key,x]));
  const hashes={[propKeys.design]:dig(1),[propKeys.base]:dig(2),[propKeys.detail]:dig(3),[propKeys.pixel]:dig(4),[propKeys.spirit]:dig(5)};
  for(const x of plan){
@@ -130,8 +130,9 @@ test('Spirit package readiness and publish bind third static receipt at one-fift
 });
 
 test('original-only publish claims existing cutout without pixel or spirit tasks',async t=>{
- const f=make(t,{original:true});
- assert.deepEqual(Object.keys(f.by),[propKeys.design,propKeys.base,propKeys.detail,propKeys.publish]);
+ for(const keepStoredOriginalDesign of [false,true]){
+ const f=make(t,{original:true,keepStoredOriginalDesign});
+ assert.deepEqual(Object.keys(f.by),[...(keepStoredOriginalDesign?[propKeys.design]:[]),propKeys.base,propKeys.detail,propKeys.publish]);
  const detail=f.by[propKeys.detail].id;
  f.db.prepare("UPDATE workflow_tasks SET status='pending' WHERE task_id=?").run(detail);
  assert.equal(nextPropPackageFromPath(f.dbPath),null);
@@ -144,6 +145,7 @@ test('original-only publish claims existing cutout without pixel or spirit tasks
  assert.deepEqual(await f.run(pds),{state:'completed',taskId:f.taskId,resultRef});
  assert.equal(posted,1);
  assert.equal(nextPropPackageFromPath(f.dbPath),null);
+ }
 });
 
 test('historical scale append still uses its one publish task',async t=>{

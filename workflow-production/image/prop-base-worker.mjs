@@ -19,10 +19,14 @@ const need=(cond,code='WORKFLOW_PROP_BASE_BINDING_INVALID')=>{if(!cond)throw Err
 const supported=v=>typeof v==='string'&&Object.hasOwn(propBaseOperations,v);
 const scope=`r.state='planned' AND r.reason IS NULL AND r.project_id='binari'
  AND t.task_key IN ('prop_base','prop_pixel_source') AND t.worker_type='image' AND t.result_ref IS NULL`;
-const parents=`JOIN workflow_tasks s ON s.task_id=t.depends_on_task_id AND s.official_request_id=t.official_request_id AND s.status='completed'
- JOIN workflow_tasks d ON d.official_request_id=t.official_request_id AND d.task_key='prop_design' AND d.worker_type='document' AND d.status='completed'
+const parents=`LEFT JOIN workflow_tasks s ON s.task_id=t.depends_on_task_id AND s.official_request_id=t.official_request_id AND s.status='completed'
+ LEFT JOIN workflow_tasks d ON d.official_request_id=t.official_request_id AND d.task_key='prop_design' AND d.worker_type='document' AND d.status='completed'
  AND ((t.task_key='prop_base' AND d.task_id=s.task_id) OR
       (t.task_key='prop_pixel_source' AND s.task_key='prop_detail' AND s.worker_type='postprocess' AND s.result_ref GLOB 'prop.detail-rgba.*'))`;
+
+const direct=`(t.task_key='prop_base' AND t.depends_on_task_id IS NULL AND
+ json_extract(r.payload,'$.presentationProfile')='original' AND d.task_id IS NULL)`;
+const hasInputs=`(${direct} OR d.result_ref GLOB 'prop.design-spec.*')`;
 
 export function nextPropBaseFromPath(dbPath){
  assertDatabasePath(dbPath);
@@ -33,7 +37,7 @@ export function nextPropBaseFromPath(dbPath){
   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) ${parents}
   WHERE ${scope} AND ${workflowTaskEligibleSql(db,'t')}
    AND (${Object.keys(propBaseOperations).map(()=>'(t.task_type=? AND t.task_key=? AND r.request_type=? AND r.schema_version=?)').join(' OR ')})
-   AND d.result_ref GLOB 'prop.design-spec.*'
+   AND ${hasInputs}
   ORDER BY r.registered_at,t.official_request_id,t.task_id LIMIT 1`)
    .get(...Object.entries(propBaseOperations).flatMap(([op,spec])=>[op,spec.key,spec.type,spec.schema]))??null;
  }finally{db.close();}
@@ -43,7 +47,7 @@ const currentSql=`SELECT t.*,r.request_type,r.schema_version,r.payload,r.payload
  d.result_ref AS design_ref,d.task_input AS design_input,d.task_type AS design_type,d.updated_at AS design_stamp,
  d.depends_on_task_id AS design_predecessor,s.result_ref AS source_ref,s.updated_at AS source_stamp,s.task_id AS source_id,d.task_id AS design_id
  FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id) ${parents}
- WHERE ${scope} AND r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.official_request_id=? AND t.task_id=?`;
+ WHERE ${scope} AND ${hasInputs} AND r.request_type=? AND r.schema_version=? AND t.task_type=? AND t.official_request_id=? AND t.task_id=?`;
 function readCurrent(db,{operation,officialRequestId,taskId},eligible=false){
  const spec=propBaseOperations[operation];
  return db.prepare(currentSql+(eligible?' AND '+workflowTaskEligibleSql(db,'t'):''))
@@ -59,23 +63,27 @@ function claimTask(db,request){
   need(spec.validate(payload,projectId)===row.payload&&canonical(payload)===row.payload&&sha(row.payload)===row.payload_sha256&&
    Number.isSafeInteger(row.updated_at)&&row.updated_at>=0&&row.updated_at<Number.MAX_SAFE_INTEGER-1&&
    Number.isSafeInteger(row.registered_at)&&row.registered_at>=0);
-  const plan=buildPropGeneratePlan({officialRequestId,requestType:row.request_type,payload});
+  const directOriginal=payload.presentationProfile==='original'&&row.depends_on_task_id===null&&spec.key===propKeys.base;
+  const plan=buildPropGeneratePlan({officialRequestId,requestType:row.request_type,payload},{keepStoredOriginalDesign:!directOriginal});
   const design=plan.find(t=>t.key===propKeys.design),base=plan.find(t=>t.key===spec.key),pixelSource=spec.key===propKeys.pixelSource;
   const source=plan.find(t=>t.id===base?.dependsOn);
   const sourceRow=db.prepare('SELECT * FROM workflow_tasks WHERE task_id=?').get(row.source_id);
-  need(base&&design?.id===row.design_id&&source?.id===row.source_id&&exactPropTask(sourceRow,source)&&isPropRef(source.key,row.source_ref)&&
+  need(base&&exactPropTask(row,base));
+  if(directOriginal){
+   need(!design&&row.design_id===null&&row.source_id===null&&base.input.intent===payload.intent);
+  }else need(design?.id===row.design_id&&source?.id===row.source_id&&exactPropTask(sourceRow,source)&&isPropRef(source.key,row.source_ref)&&
    (!pixelSource||payload.presentationProfile==='spirit-v2'&&source.key===propKeys.detail)&&exactPropTask(row,base)&&
    row.design_input===canonical(design.input)&&row.design_type===design.type&&row.design_predecessor===null&&
    Number.isSafeInteger(row.design_stamp)&&row.design_stamp>=0&&isPropRef(propKeys.design,row.design_ref));
   const claimStamp=Math.max(Date.now(),row.updated_at+1);
-  need(row.registered_at<=claimStamp&&row.design_stamp<=claimStamp&&Number.isSafeInteger(row.source_stamp)&&row.source_stamp>=0&&row.source_stamp<=claimStamp);
+  need(row.registered_at<=claimStamp&&(directOriginal||row.design_stamp<=claimStamp&&Number.isSafeInteger(row.source_stamp)&&row.source_stamp>=0&&row.source_stamp<=claimStamp));
   const ownerTracked=hasPortraitReadOwner(db);
   need(db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?,${ownerTracked?'portrait_read_owner_pid=?,':''}${workflowTaskRetrySetSql}
    WHERE task_id=? AND official_request_id=? AND worker_type=? AND task_type=? AND task_key=?
     AND updated_at=? AND status=? AND result_ref IS NULL AND ${workflowTaskEligibleSql(db)}`)
    .run(claimStamp,...(ownerTracked?[process.pid]:[]),taskId,officialRequestId,worker,operation,spec.key,row.updated_at,row.status).changes===1);
   db.exec('COMMIT');
-  return {row,design,ownerTracked,key:spec.key,pixelSource,source,reference:base.input.reference,request,claim:{officialRequestId,taskId,projectId,payloadSha256:row.payload_sha256,claimStamp}};
+  return {row,design,base,directOriginal,ownerTracked,key:spec.key,pixelSource,source,reference:base.input.reference,request,claim:{officialRequestId,taskId,projectId,payloadSha256:row.payload_sha256,claimStamp}};
  }catch(error){db.exec('ROLLBACK');throw error;}
 }
 function assertCurrent(db,selected){
@@ -102,8 +110,8 @@ const perms=['xPermille','yPermille','widthPermille','heightPermille'];
 const box=b=>b===null||(exact(b,perms)&&perms.every(k=>Number.isSafeInteger(b[k])&&b[k]>=0&&b[k]<=1000)&&
  b.widthPermille>=1&&b.heightPermille>=1&&b.xPermille+b.widthPermille<=1000&&b.yPermille+b.heightPermille<=1000);
 export function propBaseRenderInput(packet,selected,pixelBytes){
- const {claim,design,row,reference,pixelSource,source}=selected,i=design.input;
- need(exact(packet,['design','context',...(reference?['reference']:[]),...(pixelSource?['source','media','canvas']:[])]),
+ const {claim,design,base,directOriginal,row,reference,pixelSource,source}=selected,i=directOriginal?base.input:design.input;
+ need(exact(packet,[directOriginal?'intent':'design','context',...(reference?['reference']:[]),...(pixelSource?['source','media','canvas']:[])]),
   reference?'WORKFLOW_PROP_BASE_REFERENCE_INVALID':'WORKFLOW_PROP_BASE_DESIGN_INVALID');
  let referenceImage;
  if(pixelSource){
@@ -134,6 +142,14 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
   environmentImage=received(r.background,{backgroundLayer:reference.backgroundLayer});
   referenceImage=received(r.prop,reference.prop);
  }else if(reference)referenceImage=received(packet.reference,reference);
+ const ctx=validatePropDesign(packet.context,{projectId,designContextSha256:i.designContextSha256});
+ const input={projectId,propId:i.propId,state:'base',lane:pixelSource?'pixel':'detail',background:'green-screen.v1',sources:ctx.sources,contextSha256:ctx.contextSha256,
+  ...(referenceImage?{reference:referenceImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundLayer?{referenceKind:'environment'}:{}),...(i.presentationProfile&&i.presentationProfile!=='original'?{presentationProfile:i.presentationProfile}:{})};
+ if(directOriginal){
+  need(i.intent===packet.intent&&text(packet.intent,4000),'WORKFLOW_PROP_BASE_DESIGN_INVALID');
+  // Composition and cutout constraints are supplied by the same fixed render template.
+  return {...input,intent:packet.intent};
+ }
  const r=packet.design;
  need(exact(r,['officialRequestId','taskId','key','resultRef','artifact','lineage'])&&
   r.officialRequestId===claim.officialRequestId&&r.taskId===design.id&&r.key===propKeys.design&&
@@ -147,9 +163,7 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
   (a.motion==='still'?a.motionPrompt===null:text(a.motionPrompt,2000))&&
   exact(a.interaction,['pixelOpen','detailTrigger'])&&Object.values(a.interaction).every(box),
   'WORKFLOW_PROP_BASE_DESIGN_INVALID');
- const ctx=validatePropDesign(packet.context,{projectId,designContextSha256:i.designContextSha256});
- return {projectId,propId:i.propId,state:'base',lane:pixelSource?'pixel':'detail',background:'green-screen.v1',intent:a.appearancePrompt,sources:ctx.sources,contextSha256:ctx.contextSha256,
-  ...(referenceImage?{reference:referenceImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundLayer?{referenceKind:'environment'}:{}),...(i.presentationProfile&&i.presentationProfile!=='original'?{presentationProfile:i.presentationProfile}:{})};
+ return {...input,intent:a.appearancePrompt};
 }
 function mediaArtifact(buffer){
  need(Buffer.isBuffer(buffer)&&buffer.length>=57&&buffer.length<=16*1024*1024&&buffer.subarray(0,8).equals(signature)&&
