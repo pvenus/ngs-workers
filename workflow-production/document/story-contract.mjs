@@ -9,7 +9,9 @@ export const storyCapability='workflow.story.v1';
 export const storyRef=(id,isCharacter=false,parent=null)=>isCharacter?
  'binari/character-plans/'+(parent?parent+'/plans/'+id:id+'/overview')+'/metadata.json':
  'binari/stories/'+id+'/metadata.json';
-export const storyRequestId=(p,oid)=>p.action==='regenerate'&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
+export const storyRequestId=(p,oid)=>['regenerate','regenerate-plan'].includes(p.action)&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
+export const storyCharacterParent=p=>p.schemaVersion===storySchemas[4]&&p.action==='plan'?p.source.id:
+ p.schemaVersion===storySchemas[4]&&p.action==='regenerate-plan'?p.parentId:null;
 const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);
 const assetId=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,159}$/u.test(v);
@@ -63,7 +65,7 @@ export function validStoryRequest(p,type){
  }
  if(p&&Object.hasOwn(p,'references')){
   const {references,...rest}=p;
-  return type!==storyTypes[1]&&validStoryReferences(references)&&references.every(x=>x.id!==rest.storyId)&&
+  return type!==storyTypes[1]&&validStoryReferences(references)&&references.every(x=>x.id!==rest.storyId&&(type!==storyTypes[0]||!x.kind.startsWith('character-')))&&
    Buffer.byteLength(canonical(p))<=44*1024&&validStoryRequest(rest,type);
  }
  if(type===storyTypes[3])return derivedStory(p)&&Buffer.byteLength(canonical(p))<=44*1024;
@@ -96,9 +98,11 @@ export const validCharacterRecord=v=>exact(v,['kind','category','base','sourceNp
  (v.sourceNpcId===null||storyNpcId(v.sourceNpcId))&&
  (v.kind==='overview'?v.category===null&&v.base===null:v.kind==='plan'&&(v.category===null||text(v.category,100))&&designPin(v.base));
 function characterRequest(v){
- return exact(v,['schemaVersion','projectId','action','title','intent','source','sourceNpcId'])&&
+ const mode=v?.action;
+ return exact(v,['schemaVersion','projectId','action','title','intent','source','sourceNpcId',...(mode==='regenerate-plan'?['parentId']:[])])&&
  v.schemaVersion===storySchemas[4]&&v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&
  (v.sourceNpcId===null||storyNpcId(v.sourceNpcId))&&
- (v.action==='generate'?v.source===null:v.action==='regenerate'?
-  designPin(v.source):v.action==='plan'&&designPin(v.source)&&v.sourceNpcId===null);
+ (mode==='generate'?v.source===null:mode==='regenerate'?designPin(v.source):
+  ['plan','regenerate-plan'].includes(mode)&&designPin(v.source)&&v.sourceNpcId===null&&
+  (mode==='plan'||designId(v.parentId)&&v.parentId!==v.source.id));
 }

@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {mapFields as exact,mapCanonical as canonical,officialId} from './map-contract.mjs';
 import {assertDatabasePath,protectSchema,documentTaskEligibleSql,workflowTaskRetrySetSql,markWorkflowTaskFailed} from './workflow-ready.mjs';
 import {executeTypedCodexDocument,REPRESENTATIVE_CODEX_PATH} from './representative-renderer.mjs';
-import {storyTypes,storyStage,storyRef,storyRequestId,validStoryScript,validStoryRequest} from './story-contract.mjs';
+import {storyTypes,storyStage,storyRef,storyRequestId,storyCharacterParent,validStoryScript,validStoryRequest} from './story-contract.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const string={type:'string'};
@@ -68,7 +68,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e;}
   const isCharacter=operation===storyTypes[4];
-  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter,isCharacter&&p.action==='plan'?p.source.id:null);
+  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter,storyCharacterParent(p));
   const current=()=>db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(taskId,officialRequestId);
   const complete=v=>v?.status==='completed'&&v.result_ref===resultRef;
   let stage='render';
@@ -98,7 +98,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    const characterContext=isCharacter?await pds.readStoryContext(claim,signal):null;
    if(isCharacter&&(!exact(characterContext,['priorCharacter','seedNpc'])||p.source&&!validMarkdown(characterContext.priorCharacter?.markdown)))
     throw Error('STORY_CLI_OUTPUT_INVALID');
-   const input=isCharacter?{...characterContext,title:p.title,intent:p.intent,designMode:p.action==='plan'?'character-plan':'character-overview'}:revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
+   const input=isCharacter?{...characterContext,title:p.title,intent:p.intent,designMode:p.action==='regenerate-plan'?'character-plan-revise':p.action==='plan'?'character-plan':'character-overview'}:revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
    content=await render({...input,...(!main&&p.cast?{cast:p.cast}:{}),authoringGuide:guide},{signal});
    if(!main&&p.cast){
     if(!Array.isArray(content?.script?.roles)||!p.cast.every(r=>content.script.roles.some(role=>role?.id===r.id)))
