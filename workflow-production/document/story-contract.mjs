@@ -6,9 +6,9 @@ export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.st
 export const storyStage='story_script';
 export const storyPds='/v1/stories/ownership/workflow-story';
 export const storyCapability='workflow.story.v1';
-export const storyRef=(id,isCharacter=false,parent=null)=>isCharacter?
+export const storyRef=(id,isCharacter=false,parent=null,design=null)=>isCharacter?
  'binari/character-plans/'+(parent?parent+'/plans/'+id:id+'/overview')+'/metadata.json':
- 'binari/stories/'+id+'/metadata.json';
+ 'binari/stories/'+(design?design.story.id+'/'+design.kind+'s/'+id:id+'/overview')+'/metadata.json';
 export const storyRequestId=(p,oid)=>['regenerate','regenerate-plan'].includes(p.action)&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
 export const storyCharacterParent=p=>p.schemaVersion===storySchemas[4]&&p.action==='plan'?p.source.id:
  p.schemaVersion===storySchemas[4]&&p.action==='regenerate-plan'?p.parentId:null;
@@ -65,7 +65,7 @@ export function validStoryRequest(p,type){
  }
  if(p&&Object.hasOwn(p,'references')){
   const {references,...rest}=p;
-  return type!==storyTypes[1]&&validStoryReferences(references)&&references.every(x=>x.id!==rest.storyId&&(type!==storyTypes[0]||!x.kind.startsWith('character-')))&&
+  return type!==storyTypes[1]&&validStoryReferences(references)&&references.every(x=>x.id!==rest.storyId&&(type!==storyTypes[0]||!x.kind.startsWith('character-'))&&rest.design?.kind!=='chapter')&&
    Buffer.byteLength(canonical(p))<=44*1024&&validStoryRequest(rest,type);
  }
  if(type===storyTypes[3])return derivedStory(p)&&Buffer.byteLength(canonical(p))<=44*1024;
@@ -85,9 +85,13 @@ export function validStoryDesign(v){
  return exact(v,['kind','story','chapter'])&&designPin(v.story)&&
  (v.kind==='chapter'?v.chapter===null:v.kind==='dialogue'&&designPin(v.chapter)&&v.chapter.id!==v.story.id);
 }
-const derivedStory=v=>exact(v,['schemaVersion','projectId','title','intent','design','cast'])&&v.schemaVersion===storySchemas[3]&&
+const derivedStory=v=>v?.design?.kind==='chapter'?
+ exact(v,['schemaVersion','projectId','title','intent','design',...(Object.hasOwn(v,'storyId')?['storyId','expectedRevision','expectedOfficialRequestId']:[])])&&
+ v.schemaVersion===storySchemas[3]&&v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&validStoryDesign(v.design)&&
+ (!Object.hasOwn(v,'storyId')||v.storyId!==v.design.story.id&&designPin({id:v.storyId,revision:v.expectedRevision,officialRequestId:v.expectedOfficialRequestId})&&v.expectedRevision<Number.MAX_SAFE_INTEGER):
+ exact(v,['schemaVersion','projectId','title','intent','design','cast'])&&v.schemaVersion===storySchemas[3]&&
  v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&validStoryDesign(v.design)&&validStoryCast(v.cast)&&
- (v.design.kind==='chapter'||v.cast.length>0)&&new Set(v.cast.map(x=>x.npcId).filter(Boolean)).size===v.cast.filter(x=>x.npcId!==null).length;
+ v.cast.length>0&&new Set(v.cast.map(x=>x.npcId).filter(Boolean)).size===v.cast.filter(x=>x.npcId!==null).length;
 
 export const validStoryReferences=refs=>Array.isArray(refs)&&refs.length>=1&&refs.length<=16&&
  new Set(refs.map(r=>r?.id)).size===refs.length&&refs.every(r=>exact(r,['id','revision','officialRequestId','kind'])&&

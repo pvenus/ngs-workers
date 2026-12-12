@@ -22,8 +22,8 @@ export const isStoryAuthoringOperation=operation=>operation!==storyTypes[1]&&sto
 export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath=REPRESENTATIVE_CODEX_PATH}={}){
  return async (input,{signal}={})=>{
   const mode=input.designMode;
-  const guide=await readFile(new URL(mode==='main'?'./guides/story-main-markdown.md':mode?.startsWith('character-')?'./guides/character-markdown.md':'./guides/story-script.md',import.meta.url),'utf8');
-  if(mode==='main'||mode?.startsWith('character-')){
+  const guide=await readFile(new URL(mode==='chapter'?'./guides/story-chapter-markdown.md':mode==='main'?'./guides/story-main-markdown.md':mode?.startsWith('character-')?'./guides/character-markdown.md':'./guides/story-script.md',import.meta.url),'utf8');
+  if(mode==='main'||mode==='chapter'||mode?.startsWith('character-')){
    const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:object({markdown:string})});
    if(!exact(result,['markdown'])||!validMarkdown(result.markdown))throw Error('STORY_CLI_OUTPUT_INVALID');
    return result;
@@ -68,13 +68,14 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e;}
   const isCharacter=operation===storyTypes[4];
-  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter,storyCharacterParent(p));
+  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter,storyCharacterParent(p),p.design);
   const current=()=>db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(taskId,officialRequestId);
   const complete=v=>v?.status==='completed'&&v.result_ref===resultRef;
   let stage='render';
   try{
    signal?.throwIfAborted();
    const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'characterReferences');
+   const chapterMd=operation===storyTypes[3]&&p.design.kind==='chapter';
    let content=referenceEdit?{}:{script:p.script};
   if(operation!==storyTypes[1]){
    stage='guide';
@@ -83,16 +84,19 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
       Buffer.byteLength(guide.markdown)>12000||guide.sha256!==sha(guide.markdown))throw Error('STORY_AUTHORING_GUIDE_UNAVAILABLE');
    stage='context';
    const revise=operation===storyTypes[2],derived=operation===storyTypes[3];
-   const hasContext=Object.hasOwn(p,'cast')||Object.hasOwn(p,'references');
+   const hasContext=chapterMd||Object.hasOwn(p,'cast')||Object.hasOwn(p,'references');
    const context=hasContext?await pds.readStoryContext(claim,signal):null;
-   if(hasContext){
+   if(chapterMd){
+    if(!exact(context,['mainStory','priorMarkdown'])||!validMarkdown(context.mainStory?.markdown)||
+       (p.storyId?!validMarkdown(context.priorMarkdown):context.priorMarkdown!==null))throw Error('STORY_CLI_OUTPUT_INVALID');
+   }else if(hasContext){
     const ids=new Set((p.cast??[]).map(x=>x.npcId).filter(Boolean));
     if(!exact(context,[...(derived?['mainStory','chapter','npcs']:revise?['title','intent','priorMarkdown','npcs']:['npcs']),...(p.references?['continuity']:[])])||!Array.isArray(context.npcs)||
        context.npcs.length!==ids.size||!context.npcs.every(x=>ids.delete(x?.npcId))||
-       derived&&(!validMarkdown(context.mainStory?.markdown)||(p.design.kind==='dialogue'?!validStoryScript(context.chapter?.script):context.chapter!==null))||
+       derived&&(!validMarkdown(context.mainStory?.markdown)||(p.design.kind==='dialogue'?!(validMarkdown(context.chapter?.markdown)||validStoryScript(context.chapter?.script)):context.chapter!==null))||
        revise&&!validMarkdown(context.priorMarkdown)||
        p.references&&(!Array.isArray(context.continuity)||context.continuity.length!==p.references.length||
-        !context.continuity.every((ref,i)=>ref?.kind===p.references[i].kind&&((ref.kind==='story'||ref.kind.startsWith('character-'))?exact(ref,['kind','title','markdown'])&&validMarkdown(ref.markdown):exact(ref,['kind','title','script'])&&validStoryScript(ref.script)))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
+        !context.continuity.every((ref,i)=>ref?.kind===p.references[i].kind&&((ref.kind==='story'||ref.kind.startsWith('character-')||ref.kind==='chapter'&&Object.hasOwn(ref,'markdown'))?exact(ref,['kind','title','markdown'])&&validMarkdown(ref.markdown):exact(ref,['kind','title','script'])&&validStoryScript(ref.script)))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
    }
    stage='render';
    const characterContext=isCharacter?await pds.readStoryContext(claim,signal):null;
@@ -107,12 +111,12 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
     content={...content,script:{...content.script,roles:content.script.roles.map(r=>labels.has(r?.id)?{...r,label:labels.get(r.id)}:r)}};
    }
   }
-   if((main||isCharacter)?(!exact(content,['markdown'])||!validMarkdown(content.markdown)):
+   if((main||isCharacter||chapterMd)?(!exact(content,['markdown'])||!validMarkdown(content.markdown)):
       referenceEdit?!exact(content,[]):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
-   if(operation===storyTypes[3]){
+   if(operation===storyTypes[3]&&!chapterMd){
     const kinds=content.script.beats.map(b=>b.kind);
     const submitted=new Set(p.cast.map(r=>r.id));
-    if(p.design.kind==='chapter'?kinds.includes('dialogue'):!kinds.includes('dialogue')||kinds.includes('cinematic')||content.script.roles.some(r=>!submitted.has(r.id)))throw Error('STORY_CLI_OUTPUT_INVALID');
+    if(!kinds.includes('dialogue')||kinds.includes('cinematic')||content.script.roles.some(r=>!submitted.has(r.id)))throw Error('STORY_CLI_OUTPUT_INVALID');
    }
    signal?.throwIfAborted();
    stage='publish';

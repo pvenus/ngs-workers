@@ -119,7 +119,7 @@ export function validCinematicReferenceContext(refs,v){
  if(!exact(v.story,['title','beats',...(uncast?['casting','parentStoryId']:[])])||!contextText(v.story.title,480)||!Array.isArray(v.story.beats)||
     v.story.beats.length<1||v.story.beats.length>128||
     !v.story.beats.every(b=>exact(b,['id','kind','roleId','text','direction'])&&beatId(b.id)&&
-        contextText(b.direction,4000)&&(b.kind==='dialogue'?beatId(b.roleId)&&contextText(b.text,16000):
+        contextText(b.direction,b.id==='chapter-source'&&uncast?40*1024:4000)&&(b.kind==='dialogue'?beatId(b.roleId)&&contextText(b.text,16000):
           ['direction','cinematic'].includes(b.kind)&&b.roleId===null&&b.text===''))||
     Buffer.byteLength(JSON.stringify(v.story))>42*1024)return false;
  const ids=new Set(v.story.beats.map(b=>b.id));
@@ -420,7 +420,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    stage='validate-png';
    const geometry=sourceGeometry(png,{background,pixelDraft:backgroundStage==='pixel'}),sha256=sha(png);
    const resultRef=referenceContext?.story?.casting==='uncast'?
-    `binari/stories/directions/${officialRequestId}/metadata.json`:refFor(sha256,profile);
+    `binari/stories/${referenceContext.story.parentStoryId}/directions/${officialRequestId}/metadata.json`:refFor(sha256,profile);
    require(!v2||!reference||sha256!==reference.sha256,'BACKGROUND_RENDER_UNCHANGED');
    require(!referenceContext?.images.some(image=>image.sha256===sha256),'CINEMATIC_SOURCE_RENDER_UNCHANGED');
    const artifact={sha256,bytes:png.length,...geometry,base64:png.toString('base64')};

@@ -30,7 +30,7 @@ const revise={schemaVersion:'ngs.story-revise.v1',projectId:'binari',storyId:exi
 const update={schemaVersion:'ngs.story-update.v1',projectId:'binari',storyId:existing,expectedRevision:2,
  expectedOfficialRequestId:previous,script,bindings:{actors:[{roleId:'traveler',actorId:official('d')}],
  cinematics:[{beatId:'opening',cinematicId:official('e')}],tts:[{beatId:'ask',voiceId:official('f'),sha256:'a'.repeat(64)}]}};
-function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false}={}){
+function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false,chapterRevision=false}={}){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'story-worker-test-'))),dbPath=join(dir,'planner.sqlite');
  const db=new DatabaseSync(dbPath);chmodSync(dbPath,0o600);
  t.after(()=>{db.close();rmSync(dir,{force:true,recursive:true});});
@@ -39,11 +39,14 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  CREATE TABLE workflow_tasks(task_id TEXT PRIMARY KEY,official_request_id TEXT,task_input TEXT,task_type TEXT,
  task_key TEXT,worker_type TEXT,depends_on_task_id TEXT,result_ref TEXT,status TEXT,updated_at INTEGER,retry_count INTEGER,save_started_at INTEGER)`);
  const generate=operation==='story.generate',revision=operation==='story.revise';
- const payload=generate?generation:revision?revise:update;
+ const chapter=operation==='story.derive';
+ const payload=chapter?{...generation,schemaVersion:'ngs.story-derive',title:'아이를 받던 새벽',intent:'태항아리의 역할을 분명히 한다.',
+  design:{kind:'chapter',story:{id:official('e'),revision:1,officialRequestId:official('e')},chapter:null},
+  ...(chapterRevision?{storyId:existing,expectedRevision:2,expectedOfficialRequestId:previous}:{})}:generate?generation:revision?revise:update;
  const wire=canonical(payload),digest=hash(wire);
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',NULL,'binari',?,?,?,?,1)").run(oid,operation,payload.schemaVersion,wire,digest);
  db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,'document',NULL,NULL,'pending',1,0,NULL)").run(taskId,oid,wrongLedger?wire+' ':wire,operation,storyStage);
- const resultRef=storyRef(generate?oid:existing);
+ const resultRef=storyRef(generate||chapter&&!chapterRevision?oid:existing,false,null,payload.design);
  const inputs=[],calls=[];
  const render=async input=>{
   inputs.push(input);
@@ -56,22 +59,23 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
   assert.equal(row().status,'running');
   const claim={taskId,officialRequestId:oid,projectId:'binari',claimStamp:row().updated_at,payloadSha256:digest};
   if(path===guidePath){
-   assert.ok(generate||revision);assert.deepEqual(body,{claim});
+   assert.ok(generate||revision||chapter);assert.deepEqual(body,{claim});
    return badGuide?{...authoringGuide,sha256:'0'.repeat(64)}:authoringGuide;
   }
   if(path===storyPds+'/context'){
-   assert.ok(revision);assert.deepEqual(body,{claim});
+   assert.ok(revision||chapter);assert.deepEqual(body,{claim});
+   if(chapter)return {mainStory:{title:'비나리',markdown:source},priorMarkdown:chapterRevision?'# 현재 챕터\n\n태항아리를 놓는다.\n':null};
    return {title:'숲의 종소리',intent:'조용한 도입',priorMarkdown:source,
     npcs:[{npcId:'npc.seojin',profile:{name:'서진',voice:'짧고 무게 있는 말투'}}]};
   }
-  assert.deepEqual(body,{claim,content:generate||revision?{markdown:source}:{script}});
+  assert.deepEqual(body,{claim,content:generate||revision||chapter?{markdown:source}:{script}});
   if(conflict)throw Error('STORY_REVISION_OR_PIN_CONFLICT');
   if(unverifiedAck)db.prepare("UPDATE workflow_tasks SET save_started_at=?").run(row().updated_at);
   else db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?").run(resultRef);
   if(lostAck)throw Error('connection lost after storage');
   return {ok:true,resultRef};
  }});
- const rendererFor=(generate||revision)?()=>render:()=>assert.fail('Story update must not instantiate a renderer');
+ const rendererFor=(generate||revision||chapter)?()=>render:()=>assert.fail('Story update must not instantiate a renderer');
  return {dbPath,pds,operation,taskId,officialRequestId:oid,row,resultRef,calls,inputs,render,rendererFor};
 }
 test('resident story generation passes exact title, intent and verified published guide to typed renderer',async t=>{
@@ -190,4 +194,22 @@ test('character overview, regeneration and plan author one independent Markdown 
   assert.deepEqual(Object.keys(call.outputSchema.properties),['markdown']);
   assert.deepEqual(JSON.parse(call.prompt.split('\n\n').at(-1)),input);
  }
+});
+
+test('chapter creation and regeneration use only pinned Markdown and publish the same source contract',async t=>{
+ for(const chapterRevision of [false,true]){
+  const f=fixture(t,'story.derive',{chapterRevision});
+  assert.equal((await documentTick(f)).state,'completed');
+  assert.equal(f.inputs[0].designMode,'chapter');
+  assert.equal(f.inputs[0].mainStory.markdown,source);
+  assert.equal(f.inputs[0].priorMarkdown,chapterRevision?'# 현재 챕터\n\n태항아리를 놓는다.\n':null);
+  assert.ok(!Object.hasOwn(f.inputs[0],'cast')&&!Object.hasOwn(f.inputs[0],'npcs'));
+  assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath],['POST',storyPds+'/context'],['POST',storyPds]]);
+ }
+ const render=createStoryRenderer({execute:async request=>{
+  assert.deepEqual(request.outputSchema.required,['markdown']);
+  for(const rule of ['invariant role','intact and broken','complete replacement MD'])assert.ok(request.prompt.includes(rule));
+  return {markdown:source};
+ }});
+ assert.deepEqual(await render({designMode:'chapter',mainStory:{markdown:source},priorMarkdown:source,authoringGuide}),{markdown:source});
 });
