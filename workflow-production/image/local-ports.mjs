@@ -17,7 +17,6 @@ export const propImagePath='/v1/props/ownership/workflow-image';
 export const heartbeatPath='/api/service-heartbeat';
 const cinematicSourcePath='/v1/cinematics/ownership/workflow-source';
 const layerPath='/v1/background-layers/ownership/workflow';
-const assemblyPropPath='/v1/assembly-props/ownership/workflow';
 const backgroundSourcePath='/v1/cinematics/ownership/workflow-background';
 const chainPath=Object.freeze({
  'background.pixel.workflow.cinematic':backgroundSourcePath+'-cinematic-source',
@@ -86,11 +85,6 @@ export function localPorts({transport=requestLocalJson}={}){
  return {
   async capability(signal,operation='npc.preset'){
    try{
-    if(operation==='prop.assembly.image'){
-     const data=await transport({port:8030,path:assemblyPropPath+'/readiness',method:'GET',deadline:5000,signal});
-     return exact(data,['capability','createEnabled','updateEnabled'])&&data.capability==='workflow.prop-assembly-write.v1'&&
-      (data.createEnabled===true||data.updateEnabled===true);
-    }
     if(operation==='background.layer.image'){
      const data=await transport({port:8030,path:layerPath+'/readiness',method:'GET',deadline:5000,signal});
      const required=['capability','createEnabled','updateEnabled'];
@@ -137,18 +131,6 @@ export function localPorts({transport=requestLocalJson}={}){
   },
   async readCinematicSource(claim,signal){
    return await transport({port:8030,path:cinematicSourcePath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:31*1024*1024});
-  },
-  readAssemblyProp(claim,signal){
-   return transport({port:8030,path:assemblyPropPath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:24*1024*1024});
-  },
-  publishAssemblyProp(claim,artifact){
-   return transport({port:8030,path:assemblyPropPath+'/publish',method:'POST',body:{claim,artifact},deadline:120000});
-  },
-  reconcileAssemblyProp(claim,signal){
-   return transport({port:8030,path:assemblyPropPath+'/reconcile',method:'POST',body:{claim},deadline:20000,signal});
-  },
-  recoverAssemblyProp(claim,signal){
-   return transport({port:8030,path:assemblyPropPath+'/recover',method:'POST',body:{claim},deadline:20000,signal});
   },
   readBackgroundLayer(claim,signal){
    return transport({port:8030,path:layerPath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:65*1024*1024});

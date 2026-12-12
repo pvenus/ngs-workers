@@ -1,4 +1,3 @@
-import {assemblyPngMax,inspectAssemblyPng} from './assembly-prop-png.mjs';
 import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
 import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
@@ -56,7 +55,7 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
  let result;
  try{
   result=await bridge.call({mode,data:mode==='probe'?null:JSON.parse(payload)},
-    {signal,timeoutMs:mode==='probe'?15000:920000,maxReply:['render-background-source','render-background-layer','render-assembly-prop'].includes(mode)?24*1024*1024:12*1024*1024});
+    {signal,timeoutMs:mode==='probe'?15000:920000,maxReply:['render-background-source','render-background-layer'].includes(mode)?24*1024*1024:12*1024*1024});
  }catch(error){
   throw fail(error.message==='cancelled'?'WORKFLOW_IMAGE_CANCELLED':error.message==='timeout'
    ?'WORKFLOW_IMAGE_NATIVE_TIMEOUT':'WORKFLOW_IMAGE_NATIVE_UNCONFIRMED');
@@ -84,7 +83,7 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
  }
  if(typeof result.base64!=='string')throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
  const raw=Buffer.from(result.base64,'base64');
- if(raw.length>(mode==='probe'?3:['render-background-source','render-background-layer','render-assembly-prop'].includes(mode)?backgroundQhdBytes:maxPNG))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
+ if(raw.length>(mode==='probe'?3:['render-background-source','render-background-layer'].includes(mode)?backgroundQhdBytes:maxPNG))throw fail('WORKFLOW_IMAGE_OUTPUT_INVALID');
  return raw;
 }
 
@@ -267,18 +266,6 @@ export function createBackgroundLayerRenderer(config){
    resizeBackgroundQhd(raw,{providerRounding:true,preserveAlpha,signal}));
   if(input.visionRole&&preserveAlpha)return lockVisionLayerAlpha(Buffer.from(input.reference.base64,'base64'),normalized,{signal});
   return normalized;
- };
-}
-
-export function createAssemblyPropRenderer(config){
- const pinned=options(config);
- return async (input,{signal}={})=>{
-  const wire=Buffer.from(JSON.stringify(input));
-  if(wire.length>4*Math.ceil(assemblyPngMax/3)+maxPayload)
-   throw fail('WORKFLOW_IMAGE_INPUT_TOO_LARGE');
-  const raw=await call(pinned,'render-assembly-prop',wire,signal);
-  inspectAssemblyPng(raw,{role:input.role});
-  return raw;
  };
 }
 

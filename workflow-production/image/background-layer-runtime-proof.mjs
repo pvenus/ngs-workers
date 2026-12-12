@@ -9,9 +9,6 @@ export function startBackgroundLayerRuntimeProof(root,role,options={}){
 export function startAdaptiveBackgroundRuntimeProof(root,options={}){
  return startImageStageRuntimeProof(root,'image','adaptive-background','ngs.adaptive-background-runtime.v1',options);
 }
-export function startAssemblyPropRuntimeProof(root,options={}){
- return startImageStageRuntimeProof(root,'image','prop-assembly','ngs.prop-assembly-runtime.v1',options);
-}
 function startImageStageRuntimeProof(root,role,name,schemaVersion,{clock=Date.now,intervalMs=30000}={}){
  if(!['planner','image'].includes(role))throw Error('BACKGROUND_LAYER_RUNTIME_ROLE_INVALID');
  const file=join(root,name+'-runtime.json');let running=false,last;

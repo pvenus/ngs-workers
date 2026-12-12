@@ -1,7 +1,6 @@
 import {createAdaptiveBackgroundImageStages} from './adaptive-background-stages.mjs';
 import {adaptiveBackgroundPorts,configureAdaptiveSeparation} from './adaptive-background-ports.mjs';
-import {assemblyPropOperation} from './assembly-prop-worker.mjs';
-import {startBackgroundLayerRuntimeProof,startAssemblyPropRuntimeProof,startAdaptiveBackgroundRuntimeProof} from './background-layer-runtime-proof.mjs';
+import {startBackgroundLayerRuntimeProof,startAdaptiveBackgroundRuntimeProof} from './background-layer-runtime-proof.mjs';
 import {accessSync,constants} from 'node:fs';
 import {backgroundLayerOperation} from './background-layer-worker.mjs';
 import {spriteRedrawOperation} from './npc-spritesheet-frame-redraw.mjs';
@@ -18,16 +17,15 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {localPorts} from './local-ports.mjs';
 import {imageTick,parseImageArgs,startImageHeartbeat,imageHealth} from './image-runner.mjs';
 import {withPlanningSnapshot} from './planning-folders.mjs';
-import {closeImageCodexSession,createPortraitRenderer,createNeutralReferenceRenderer,createPropImageRenderer,createCinematicSourceRenderer,createBackgroundLayerRenderer,createAssemblyPropRenderer,createUiAssetRenderer,createNpcSpritesheetRenderer,createNpcSpriteFrameRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
+import {closeImageCodexSession,createPortraitRenderer,createNeutralReferenceRenderer,createPropImageRenderer,createCinematicSourceRenderer,createBackgroundLayerRenderer,createUiAssetRenderer,createNpcSpritesheetRenderer,createNpcSpriteFrameRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
 
-let workspace,spriteReady,layerProof,assemblyPropProof;
+let workspace,spriteReady,layerProof;
 try{
  const settings=parseImageArgs(process.argv.slice(2));
  const {slot,serverName}=imageSlotIdentity(process.env.WORKFLOW_IMAGE_WORKER_SLOT);
  if(settings.mode==='run'){
   workspace=createImageSlot(slot);
   spriteReady=startSpriteSheetReadiness(workspace.root);
-  assemblyPropProof=startAssemblyPropRuntimeProof(workspace.root);
   if(process.env.NGS_BACKGROUND_LAYER_WORKFLOW!=='0'){
    try{accessSync('/opt/homebrew/bin/ffmpeg',constants.X_OK);layerProof=startBackgroundLayerRuntimeProof(workspace.root,'image');}catch{}
   }
@@ -45,9 +43,9 @@ try{
  if(adaptiveProof)process.once('exit',()=>adaptiveProof.close());
  const adaptivePorts=adaptiveSeparate?adaptiveBackgroundPorts():undefined;
  const adaptiveStages=adaptiveSeparate?{...createAdaptiveBackgroundImageStages(),separate:adaptiveSeparate}:undefined;
- let renderPort,neutralRenderPort,propRenderPort,cinematicSourcePort,uiAssetPort,spriteSheetPort,spriteFramePort,backgroundLayerPort,assemblyPropPort,last;
+ let renderPort,neutralRenderPort,propRenderPort,cinematicSourcePort,uiAssetPort,spriteSheetPort,spriteFramePort,backgroundLayerPort,last;
  const heartbeat=startImageHeartbeat({pds,signal,serverName});
- const onHealth=ready=>{heartbeat.setReady(ready);spriteReady?.setReady(ready&&!admissionSignal.aborted);layerProof?.setReady(ready&&!admissionSignal.aborted);assemblyPropProof?.setReady(ready&&!admissionSignal.aborted);};
+ const onHealth=ready=>{heartbeat.setReady(ready);spriteReady?.setReady(ready&&!admissionSignal.aborted);layerProof?.setReady(ready&&!admissionSignal.aborted);};
  const render=(...args)=>(renderPort??=createPortraitRenderer())(...args);
  const productionPds=productionPorts(),renderProduction=productionImageRenderer(render);
  const renderNeutral=(...args)=>(neutralRenderPort??=createNeutralReferenceRenderer())(...args);
@@ -55,7 +53,6 @@ try{
  const renderCinematicSource=(...args)=>(cinematicSourcePort??=createCinematicSourceRenderer())(...args);
  const renderSpriteSheet=(...args)=>(spriteSheetPort??=createNpcSpritesheetRenderer())(...args);
  const renderSpriteFrame=(...args)=>(spriteFramePort??=createNpcSpriteFrameRenderer())(...args);
- const renderAssemblyProp=(...args)=>(assemblyPropPort??=createAssemblyPropRenderer())(...args);
  const renderBackgroundLayer=(...args)=>(backgroundLayerPort??=createBackgroundLayerRenderer())(...args);
  const renderUiAsset=(...args)=>(uiAssetPort??=createUiAssetRenderer())(...args);
  const onPhase=phase=>console.error(JSON.stringify({service:serverName,phase}));
@@ -69,9 +66,9 @@ try{
     result={state:health.ready?'draining':'not_ready',...(health.code?{code:health.code}:{})};
    }else{
    if(settings.mode==='run'&&!admissionSignal.aborted)recoverProductionReads(settings.dbPath,'image');
-   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcSpritesheetOperation,spriteRedrawOperation,sourceType,backgroundLayerOperation,assemblyPropOperation,...Object.keys(propBaseOperations),...uiOperations]))
+   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcSpritesheetOperation,spriteRedrawOperation,sourceType,backgroundLayerOperation,...Object.keys(propBaseOperations),...uiOperations]))
     console.log(JSON.stringify({service:serverName,...failure}));
-   result=await imageTick({...settings,pds,adaptivePorts,adaptiveStages,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderBackgroundLayer,renderAssemblyProp,renderUiAsset,renderSpriteSheet,renderSpriteFrame,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
+   result=await imageTick({...settings,pds,adaptivePorts,adaptiveStages,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderBackgroundLayer,renderUiAsset,renderSpriteSheet,renderSpriteFrame,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
    }
   }
   catch{onHealth(false);result={state:'not_ready',code:'IMAGE_WORKER_OPERATION_FAILED'};}finally{release?.();}
@@ -86,4 +83,4 @@ try{
  process.exitCode=1;
 }
 
-finally{assemblyPropProof?.close();layerProof?.close();spriteReady?.close();closeImageCodexSession();workspace?.cleanup();}
+finally{layerProof?.close();spriteReady?.close();closeImageCodexSession();workspace?.cleanup();}
