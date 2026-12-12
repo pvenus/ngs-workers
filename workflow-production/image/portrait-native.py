@@ -370,12 +370,31 @@ def bind(path, expected, session):
                     "If unavailable or denied, report blocked without substituting or retrying. "
                     "Return generated and the actual PNG path only after success. Exact code:\n" + code)
 
+    class SquarePropRunner(native.NativeNodeImageRunner):
+        def valid_background(self, claim, args):
+            return args.get("transparent_background") is True
+
+        def handoff(self, claim):
+            args = self.checked(claim)["arguments"]
+            path, code = super().handoff(claim)
+            inspect = "".join("image((await tools.view_image({path:" + json.dumps(ref) +
+                              "})).image_url);\n" for ref in args.get("referenced_image_paths", []))
+            return path, code.replace("const generated =", inspect + "const generated =", 1)
+
+        def execution_instruction(self, claim, code):
+            self.checked(claim)
+            return ("This is one approved standalone game prop. Read only the pinned argument file and any declared "
+                    "reference PNGs. Use the exact cell once. Honor the transparent PNG and 1:1 canvas request, do not "
+                    "rewrite its art brief or substitute a tool, and return the verified output path only after tool success. "
+                    "Exact code:\n" + code)
+
     portrait_factory = make_factory(portrait_stage.AggregatePortraitRunner)
     portrait_factory.ui_asset = make_factory(UiAssetRunner)
     portrait_factory.spritesheet = make_factory(SpritesheetReferenceRunner)
     portrait_factory.sprite_frame_redraw = make_factory(SpriteFrameRedrawRunner)
     portrait_factory.v2v_spritesheet = make_factory(V2vSpriteReferenceRunner)
     full_scene_factory = make_factory(native.NativeNodeImageRunner)
+    full_scene_factory.square_prop = make_factory(SquarePropRunner)
     full_scene_factory.cinematic_reference = make_factory(CinematicReferenceRunner)
     full_scene_factory.layer_reference = make_factory(LayerReferenceRunner)
     return (portrait_factory, full_scene_factory,
@@ -1039,6 +1058,10 @@ def layer_conflict_detail(data, arguments):
     return {"plate": plate, "prompt": None if restricted.search(prompt) else prompt,
             "transparent": arguments["transparent_background"],
             "referenceCount": len(arguments.get("referenced_image_paths", []))}
+
+
+def formal_prop_factory(data, full_scene_factory):
+    return full_scene_factory.square_prop if data.get("background") == "transparent-square" else full_scene_factory
 
 
 def provider_descriptor(instruction, manifest, pairs, *, opaque=False):
@@ -1850,7 +1873,7 @@ def run(session, call, path, expected):
     elif mode == "render-prop":
         instruction = prop_image_prompt(data)
         if green_prop:
-            factory = full_scene_factory
+            factory = formal_prop_factory(data, full_scene_factory)
     else:
         modern = "artDirection" in data or "poseDirection" in data
         base = ({"character", "artDirection", "poseDirection"} if modern else

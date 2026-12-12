@@ -32,6 +32,12 @@ class CliDiagnosticTest(unittest.TestCase):
             self.assertEqual(module.cli_failure_status(root, True), 24)
 
 
+    def test_square_prop_selects_the_transparent_runner_only(self):
+        def plain(*args): pass
+        plain.square_prop = object()
+        self.assertIs(module.formal_prop_factory({"background": "green-screen.v1"}, plain), plain)
+        self.assertIs(module.formal_prop_factory({"background": "transparent-square"}, plain), plain.square_prop)
+
     def test_opaque_prop_uses_exact_staged_file_as_provider_image_reference(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
