@@ -11,11 +11,14 @@ test('portrait basis uses connection deadline; cinematic multi-reference read us
  const {signal}=new AbortController();
  await pds.readPortrait(command,100,signal);
  await pds.readCinematicSource({},signal);
+ await pds.readCinematicSource({},signal,true);
  await pds.publishPortrait(command,100,{},signal);
  assert.deepEqual(calls.map(c=>[c.deadline,c.portraitRead,c.responseLimit]),[
-  [5000,true,12*1024*1024],[45000,undefined,31*1024*1024],[120000,undefined,undefined]]);
+  [5000,true,12*1024*1024],[45000,undefined,31*1024*1024],[5000,undefined,31*1024*1024],[120000,undefined,undefined]]);
  assert.equal(calls[0].signal,signal);
  assert.equal(calls[1].signal,signal);
+ assert.equal(calls[2].compositeRead,true);
+ assert.equal(calls[2].signal,signal);
 });
 test('portrait connection setup remains bounded',t=>{
  t.mock.timers.enable({apis:['setTimeout']});

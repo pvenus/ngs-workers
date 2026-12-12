@@ -784,7 +784,7 @@ def cinematic_source_prompt(data):
 
 _CINEMATIC_IMAGE_REFERENCE_LIMIT = 12
 _CINEMATIC_REFERENCE_PIN_FIELDS = {
-    "background-layer": ("background", {"bundleId", "revision", "officialRequestId"}),
+    "background-composite": ("background", {"bundleId", "revision", "officialRequestId"}),
     "prop": ("prop", {"propId", "revision", "assetSha256"}),
     "portrait": ("character", {"npcId", "posePreset"}),
 }
@@ -814,17 +814,22 @@ def cinematic_reference_prompt(data):
             if role is None or set(pin) != {"kind", "sha256"} | role[1]:
                 raise ValueError("CINEMATIC_SOURCE_REFERENCE_INVALID")
             image_hash = pin["assetSha256"] if pin["kind"] == "prop" else pin["sha256"]
-            if type(image_hash) is not str or any(asset == image_hash for _, asset in expected):
+            if type(image_hash) is not str or any(asset == image_hash for _, asset, _ in expected):
                 raise ValueError("CINEMATIC_SOURCE_REFERENCE_INVALID")
-            expected.append((role[0], image_hash))
+            expected.append((role[0], image_hash, pin["kind"] == "background-composite"))
     else:
-        expected = ([("background", refs["backgroundSha256"])] if refs["backgroundSha256"] else []) + [
-            ("character", item["portraitSha256"]) for item in refs["characters"]]
+        expected = ([("background", refs["backgroundSha256"], False)] if refs["backgroundSha256"] else []) + [
+            ("character", item["portraitSha256"], False) for item in refs["characters"]]
+    def matches_image(item, spec):
+        role, source_hash, composite = spec
+        fields = {"kind", "sha256", "base64", "label"} | ({"sourceSha256"} if composite else set())
+        return (type(item) is dict and set(item) == fields and item["kind"] == role and
+                type(item["sha256"]) is str and re.fullmatch(r"[a-f0-9]{64}", item["sha256"]) is not None and
+                (item["sourceSha256"] if composite else item["sha256"]) == source_hash and
+                type(item["label"]) is str and bool(item["label"].strip()))
     if (len(context["images"]) != len(expected) or not (expected or refs["story"]) or
-            any(type(item) is not dict or set(item) != {"kind", "sha256", "base64", "label"} or
-                (item["kind"], item["sha256"]) != spec or
-                type(item["label"]) is not str or not item["label"].strip()
-                for item, spec in zip(context["images"], expected)) or
+            any(not matches_image(item, spec) for item, spec in zip(context["images"], expected)) or
+            len({item["sha256"] for item in context["images"]}) != len(expected) or
             any(type(item) is not dict or set(item) != {"npcId", "name", "planning"} or
                 item["npcId"] != pin["npcId"] for item, pin in zip(context["characters"], refs["characters"]))):
         raise ValueError("CINEMATIC_SOURCE_REFERENCE_INVALID")

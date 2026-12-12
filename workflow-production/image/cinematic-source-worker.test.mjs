@@ -549,15 +549,15 @@ const cinematicMultiFixture=(count=12)=>{
  const role=['prop','character','background','background','prop','character'];
  const attached=Array.from({length:count},(_,i)=>({kind:role[i%role.length],raw:image(32+i),label:'선택 이미지 '+(i+1)}));
  const images=attached.map(({kind,raw},i)=>{
-  if(kind==='background')return {kind:'background-layer',bundleId:'background.layers.'+'a'.repeat(64),
-   revision:3,officialRequestId:'request.official.'+(i+10).toString(16).padStart(64,'0'),sha256:sha(raw)};
+  if(kind==='background')return {kind:'background-composite',bundleId:'background.layers.'+'a'.repeat(64),
+   revision:3,officialRequestId:'request.official.'+(i+10).toString(16).padStart(64,'0'),sha256:sha('plane-set:'+i)};
   if(kind==='prop')return {kind,propId:'myeongseon-jar',revision:3,sha256:'c'.repeat(64),assetSha256:sha(image(62+i))};
   return {kind:'portrait',npcId:'npc.gyeol-r2-human',posePreset:'named-portrait-'+i,sha256:sha(raw)};
  });
  // The prop manifest pin and image asset pin are different.
  const referenceContext={characters:[],images:attached.map(({kind,raw,label},i)=>{
   if(kind==='prop')raw=image(62+i);
-  return {kind,sha256:sha(raw),base64:raw.toString('base64'),label};
+  return {kind,sha256:sha(raw),base64:raw.toString('base64'),label,...(kind==='background'?{sourceSha256:images[i].sha256}:{})};
  }),story:{title:'첫 장',parentStoryId,casting:count?'referenced':'uncast',beats:[
   {id:'chapter-source',kind:'direction',roleId:null,text:'',direction:'문턱을 길게 보여준다. '.repeat(450)}
  ]}};

@@ -50,12 +50,12 @@ function claimOf(command,claimStamp){
  return {officialRequestId,taskId,projectId,npcId,payloadSha256,claimStamp};
 }
 
-export function requestLocalJson({port,path,method,body,deadline,signal,responseLimit=65536,portraitRead=false,propBaseReference=false,propAsset=false,allowMissing=false}){
+export function requestLocalJson({port,path,method,body,deadline,signal,responseLimit=65536,portraitRead=false,compositeRead=false,propBaseReference=false,propAsset=false,allowMissing=false}){
  return new Promise((resolve,reject)=>{
   const payload=body?Buffer.from(JSON.stringify(body)):null;
-  const timeout=portraitRead?undefined:AbortSignal.timeout(deadline);
+  const timeout=portraitRead||compositeRead?undefined:AbortSignal.timeout(deadline);
   const requestSignal=timeout&&signal?AbortSignal.any([signal,timeout]):signal??timeout;
-  const connectError=Error('WORKFLOW_PORTRAIT_PDS_CONNECT_TIMEOUT');
+  const connectError=Error(compositeRead?'WORKFLOW_CINEMATIC_PDS_CONNECT_TIMEOUT':'WORKFLOW_PORTRAIT_PDS_CONNECT_TIMEOUT');
   const fail=error=>reject(error===connectError?error:Error('DOCUMENT_WORKER_LOCAL_TRANSPORT'));
   const req=request({hostname:'127.0.0.1',port,path,method,agent:false,signal:requestSignal,
    headers:{Accept:propAsset?'image/png':'application/json',...(payload?{'Content-Type':'application/json','Content-Length':payload.length}:{})}},resp=>{
@@ -76,7 +76,7 @@ export function requestLocalJson({port,path,method,body,deadline,signal,response
     }else resolve(body);
    }catch{fail();}});
   });
-  if(portraitRead)armConnectionDeadline(req,deadline,connectError);
+  if(portraitRead||compositeRead)armConnectionDeadline(req,deadline,connectError);
   req.on('error',fail);req.end(payload);
  });
 }
@@ -129,8 +129,9 @@ export function localPorts({transport=requestLocalJson}={}){
   publishUiAsset(operation,claim,artifact,folderKey){
    return transport({port:8030,path:uiRoutes[operation].path,method:'POST',body:{claim,artifact,...(folderKey===undefined?{}:{folderKey})},deadline:120000});
   },
-  async readCinematicSource(claim,signal){
-   return await transport({port:8030,path:cinematicSourcePath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:31*1024*1024});
+  async readCinematicSource(claim,signal,compositeRead=false){
+   return await transport({port:8030,path:cinematicSourcePath+'/read',method:'POST',body:{claim},
+    deadline:compositeRead?5000:45000,signal,responseLimit:31*1024*1024,...(compositeRead?{compositeRead}:{})});
   },
   readBackgroundLayer(claim,signal){
    return transport({port:8030,path:layerPath+'/read',method:'POST',body:{claim},deadline:45000,signal,responseLimit:65*1024*1024});

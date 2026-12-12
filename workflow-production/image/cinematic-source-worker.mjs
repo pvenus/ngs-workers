@@ -83,11 +83,11 @@ const npcId=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(v
 const beatId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const refImageLimit=5*1024*1024,refTotalLimit=22*1024*1024;
 const pinnedCinematicMaxImages=12;
-const pinnedCinematicKinds={'background-layer':'background',prop:'prop',portrait:'character'};
+const pinnedCinematicKinds={'background-composite':'background',prop:'prop',portrait:'character'};
 const cinematicImageHash=pin=>pin.kind==='prop'?pin.assetSha256:pin.sha256;
 const revision=v=>Number.isSafeInteger(v)&&v>=1;
 const validCinematicImagePin=p=>{
- if(p?.kind==='background-layer')return exact(p,['kind','bundleId','revision','officialRequestId','sha256'])&&
+ if(p?.kind==='background-composite')return exact(p,['kind','bundleId','revision','officialRequestId','sha256'])&&
   typeof p.bundleId==='string'&&/^background[.]layers[.][a-f0-9]{64}$/u.test(p.bundleId)&&revision(p.revision)&&official(p.officialRequestId)&&digest(p.sha256);
  if(p?.kind==='prop')return exact(p,['kind','propId','revision','sha256','assetSha256'])&&
   typeof p.propId==='string'&&p.propId.length>=2&&p.propId.length<=80&&/^[a-z0-9]+(?:[-._][a-z0-9]+)*$/u.test(p.propId)&&
@@ -119,18 +119,21 @@ export function validCinematicReferenceContext(refs,v){
     !v.characters.every((c,i)=>exact(c,['npcId','name','planning'])&&c.npcId===refs.characters[i].npcId&&
       contextText(c.name,480)&&contextText(c.planning,16*1024,{empty:true})))return false;
  const ordered=Object.hasOwn(refs,'images');
- const expected=ordered?refs.images.map(pin=>[pinnedCinematicKinds[pin.kind],cinematicImageHash(pin)]):[...(refs.backgroundSha256?[['background',refs.backgroundSha256]]:[]),...refs.characters.map(c=>['character',c.portraitSha256])];
+ const expected=ordered?refs.images.map(pin=>[pinnedCinematicKinds[pin.kind],cinematicImageHash(pin),pin.kind==='background-composite']):[...(refs.backgroundSha256?[['background',refs.backgroundSha256]]:[]),...refs.characters.map(c=>['character',c.portraitSha256])];
  if(v.images.length!==expected.length)return false;
  let total=0;
+ const actualHashes=new Set();
  for(const [i,image] of v.images.entries()){
-  const [kind,hash]=expected[i];
-  if(!exact(image,['kind','sha256','base64','label'])||image.kind!==kind||image.sha256!==hash||
+  const [kind,hash,composite]=expected[i];
+  if(!exact(image,['kind','sha256','base64','label',...(composite?['sourceSha256']:[])])||image.kind!==kind||
+     !digest(image.sha256)||(composite?image.sourceSha256!==hash:image.sha256!==hash)||actualHashes.has(image.sha256)||
      !contextText(image.label,ordered?1024:480)||typeof image.base64!=='string'||image.base64.length>4*Math.ceil(refImageLimit/3))return false;
   const raw=Buffer.from(image.base64,'base64');
   total+=raw.length;
   if(raw.length<33||raw.length>refImageLimit||total>refTotalLimit||
      !raw.subarray(0,8).equals(signature)||raw.readUInt32BE(8)!==13||raw.toString('ascii',12,16)!=='IHDR'||
-     raw.toString('base64')!==image.base64||sha(raw)!==hash)return false;
+     raw.toString('base64')!==image.base64||sha(raw)!==image.sha256)return false;
+  actualHashes.add(image.sha256);
  }
  if(refs.story===null)return v.story===null;
  const casting=v.story?.casting;
@@ -411,7 +414,7 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
   let sent=false,ownerTracked=found.ownerTracked,stage='read-inputs';
   try{
    verifyCurrent();
-   const rawBound=await pds.readCinematicSource(claim,signal);
+   const rawBound=await pds.readCinematicSource(claim,signal,input.references?.images?.some(pin=>pin.kind==='background-composite'));
    const {sourceSha256,base64,sceneReference,referenceContext,...wire}=rawBound;
    const {sourceSceneSha256:wireReference,...bound}=wire;
    require(profile.vision?wireReference===sourceSceneSha256:wireReference===undefined||v2&&wireReference===sourceSceneSha256,'CINEMATIC_SOURCE_READ_MISMATCH');
