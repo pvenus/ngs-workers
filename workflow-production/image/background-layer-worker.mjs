@@ -26,6 +26,9 @@ export const nextBackgroundLayerImage=dbPath=>oldestRunnable(dbPath,[
  nextWorkflowTaskFromPath(dbPath,{workerType,accept,taskType:layerImageType,taskKey:layerImageKey,predecessorKey:null}),
  ...Array.from({length:12},(_,i)=>nextWorkflowTaskFromPath(dbPath,
   {workerType,accept,taskType:layerImageType,taskKey:stageKey(i),predecessorKey:i?stageKey(i-1):null})),
+ ...[1,2,3].map(i=>nextWorkflowTaskFromPath(dbPath,
+  {workerType,accept:(kind,payload)=>accept(kind,payload)&&JSON.parse(payload).depthGroup==='regenerate-three',
+   taskType:layerImageType,taskKey:stageKey(i),predecessorKey:null,requestType:layerCreateType})),
  // Replacement deliberately keeps semantic indices without scheduling the original.
  ...[1,2,3].map(i=>nextWorkflowTaskFromPath(dbPath,
   {workerType,accept,taskType:layerImageType,taskKey:stageKey(i),predecessorKey:null,requestType:layerUpdateType})),
@@ -62,11 +65,13 @@ function candidate(db,{officialRequestId,taskId},stamp=null){
   const nearThree=independent&&!!db.prepare('SELECT 1 FROM workflow_tasks WHERE official_request_id=? AND task_key=?').get(officialRequestId,stageKey(8));
   if(nearThree)stages.splice(6,0,{id:'near-background',role:'near',direction:slot.direction});
   const detailSheet=parent.depthGroup==='detail-prop-sheet';
+  const variant=parent.depthGroup==='regenerate-three'&&
+   !db.prepare('SELECT 1 FROM workflow_tasks WHERE official_request_id=? AND task_key=?').get(officialRequestId,stageKey(0));
   const i=slot.index,l=stages[i],replacement=replacementIndices(parent.replaceSection),twoPlate=isGroundPropPipeline(parent),fromOriginal=independent||twoPlate||detailSheet;
-  expect(Number.isInteger(i)&&l&&(!replacement||replacement.includes(i))&&r.project_id==='binari'&&canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&
+  expect(Number.isInteger(i)&&l&&(!variant||i>0)&&(!replacement||replacement.includes(i))&&r.project_id==='binari'&&canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&
    canonical({index:i,id:l.id,role:l.role,...(nearThree&&i===6?{direction:l.direction}:{})})===r.task_input&&r.task_type===layerImageType&&r.worker_type===workerType&&
    r.task_key===stageKey(i)&&taskId===singleId(officialRequestId,i,l.id)&&
-   r.depends_on_task_id===(!replacement&&i?singleId(officialRequestId,fromOriginal?0:i-1,stages[fromOriginal?0:i-1].id):null)&&
+   r.depends_on_task_id===(!replacement&&!variant&&i?singleId(officialRequestId,fromOriginal?0:i-1,stages[fromOriginal?0:i-1].id):null)&&
    Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
   const detailFar=detailSheet&&['sky','distant-scenery'].includes(l.id);
   return {r,single:true,freshOriginal:twoPlate&&i===0,depthStage:twoPlate&&i===1,stagedDepth:twoPlate&&i===1,wholePlate:twoPlate&&i>=2?l.id:null,propSheet:detailSheet&&l.id==='prop-sheet',stagedSplit:i>0&&(parent.depthGroup==='split-six'||independent||detailFar),middleThree:independent&&l.id.startsWith('middle-'),nearThree:nearThree&&l.id.startsWith('near-'),regenerateDepth:i>0&&parent.depthGroup==='regenerate-three',reuse:i===0?parent.reference:null,sceneReference:i===0?parent.sceneReference:null,vision:i>0&&visionLayerGroup(parent.depthGroup),scene:parent.scene,sharedFar:parent.depthGroup==='split-seven-far'&&['sky','distant-scenery','near-backdrop'].includes(l.id),splitRole:(detailFar||(i>0&&['split-six','split-seven','split-seven-far','detail-middle-three'].includes(parent.depthGroup)))?l.id:null,p:{...l,masterConceptId:visionLayerGroup(parent.depthGroup)?visionLayerMasterConceptId:layerMasterConceptId,index:i,parentId:officialRequestId,title:parent.title,
