@@ -40,7 +40,8 @@ function fixture(t,operation='prop.generate',mode='valid'){
  const officialRequestId='request.official.'+sha(operation),schemaVersion='ngs.'+operation.replace('.','-')+'.v1';
  const environmentPng=basePng({width:52,height:30});
  const linkedProp=mode.startsWith('reference')?{propId:'original-prop',revision:1,sha256:'c'.repeat(64)}:null;
- const reference=mode.startsWith('reference dual')?{backgroundSha256:sha(environmentPng),prop:linkedProp}:linkedProp;
+ const backgroundLayer={bundleId:'background.layers.'+'b'.repeat(64),revision:3,officialRequestId:'request.official.'+'c'.repeat(64),sha256:sha(environmentPng)};
+ const reference=mode.startsWith('reference dual')?{backgroundLayer,prop:linkedProp}:mode==='reference environment'?{backgroundLayer}:linkedProp;
  const payload={schemaVersion,projectId:'binari',propId:'12.candle',designContextSha256:contextSha256,
   intent:'raw request should not be model input',...(mode==='spirit'?{presentationProfile:'spirit-v1'}:mode.startsWith('pixel-v2')?{presentationProfile:'spirit-v2'}:{}),...(reference?{reference}:{}),...(operation==='prop.regenerate'?{source:{revision:3,sha256:'a'.repeat(64)}}:{})};
  const payloadSha256=sha(canonical(payload));
@@ -90,7 +91,7 @@ function fixture(t,operation='prop.generate',mode='valid'){
     if(reference?.prop){
      const bgHash=sha(environmentPng);
      actualRef={pin:reference,prop:{...actualRef,pin:reference.prop},
-      background:{pin:{backgroundSha256:reference.backgroundSha256},assetId:bgHash+'.png',sha256:bgHash,
+      background:{pin:{backgroundLayer:reference.backgroundLayer},assetId:bgHash+'.png',sha256:bgHash,
        base64:(mode==='reference dual corrupt'?Buffer.from('corrupt'):environmentPng).toString('base64')}};
     }
     return {design:{officialRequestId,taskId:design.id,key:design.key,resultRef:designRef,

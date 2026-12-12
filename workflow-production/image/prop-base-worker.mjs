@@ -119,7 +119,7 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
  }
  const received=(r,pin)=>{
   need(exact(r,['pin','assetId','sha256','base64'])&&canonical(r.pin)===canonical(pin)&&
-   (!pin.backgroundSha256||pin.backgroundSha256===r.sha256)&&typeof r.sha256==='string'&&/^[a-f0-9]{64}$/u.test(r.sha256)&&r.assetId===r.sha256+'.png'&&
+   (!pin.backgroundLayer||pin.backgroundLayer.sha256===r.sha256)&&typeof r.sha256==='string'&&/^[a-f0-9]{64}$/u.test(r.sha256)&&r.assetId===r.sha256+'.png'&&
    typeof r.base64==='string'&&r.base64.length>0&&r.base64.length<=Math.ceil(8*1024*1024/3)*4,
    'WORKFLOW_PROP_BASE_REFERENCE_INVALID');
   const png=Buffer.from(r.base64,'base64');
@@ -131,7 +131,7 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
  if(reference?.prop){
   const r=packet.reference;
   need(exact(r,['pin','background','prop'])&&canonical(r.pin)===canonical(reference),'WORKFLOW_PROP_BASE_REFERENCE_INVALID');
-  environmentImage=received(r.background,{backgroundSha256:reference.backgroundSha256});
+  environmentImage=received(r.background,{backgroundLayer:reference.backgroundLayer});
   referenceImage=received(r.prop,reference.prop);
  }else if(reference)referenceImage=received(packet.reference,reference);
  const r=packet.design;
@@ -149,7 +149,7 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
   'WORKFLOW_PROP_BASE_DESIGN_INVALID');
  const ctx=validatePropDesign(packet.context,{projectId,designContextSha256:i.designContextSha256});
  return {projectId,propId:i.propId,state:'base',lane:pixelSource?'pixel':'detail',background:'green-screen.v1',intent:a.appearancePrompt,sources:ctx.sources,contextSha256:ctx.contextSha256,
-  ...(referenceImage?{reference:referenceImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundSha256?{referenceKind:'environment'}:{}),...(i.presentationProfile&&i.presentationProfile!=='original'?{presentationProfile:i.presentationProfile}:{})};
+  ...(referenceImage?{reference:referenceImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundLayer?{referenceKind:'environment'}:{}),...(i.presentationProfile&&i.presentationProfile!=='original'?{presentationProfile:i.presentationProfile}:{})};
 }
 function mediaArtifact(buffer){
  need(Buffer.isBuffer(buffer)&&buffer.length>=57&&buffer.length<=16*1024*1024&&buffer.subarray(0,8).equals(signature)&&
