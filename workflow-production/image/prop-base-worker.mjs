@@ -149,7 +149,7 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
   'WORKFLOW_PROP_BASE_DESIGN_INVALID');
  const ctx=validatePropDesign(packet.context,{projectId,designContextSha256:i.designContextSha256});
  return {projectId,propId:i.propId,state:'base',lane:pixelSource?'pixel':'detail',background:'green-screen.v1',intent:a.appearancePrompt,sources:ctx.sources,contextSha256:ctx.contextSha256,
-  ...(referenceImage?{reference:referenceImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundSha256?{referenceKind:'environment'}:{}),...(i.presentationProfile?{presentationProfile:i.presentationProfile}:{})};
+  ...(referenceImage?{reference:referenceImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundSha256?{referenceKind:'environment'}:{}),...(i.presentationProfile&&i.presentationProfile!=='original'?{presentationProfile:i.presentationProfile}:{})};
 }
 function mediaArtifact(buffer){
  need(Buffer.isBuffer(buffer)&&buffer.length>=57&&buffer.length<=16*1024*1024&&buffer.subarray(0,8).equals(signature)&&
