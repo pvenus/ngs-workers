@@ -74,7 +74,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
   let stage='render';
   try{
    signal?.throwIfAborted();
-   const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'characterReferences')||isCharacter&&p.action==='link-npc';
+   const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'propReferences')||Object.hasOwn(p,'characterReferences')||isCharacter&&p.action==='link-npc';
    const chapterMd=operation===storyTypes[3]&&p.design.kind==='chapter';
    let content=referenceEdit?{}:{script:p.script};
   if(operation!==storyTypes[1]&&!referenceEdit){
