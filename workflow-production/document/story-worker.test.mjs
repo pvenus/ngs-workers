@@ -179,3 +179,15 @@ test('main Markdown includes character continuity only when the user linked a re
  assert.equal(JSON.parse(observations[0].prompt.split('\n\n').at(-1)).continuity,undefined);
  assert.deepEqual(JSON.parse(observations[1].prompt.split('\n\n').at(-1)).continuity,continuity);
 });
+
+test('character overview, regeneration and plan author one independent Markdown original',async()=>{
+ const calls=[];
+ const generate=createStoryRenderer({execute:async args=>{calls.push(args);return {markdown:source};}});
+ for(const [designMode,previous] of [['character-overview',null],['character-overview',{title:'명선',markdown:source,intent:'원래 요청'}],['character-plan',{title:'명선',markdown:source,intent:'원래 요청'}]]){
+  const input={designMode,priorCharacter:previous,title:'명선',intent:'한 가지 변화',authoringGuide};
+  assert.deepEqual(await generate(input),{markdown:source});
+  const call=calls.at(-1);
+  assert.deepEqual(Object.keys(call.outputSchema.properties),['markdown']);
+  assert.deepEqual(JSON.parse(call.prompt.split('\n\n').at(-1)),input);
+ }
+});

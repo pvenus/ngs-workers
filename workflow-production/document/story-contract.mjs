@@ -49,6 +49,9 @@ function validBindings(v,script){
   list(v.cinematics,['beatId','cinematicId'],'beatId',cinematic,x=>assetId(x.cinematicId))&&
   list(v.tts,['beatId','voiceId','sha256'],'beatId',dialogue,x=>assetId(x.voiceId)&&hash(x.sha256));
 }
+const characterLink=r=>exact(r,['id','kind'])&&['character-overview','character-plan'].includes(r.kind)&&officialId(r.id);
+const characterLinks=v=>Array.isArray(v)&&v.length<=16&&new Set(v.map(r=>r?.id)).size===v.length&&v.every(characterLink);
+
 export function validStoryRequest(p,type){
  if(type===storyTypes[4])return characterRequest(p);
  if(p&&Object.hasOwn(p,'characterReferences')){
@@ -56,8 +59,7 @@ export function validStoryRequest(p,type){
   return type===storyTypes[1]&&exact(p,['schemaVersion','projectId','storyId','expectedRevision','expectedOfficialRequestId','characterReferences'])&&
    p.schemaVersion===storySchemas[1]&&p.projectId==='binari'&&officialId(p.storyId)&&officialId(p.expectedOfficialRequestId)&&
    Number.isSafeInteger(p.expectedRevision)&&p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&
-   Array.isArray(characterReferences)&&(!characterReferences.length||validStoryReferences(characterReferences)&&
-   characterReferences.every(x=>x.id!==p.storyId&&x.kind.startsWith('character-')));
+   characterLinks(characterReferences)&&characterReferences.every(r=>r.id!==p.storyId);
  }
  if(p&&Object.hasOwn(p,'references')){
   const {references,...rest}=p;

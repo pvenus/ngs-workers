@@ -22,8 +22,8 @@ export const isStoryAuthoringOperation=operation=>operation!==storyTypes[1]&&sto
 export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath=REPRESENTATIVE_CODEX_PATH}={}){
  return async (input,{signal}={})=>{
   const mode=input.designMode;
-  const guide=await readFile(new URL(mode==='main'?'./guides/story-main-markdown.md':'./guides/story-script.md',import.meta.url),'utf8');
-  if(mode==='main'){
+  const guide=await readFile(new URL(mode==='main'?'./guides/story-main-markdown.md':mode?.startsWith('character-')?'./guides/character-markdown.md':'./guides/story-script.md',import.meta.url),'utf8');
+  if(mode==='main'||mode?.startsWith('character-')){
    const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:object({markdown:string})});
    if(!exact(result,['markdown'])||!validMarkdown(result.markdown))throw Error('STORY_CLI_OUTPUT_INVALID');
    return result;
@@ -32,8 +32,6 @@ export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath
   const schema=structuredClone(outputSchema);
   if(mode)schema.properties.script.properties.beats.items.properties.kind.enum=format;
   const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:schema});
-  if((mode?.startsWith('character-'))&&(!result?.script?.roles?.length||!result?.script?.beats?.some(beat=>/^#{1,4} /mu.test(beat.direction))))
-   throw Error('STORY_CLI_OUTPUT_INVALID');
   return result;
  };
 }
@@ -94,11 +92,11 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
        derived&&(!validMarkdown(context.mainStory?.markdown)||(p.design.kind==='dialogue'?!validStoryScript(context.chapter?.script):context.chapter!==null))||
        revise&&!validMarkdown(context.priorMarkdown)||
        p.references&&(!Array.isArray(context.continuity)||context.continuity.length!==p.references.length||
-        !context.continuity.every((ref,i)=>ref?.kind===p.references[i].kind&&(ref.kind==='story'?exact(ref,['kind','title','markdown'])&&validMarkdown(ref.markdown):exact(ref,['kind','title','script'])&&validStoryScript(ref.script)))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
+        !context.continuity.every((ref,i)=>ref?.kind===p.references[i].kind&&((ref.kind==='story'||ref.kind.startsWith('character-'))?exact(ref,['kind','title','markdown'])&&validMarkdown(ref.markdown):exact(ref,['kind','title','script'])&&validStoryScript(ref.script)))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
    }
    stage='render';
    const characterContext=isCharacter?await pds.readStoryContext(claim,signal):null;
-   if(isCharacter&&(!exact(characterContext,['priorCharacter','seedNpc'])||p.source&&!validStoryScript(characterContext.priorCharacter?.script)))
+   if(isCharacter&&(!exact(characterContext,['priorCharacter','seedNpc'])||p.source&&!validMarkdown(characterContext.priorCharacter?.markdown)))
     throw Error('STORY_CLI_OUTPUT_INVALID');
    const input=isCharacter?{...characterContext,title:p.title,intent:p.intent,designMode:p.action==='plan'?'character-plan':'character-overview'}:revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
    content=await render({...input,...(!main&&p.cast?{cast:p.cast}:{}),authoringGuide:guide},{signal});
@@ -109,7 +107,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
     content={...content,script:{...content.script,roles:content.script.roles.map(r=>labels.has(r?.id)?{...r,label:labels.get(r.id)}:r)}};
    }
   }
-   if(main?(!exact(content,['markdown'])||!validMarkdown(content.markdown)):
+   if((main||isCharacter)?(!exact(content,['markdown'])||!validMarkdown(content.markdown)):
       referenceEdit?!exact(content,[]):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
    if(operation===storyTypes[3]){
     const kinds=content.script.beats.map(b=>b.kind);
