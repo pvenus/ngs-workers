@@ -13,6 +13,7 @@ export const npcSpritesheetPath='/v1/npcs/ownership/workflow-spritesheet';
 export const spriteRedrawPath='/v1/npcs/ownership/workflow-spritesheet-frame-redraw';
 export const motionImagePath='/v1/motion-presets/workflow-convert-2d';
 export const propBasePath='/v1/props/ownership/workflow-stage';
+export const npcDirectDesignPath='/v1/npcs/ownership/workflow-design';
 export const propImagePath='/v1/props/ownership/workflow-image';
 export const heartbeatPath='/api/service-heartbeat';
 const cinematicSourcePath='/v1/cinematics/ownership/workflow-source';
@@ -28,6 +29,7 @@ const chainPath=Object.freeze({
 });
 const uiRoutes=Object.freeze({'npc.portrait.eight-way':{path:'/v1/npcs/ownership/workflow-portrait-eight-way',schema:'workflow.npc-portrait-eight-way.v1'},'npc.portrait.add':{path:'/v1/npcs/ownership/workflow-portrait-add',schema:'workflow.npc-portrait-add'},'ui.asset.generate':{path:'/v1/ui/ownership/workflow-asset/generate',schema:'workflow.ui-asset-generate.v1'}});
 const routes={...uiRoutes,
+ 'npc.design.generate':{path:npcDirectDesignPath,schema:'workflow.npc-design-write'},
  'npc.animation.spritesheet.frame.redraw.render':{path:spriteRedrawPath,schema:'workflow.npc-spritesheet-frame-redraw.v1'},
  'npc.animation.spritesheet.render-sheet':{path:npcSpritesheetPath,schema:'workflow.npc-spritesheet-write.v1'},
  'npc.animation.spritesheet.render':{path:npcSpritesheetPath,schema:'workflow.npc-spritesheet-write.v1'},...Object.fromEntries(Object.entries(chainPath).map(([op,path])=>[op,{path,schema:'workflow.background-pixel-write.v1'}])),
@@ -170,6 +172,15 @@ export function localPorts({transport=requestLocalJson}={}){
   },
   async publishPropBase(claim,artifact){
    return transport({port:8030,path:propBasePath,method:'POST',body:{claim,artifact},deadline:120000});
+  },
+  readNpcDirectDesign(claim,signal){
+   return transport({port:8030,path:npcDirectDesignPath+'/read',method:'POST',body:{claim},deadline:15000,signal,responseLimit:8*1024*1024});
+  },
+  publishNpcDirectDesign(claim,artifact){
+   return transport({port:8030,path:npcDirectDesignPath,method:'POST',body:{claim,artifact},deadline:120000});
+  },
+  reconcileNpcDirectDesign(claim,signal){
+   return transport({port:8030,path:npcDirectDesignPath+'/reconcile',method:'POST',body:{claim},deadline:10000,signal});
   },
   async readPropDesign(claim,signal){
    return transport({port:8030,path:propImagePath+'/read',method:'POST',body:{claim},deadline:5000,signal,responseLimit:128*1024});

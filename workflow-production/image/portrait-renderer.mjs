@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {cutoutNpcDesign,npcDirectPngShape} from './npc-direct-image.mjs';
 import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
 import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
@@ -140,6 +142,34 @@ export function createPropImageRenderer(config){
   if(green&&(raw[24]!==8||raw[25]!==(square?6:2)))throw fail('WORKFLOW_PROP_BASE_PNG_COLOR');
   if(square&&Math.min(raw.readUInt32BE(16),raw.readUInt32BE(20))<1024)throw fail('WORKFLOW_PROP_BASE_PNG_TOO_SMALL');
   return raw;
+ };
+}
+
+export function createNpcDirectDesignRenderer(config){
+ const pinned=options(config),cutout=config?.cutout??cutoutNpcDesign;
+ return async (input,{signal}={})=>{
+  const {kind,intent,masterMarkdown,source}=input??{};
+  if(!exact(input,['kind','intent','masterMarkdown',...(Object.hasOwn(input??{},'source')?['source']:[])])||
+     !['original','variant','portrait'].includes(kind)||
+     (kind==='original'?source!==undefined:!Buffer.isBuffer(source))||
+     ![intent,masterMarkdown].every(t=>typeof t==='string'&&t.isWellFormed()&&t.trim())||
+     Buffer.byteLength(intent)>12000||Buffer.byteLength(masterMarkdown)>128*1024)throw fail('NPC_DESIGN_RENDER_INPUT_INVALID');
+  let reference;
+  if(source){
+   npcDirectPngShape(source);
+   const sha256=createHash('sha256').update(source).digest('hex');
+   reference={assetId:sha256+'.png',sha256,base64:source.toString('base64')};
+  }
+  const raw=await call(pinned,'render-npc-direct-design',Buffer.from(JSON.stringify({
+   kind,intent,masterMarkdown,...(reference?{reference}:{})
+  })),signal);
+  npcDirectPngShape(raw);
+  if(source&&raw.equals(source))throw fail('NPC_DESIGN_RENDER_UNCHANGED');
+  const baseline=await cutout(raw,{signal});
+  const a=npcDirectPngShape(raw),b=npcDirectPngShape(baseline);
+  if(a.width!==b.width||a.height!==b.height||baseline[25]!==6||raw.equals(baseline))throw fail('NPC_DESIGN_CUTOUT_GEOMETRY');
+  if(source&&baseline.equals(source))throw fail('NPC_DESIGN_RENDER_UNCHANGED');
+  return kind==='original'?{original:raw,baseline}:{image:baseline};
  };
 }
 

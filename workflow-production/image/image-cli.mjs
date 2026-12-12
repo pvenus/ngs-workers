@@ -1,3 +1,4 @@
+import {npcDirectDesignOperation} from './npc-direct-design-worker.mjs';
 import {createAdaptiveBackgroundImageStages} from './adaptive-background-stages.mjs';
 import {adaptiveBackgroundPorts,configureAdaptiveSeparation} from './adaptive-background-ports.mjs';
 import {startBackgroundLayerRuntimeProof,startAdaptiveBackgroundRuntimeProof} from './background-layer-runtime-proof.mjs';
@@ -17,7 +18,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {localPorts} from './local-ports.mjs';
 import {imageTick,parseImageArgs,startImageHeartbeat,imageHealth} from './image-runner.mjs';
 import {withPlanningSnapshot} from './planning-folders.mjs';
-import {closeImageCodexSession,createPortraitRenderer,createNeutralReferenceRenderer,createPropImageRenderer,createCinematicSourceRenderer,createBackgroundLayerRenderer,createUiAssetRenderer,createNpcSpritesheetRenderer,createNpcSpriteFrameRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
+import {closeImageCodexSession,createPortraitRenderer,createNpcDirectDesignRenderer,createNeutralReferenceRenderer,createPropImageRenderer,createCinematicSourceRenderer,createBackgroundLayerRenderer,createUiAssetRenderer,createNpcSpritesheetRenderer,createNpcSpriteFrameRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
 
 let workspace,spriteReady,layerProof;
 try{
@@ -43,10 +44,11 @@ try{
  if(adaptiveProof)process.once('exit',()=>adaptiveProof.close());
  const adaptivePorts=adaptiveSeparate?adaptiveBackgroundPorts():undefined;
  const adaptiveStages=adaptiveSeparate?{...createAdaptiveBackgroundImageStages(),separate:adaptiveSeparate}:undefined;
- let renderPort,neutralRenderPort,propRenderPort,cinematicSourcePort,uiAssetPort,spriteSheetPort,spriteFramePort,backgroundLayerPort,last;
+ let renderPort,npcDirectDesignPort,neutralRenderPort,propRenderPort,cinematicSourcePort,uiAssetPort,spriteSheetPort,spriteFramePort,backgroundLayerPort,last;
  const heartbeat=startImageHeartbeat({pds,signal,serverName});
  const onHealth=ready=>{heartbeat.setReady(ready);spriteReady?.setReady(ready&&!admissionSignal.aborted);layerProof?.setReady(ready&&!admissionSignal.aborted);};
  const render=(...args)=>(renderPort??=createPortraitRenderer())(...args);
+ const renderNpcDirectDesign=(...args)=>(npcDirectDesignPort??=createNpcDirectDesignRenderer())(...args);
  const productionPds=productionPorts(),renderProduction=productionImageRenderer(render);
  const renderNeutral=(...args)=>(neutralRenderPort??=createNeutralReferenceRenderer())(...args);
  const renderProp=(...args)=>(propRenderPort??=createPropImageRenderer())(...args);
@@ -66,9 +68,9 @@ try{
     result={state:health.ready?'draining':'not_ready',...(health.code?{code:health.code}:{})};
    }else{
    if(settings.mode==='run'&&!admissionSignal.aborted)recoverProductionReads(settings.dbPath,'image');
-   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcSpritesheetOperation,spriteRedrawOperation,sourceType,backgroundLayerOperation,...Object.keys(propBaseOperations),...uiOperations]))
+   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcDirectDesignOperation,npcSpritesheetOperation,spriteRedrawOperation,sourceType,backgroundLayerOperation,...Object.keys(propBaseOperations),...uiOperations]))
     console.log(JSON.stringify({service:serverName,...failure}));
-   result=await imageTick({...settings,pds,adaptivePorts,adaptiveStages,productionPds,renderProduction,providerReady,render,renderNeutral,renderProp,renderCinematicSource,renderBackgroundLayer,renderUiAsset,renderSpriteSheet,renderSpriteFrame,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
+   result=await imageTick({...settings,pds,adaptivePorts,adaptiveStages,productionPds,renderProduction,providerReady,render,renderNpcDirectDesign,renderNeutral,renderProp,renderCinematicSource,renderBackgroundLayer,renderUiAsset,renderSpriteSheet,renderSpriteFrame,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
    }
   }
   catch{onHealth(false);result={state:'not_ready',code:'IMAGE_WORKER_OPERATION_FAILED'};}finally{release?.();}
