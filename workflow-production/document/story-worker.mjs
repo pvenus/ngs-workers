@@ -9,6 +9,8 @@ import {storyTypes,storyStage,storyRef,storyRequestId,validStoryScript,validStor
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const string={type:'string'};
+const validMarkdown=v=>typeof v==='string'&&Boolean(v.trim())&&v.isWellFormed()&&
+ !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v)&&Buffer.byteLength(v)<=40*1024;
 const outputSchema=object({script:object({
  roles:{type:'array',items:object({id:string,label:string,description:string})},
  beats:{type:'array',items:object({id:string,kind:{type:'string',enum:['dialogue','direction','cinematic']},roleId:{type:['string','null']},text:string,direction:string})},
@@ -19,13 +21,18 @@ export const isStoryAuthoringOperation=operation=>operation!==storyTypes[1]&&sto
 
 export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath=REPRESENTATIVE_CODEX_PATH}={}){
  return async (input,{signal}={})=>{
-  const guide=await readFile(new URL('./guides/story-script.md',import.meta.url),'utf8');
   const mode=input.designMode;
-  const format=mode==='dialogue'?['dialogue','direction']:mode==='main'||mode?.startsWith('character-')?['direction']:['direction','cinematic'];
+  const guide=await readFile(new URL(mode==='main'?'./guides/story-main-markdown.md':'./guides/story-script.md',import.meta.url),'utf8');
+  if(mode==='main'){
+   const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:object({markdown:string})});
+   if(!exact(result,['markdown'])||!validMarkdown(result.markdown))throw Error('STORY_CLI_OUTPUT_INVALID');
+   return result;
+  }
+  const format=mode==='dialogue'?['dialogue','direction']:mode?.startsWith('character-')?['direction']:['direction','cinematic'];
   const schema=structuredClone(outputSchema);
   if(mode)schema.properties.script.properties.beats.items.properties.kind.enum=format;
   const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:schema});
-  if((mode==='main'||mode?.startsWith('character-'))&&(!result?.script?.roles?.length||!result?.script?.beats?.some(beat=>/^#{1,4} /mu.test(beat.direction))))
+  if((mode?.startsWith('character-'))&&(!result?.script?.roles?.length||!result?.script?.beats?.some(beat=>/^#{1,4} /mu.test(beat.direction))))
    throw Error('STORY_CLI_OUTPUT_INVALID');
   return result;
  };
@@ -69,7 +76,8 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
   let stage='render';
   try{
    signal?.throwIfAborted();
-   let content={script:p.script};
+   const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'characterReferences');
+   let content=referenceEdit?{}:{script:p.script};
   if(operation!==storyTypes[1]){
    stage='guide';
    const guide=await pds.readStoryGuide(claim,signal);
@@ -81,27 +89,28 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    const context=hasContext?await pds.readStoryContext(claim,signal):null;
    if(hasContext){
     const ids=new Set((p.cast??[]).map(x=>x.npcId).filter(Boolean));
-    if(!exact(context,[...(derived?['mainStory','chapter','npcs']:revise?['title','intent','priorScript','npcs']:['npcs']),...(p.references?['continuity']:[])])||!Array.isArray(context.npcs)||
+    if(!exact(context,[...(derived?['mainStory','chapter','npcs']:revise?['title','intent','priorMarkdown','npcs']:['npcs']),...(p.references?['continuity']:[])])||!Array.isArray(context.npcs)||
        context.npcs.length!==ids.size||!context.npcs.every(x=>ids.delete(x?.npcId))||
-       derived&&(!validStoryScript(context.mainStory?.script)||(p.design.kind==='dialogue'?!validStoryScript(context.chapter?.script):context.chapter!==null))||
-       revise&&!validStoryScript(context.priorScript)||
+       derived&&(!validMarkdown(context.mainStory?.markdown)||(p.design.kind==='dialogue'?!validStoryScript(context.chapter?.script):context.chapter!==null))||
+       revise&&!validMarkdown(context.priorMarkdown)||
        p.references&&(!Array.isArray(context.continuity)||context.continuity.length!==p.references.length||
-        !context.continuity.every((ref,i)=>exact(ref,['kind','title','script'])&&ref.kind===p.references[i].kind&&validStoryScript(ref.script))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
+        !context.continuity.every((ref,i)=>ref?.kind===p.references[i].kind&&(ref.kind==='story'?exact(ref,['kind','title','markdown'])&&validMarkdown(ref.markdown):exact(ref,['kind','title','script'])&&validStoryScript(ref.script)))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
    }
    stage='render';
    const characterContext=isCharacter?await pds.readStoryContext(claim,signal):null;
    if(isCharacter&&(!exact(characterContext,['priorCharacter','seedNpc'])||p.source&&!validStoryScript(characterContext.priorCharacter?.script)))
     throw Error('STORY_CLI_OUTPUT_INVALID');
    const input=isCharacter?{...characterContext,title:p.title,intent:p.intent,designMode:p.action==='plan'?'character-plan':'character-overview'}:revise?{...context,instructions:p.instructions,designMode:'main'}:{title:p.title,intent:p.intent,...(context??{}),designMode:p.design?.kind??'main'};
-   content=await render({...input,...(p.cast?{cast:p.cast}:{}),authoringGuide:guide},{signal});
-   if(p.cast){
+   content=await render({...input,...(!main&&p.cast?{cast:p.cast}:{}),authoringGuide:guide},{signal});
+   if(!main&&p.cast){
     if(!Array.isArray(content?.script?.roles)||!p.cast.every(r=>content.script.roles.some(role=>role?.id===r.id)))
      throw Error('STORY_CLI_OUTPUT_INVALID');
     const labels=new Map(p.cast.map(r=>[r.id,r.label]));
     content={...content,script:{...content.script,roles:content.script.roles.map(r=>labels.has(r?.id)?{...r,label:labels.get(r.id)}:r)}};
    }
   }
-   if(!exact(content,['script'])||!validStoryScript(content.script))throw Error('STORY_CLI_OUTPUT_INVALID');
+   if(main?(!exact(content,['markdown'])||!validMarkdown(content.markdown)):
+      referenceEdit?!exact(content,[]):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
    if(operation===storyTypes[3]){
     const kinds=content.script.beats.map(b=>b.kind);
     const submitted=new Set(p.cast.map(r=>r.id));

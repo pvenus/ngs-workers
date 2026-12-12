@@ -52,10 +52,12 @@ function validBindings(v,script){
 export function validStoryRequest(p,type){
  if(type===storyTypes[4])return characterRequest(p);
  if(p&&Object.hasOwn(p,'characterReferences')){
-  const {characterReferences,...rest}=p;
-  return type===storyTypes[1]&&Array.isArray(characterReferences)&&(!characterReferences.length||
-   validStoryReferences(characterReferences)&&characterReferences.every(x=>x.id!==rest.storyId&&x.kind.startsWith('character-')))&&
-   Buffer.byteLength(canonical(p))<=44*1024&&validStoryRequest(rest,type);
+  const {characterReferences}=p;
+  return type===storyTypes[1]&&exact(p,['schemaVersion','projectId','storyId','expectedRevision','expectedOfficialRequestId','characterReferences'])&&
+   p.schemaVersion===storySchemas[1]&&p.projectId==='binari'&&officialId(p.storyId)&&officialId(p.expectedOfficialRequestId)&&
+   Number.isSafeInteger(p.expectedRevision)&&p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&
+   Array.isArray(characterReferences)&&(!characterReferences.length||validStoryReferences(characterReferences)&&
+   characterReferences.every(x=>x.id!==p.storyId&&x.kind.startsWith('character-')));
  }
  if(p&&Object.hasOwn(p,'references')){
   const {references,...rest}=p;

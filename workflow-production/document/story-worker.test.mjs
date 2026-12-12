@@ -14,6 +14,7 @@ import {localPorts} from './local-ports.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const markdown='침묵은 무발화 지문으로 남긴다.',authoringGuide={markdown,sha256:hash(markdown)};
 const guidePath=storyPds+'/guide';
+const source='# 숲의 종소리\n\n## 도입\n서진이 문을 두드린다.\n';
 const official=c=>'request.official.'+c.repeat(64);
 const oid=official('a'),existing=official('b'),previous=official('c');
 const taskId='workflow.task.'+hash(canonical([oid,storyStage]));
@@ -46,7 +47,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  const inputs=[],calls=[];
  const render=async input=>{
   inputs.push(input);
-  return invalidModel?{script,bindings:{actors:[{roleId:'traveler',actorId:official('1')}]}}:{script};
+  return invalidModel?{script,bindings:{actors:[{roleId:'traveler',actorId:official('1')}]}}:{markdown:source};
  };
  const row=()=>db.prepare('SELECT status,result_ref,updated_at,save_started_at FROM workflow_tasks').get();
  const pds=localPorts({async transport({method,path,body,port}){
@@ -60,10 +61,10 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
   }
   if(path===storyPds+'/context'){
    assert.ok(revision);assert.deepEqual(body,{claim});
-   return {title:'숲의 종소리',intent:'조용한 도입',priorScript:script,
+   return {title:'숲의 종소리',intent:'조용한 도입',priorMarkdown:source,
     npcs:[{npcId:'npc.seojin',profile:{name:'서진',voice:'짧고 무게 있는 말투'}}]};
   }
-  assert.deepEqual(body,{claim,content:{script}});
+  assert.deepEqual(body,{claim,content:generate||revision?{markdown:source}:{script}});
   if(conflict)throw Error('STORY_REVISION_OR_PIN_CONFLICT');
   if(unverifiedAck)db.prepare("UPDATE workflow_tasks SET save_started_at=?").run(row().updated_at);
   else db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?").run(resultRef);
@@ -91,8 +92,8 @@ test('formal revision reads the selected NPC and pinned script, then invokes the
  assert.equal((await documentTick(f)).state,'completed');
  assert.equal(f.inputs.length,1);
  assert.equal(f.inputs[0].instructions,revise.instructions);
- assert.deepEqual(f.inputs[0].priorScript,script);
- assert.deepEqual(f.inputs[0].cast,roleCast);
+ assert.equal(f.inputs[0].priorMarkdown,source);
+ assert.equal(f.inputs[0].cast,undefined);
  assert.equal(f.inputs[0].npcs[0].profile.voice,'짧고 무게 있는 말투');
  assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath],['POST',storyPds+'/context'],['POST',storyPds]]);
 });
@@ -144,19 +145,18 @@ test('Story metadata update rejects duplicate, stale-kind or external-looking bi
   assert.equal(validStoryRequest({...update,bindings:{...update.bindings,...bad}},'story.update'),false);
  }
 });
-test('typed Story Codex schema cannot add unowned properties and prohibits external work',async()=>{
+test('main authoring makes one Markdown result, not a script or cast',async()=>{
  const seen=[];
- const markdown={roles:script.roles,beats:[{id:'part',kind:'direction',roleId:null,text:'',direction:'## 도입\n서진이 문을 두드린다.'}]};
- const render=createStoryRenderer({execute:async args=>{seen.push(args);return {script:markdown};}});
+ const render=createStoryRenderer({execute:async args=>{seen.push(args);return {markdown:source};}});
  const input={title:generation.title,intent:generation.intent,designMode:'main',authoringGuide};
- assert.deepEqual(await render(input),{script:markdown});
+ assert.deepEqual(await render(input),{markdown:source});
  const [{prompt,outputSchema}]=seen;
  assert.deepEqual(JSON.parse(prompt.split('\n\n').at(-1)),input);
- assert.match(prompt,/Never create any bindings/);
- assert.match(prompt,/silent direction beats/);
- assert.deepEqual(Object.keys(outputSchema.properties),['script']);
+ assert.match(prompt,/Do not output a separate cast list/);
+ assert.deepEqual(Object.keys(outputSchema.properties),['markdown']);
  assert.equal(outputSchema.additionalProperties,false);
- assert.equal(outputSchema.properties.script.properties.beats.items.additionalProperties,false);
+ const invalid=createStoryRenderer({execute:async()=>({markdown:source,script})});
+ await assert.rejects(invalid(input),{message:'STORY_CLI_OUTPUT_INVALID'});
 });
 
 test('CLI renderer routing selects Codex authorship for Story generate and revise, not direct update',()=>{
@@ -164,23 +164,17 @@ test('CLI renderer routing selects Codex authorship for Story generate and revis
  for(const operation of ['story.update','npc.planning.update'])assert.equal(isStoryAuthoringOperation(operation),false);
 });
 
-test('main roster asks for one invariant line and keeps Character Design details in references',async()=>{
- const script={roles:[{id:'myeongseon',label:'명선',description:'서진 가문의 선대 무당'}],
-  beats:[{id:'turn',kind:'direction',roleId:null,text:'',direction:'## 첫 전환\n명선은 굿을 하기로 결정한다.'}]};
+test('main Markdown includes character continuity only when the user linked a reference',async()=>{
  const observations=[];
- const render=createStoryRenderer({execute:async args=>{observations.push(args);return {script};}});
- const continuity=[{kind:'character-overview',title:'명선',script:{...script,beats:[
-  {id:'voice',kind:'direction',roleId:null,text:'',direction:'## 말투\n짧게 말하고 기다린다.'}
- ]}}];
+ const render=createStoryRenderer({execute:async args=>{observations.push(args);return {markdown:source};}});
+ const continuity=[{kind:'character-overview',title:'명선',script}];
  for(const refs of [{},{continuity}]){
-  assert.deepEqual(await render({designMode:'main',title:'명선의 선택',intent:'주요 사건',...refs,authoringGuide}),{script});
+  assert.deepEqual(await render({designMode:'main',title:'명선의 선택',intent:'주요 사건',...refs,authoringGuide}),{markdown:source});
  }
  for(const {prompt,outputSchema} of observations){
-  assert.match(prompt,/indispensable, invariant fact.*one short line/);
-  assert.match(prompt,/Do not list personality traits, speech patterns/);
-  assert.match(prompt,/without copying the documents into the main roster/);
-  assert.match(prompt,/If none was selected, do not fill in a detailed profile/);
-  assert.deepEqual(outputSchema.properties.script.properties.beats.items.properties.kind.enum,['direction']);
+  assert.match(prompt,/inside the Markdown document/);
+  assert.match(prompt,/not as an assignment list/);
+  assert.deepEqual(Object.keys(outputSchema.properties),['markdown']);
  }
  assert.equal(JSON.parse(observations[0].prompt.split('\n\n').at(-1)).continuity,undefined);
  assert.deepEqual(JSON.parse(observations[1].prompt.split('\n\n').at(-1)).continuity,continuity);
