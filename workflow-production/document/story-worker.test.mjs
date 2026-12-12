@@ -209,7 +209,7 @@ test('chapter creation and regeneration use only pinned Markdown and publish the
  }
  const render=createStoryRenderer({execute:async request=>{
   assert.deepEqual(request.outputSchema.required,['markdown']);
-  for(const rule of ['invariant role','intact and broken','complete replacement MD'])assert.ok(request.prompt.includes(rule));
+  for(const rule of ['invariant role','intact and broken','complete replacement MD','## 필수 배경','## 필수 프랍','- **항목명** — 역할과 필수 상태','Never use a Markdown table'])assert.ok(request.prompt.includes(rule));
   return {markdown:source};
  }});
  assert.deepEqual(await render({designMode:'chapter',mainStory:{markdown:source},priorMarkdown:source,authoringGuide}),{markdown:source});
