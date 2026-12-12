@@ -20,7 +20,10 @@ export function exactDeleteTarget(command){
   throw Error('WORKFLOW_DELETE_TARGET_INVALID');
  const target=targets[0];
  const pattern=target.kind==='concept-category'?categoryId:target.kind==='npc-directory'?npcId:['audio-directory','map-directory','assembly-directory','actor-directory','story-directory'].includes(target.kind)?audioResultId:null;
- if(target.kind==='assembly-prop-directory')return Object.freeze({root:assemblyPropDeleteRoot,path:target.id,kind:'directory'});
+ if(target.kind==='assembly-prop-directory'){
+  if(typeof target.id!=='string'||!/^prop[.]assembly[.][a-f0-9]{64}$/u.test(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
+  return target;
+ }
  if(target.kind==='layer-set-directory'){
   if(typeof target.id!=='string'||!/^background\.layers\.[a-f0-9]{64}$/u.test(target.id))throw Error('WORKFLOW_DELETE_TARGET_INVALID');
   return target;
@@ -104,6 +107,7 @@ export function workflowDeleteFolder(command){
  if(target.kind==='character-plan-directory')return Object.freeze({root:characterPlanDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='actor-directory')return Object.freeze({root:actorDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='assembly-directory')return Object.freeze({root:assemblyDeleteRoot,path:target.id,kind:'directory'});
+ if(target.kind==='assembly-prop-directory')return Object.freeze({root:assemblyPropDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='layer-set-directory')return Object.freeze({root:backgroundLayerDeleteRoot,path:target.id,kind:'directory'});
  if(target.kind==='map-directory')return Object.freeze({root:mapDeleteRoot,path:target.id,kind:'directory'});
  if(['ui-directory','title-directory','effect-directory','tts-directory'].includes(target.kind))return Object.freeze({root:target.kind==='ui-directory'?uiDeleteRoot:target.kind==='title-directory'?titleDeleteRoot:target.kind==='tts-directory'?ttsDeleteRoot:effectDeleteRoot,path:target.id,kind:'directory'});

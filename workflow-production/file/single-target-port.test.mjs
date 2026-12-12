@@ -284,10 +284,10 @@ test('cinematic child deletes claim before source aliases and each uses the gene
  assert.deepEqual(posts,[legacy+'.mp4',legacy+'.json',seq,sourceJson,sourcePng]);
 });
 
-for(const [scope,folder] of [['map','maps'],['assembly','assemblies']])
+for(const [scope,folder,prefix='request.official.'] of [['map','maps'],['assembly','assemblies'],['assembly-prop','assembly-props','prop.assembly.']])
  test(scope+' delete claims no work before its dedicated capability, then posts one exact folder',async t=>{
  const f=audioSetup(t),root='canonical-files/binari/cinematics/'+folder;
- const target={root,path:'request.official.'+'b'.repeat(64),kind:'directory'};
+ const target={root,path:prefix+'b'.repeat(64),kind:'directory'};
  const expected={revision:2,officialRequestId:'request.official.'+'c'.repeat(64)};
  const schemaVersion='ngs.file-delete.v1',type='file.delete',key='file_delete';
  const payload=canonical({target,expected,projectId:'binari',schemaVersion}),payloadSha256=sha(payload);
