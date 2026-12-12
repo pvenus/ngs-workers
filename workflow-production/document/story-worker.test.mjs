@@ -30,7 +30,7 @@ const revise={schemaVersion:'ngs.story-revise.v1',projectId:'binari',storyId:exi
 const update={schemaVersion:'ngs.story-update.v1',projectId:'binari',storyId:existing,expectedRevision:2,
  expectedOfficialRequestId:previous,script,bindings:{actors:[{roleId:'traveler',actorId:official('d')}],
  cinematics:[{beatId:'opening',cinematicId:official('e')}],tts:[{beatId:'ask',voiceId:official('f'),sha256:'a'.repeat(64)}]}};
-function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false,chapterRevision=false,propPatch=false}={}){
+function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false,chapterRevision=false,propPatch=false,backgroundPatch=false}={}){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'story-worker-test-'))),dbPath=join(dir,'planner.sqlite');
  const db=new DatabaseSync(dbPath);chmodSync(dbPath,0o600);
  t.after(()=>{db.close();rmSync(dir,{force:true,recursive:true});});
@@ -42,7 +42,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  const link=operation==='character.design';
  const chapter=operation==='story.derive';
  const {script:_script,bindings:_bindings,...baseUpdate}=update;
- const payload=propPatch?{...baseUpdate,propReferences:['ritual-jar','bell-tool']}:link?{schemaVersion:'ngs.character-design',projectId:'binari',title:generation.title,intent:generation.intent,action:'link-npc',source:{id:existing,revision:2,officialRequestId:previous},sourceNpcId:null,imageNpcIds:['npc.seojin2','npc.seojin1']}:chapter?{...generation,schemaVersion:'ngs.story-derive',title:'아이를 받던 새벽',intent:'태항아리의 역할을 분명히 한다.',
+ const payload=backgroundPatch?{...baseUpdate,backgroundReferences:['background.layers.'+'1'.repeat(64),'background.layers.'+'2'.repeat(64)]}:propPatch?{...baseUpdate,propReferences:['ritual-jar','bell-tool']}:link?{schemaVersion:'ngs.character-design',projectId:'binari',title:generation.title,intent:generation.intent,action:'link-npc',source:{id:existing,revision:2,officialRequestId:previous},sourceNpcId:null,imageNpcIds:['npc.seojin2','npc.seojin1']}:chapter?{...generation,schemaVersion:'ngs.story-derive',title:'아이를 받던 새벽',intent:'태항아리의 역할을 분명히 한다.',
   design:{kind:'chapter',story:{id:official('e'),revision:1,officialRequestId:official('e')},chapter:null},
   ...(chapterRevision?{storyId:existing,expectedRevision:2,expectedOfficialRequestId:previous}:{})}:generate?generation:revision?revise:update;
  const wire=canonical(payload),digest=hash(wire);
@@ -70,7 +70,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
    return {title:'숲의 종소리',intent:'조용한 도입',priorMarkdown:source,
     npcs:[{npcId:'npc.seojin',profile:{name:'서진',voice:'짧고 무게 있는 말투'}}]};
   }
-  assert.deepEqual(body,{claim,content:link||propPatch?{}:generate||revision||chapter?{markdown:source}:{script}});
+  assert.deepEqual(body,{claim,content:link||propPatch||backgroundPatch?{}:generate||revision||chapter?{markdown:source}:{script}});
   if(conflict)throw Error('STORY_REVISION_OR_PIN_CONFLICT');
   if(unverifiedAck)db.prepare("UPDATE workflow_tasks SET save_started_at=?").run(row().updated_at);
   else db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?").run(resultRef);
@@ -225,6 +225,13 @@ test('NPC image links publish only metadata with no guide, context, or renderer'
 
 test('batch prop references are metadata only; no context, guide, or renderer',async t=>{
  const f=fixture(t,'story.update',{propPatch:true});
+ assert.equal((await documentTick(f)).state,'completed');
+ assert.deepEqual(f.inputs,[]);
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
+});
+
+test('batch background references are metadata only; no context, guide, or renderer',async t=>{
+ const f=fixture(t,'story.update',{backgroundPatch:true});
  assert.equal((await documentTick(f)).state,'completed');
  assert.deepEqual(f.inputs,[]);
  assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
