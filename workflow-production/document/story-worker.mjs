@@ -22,8 +22,8 @@ export const isStoryAuthoringOperation=operation=>operation!==storyTypes[1]&&sto
 export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath=REPRESENTATIVE_CODEX_PATH}={}){
  return async (input,{signal}={})=>{
   const mode=input.designMode;
-  const guide=await readFile(new URL(mode==='chapter'?'./guides/story-chapter-markdown.md':mode==='main'?'./guides/story-main-markdown.md':mode?.startsWith('character-')?'./guides/character-markdown.md':'./guides/story-script.md',import.meta.url),'utf8');
-  if(mode==='main'||mode==='chapter'||mode?.startsWith('character-')){
+  const guide=await readFile(new URL(mode==='chapter'?'./guides/story-chapter-markdown.md':mode==='main'?'./guides/story-main-markdown.md':mode?.startsWith('character-')?'./guides/character-markdown.md':mode==='prop-overview'?'./guides/prop-overview.md':'./guides/story-script.md',import.meta.url),'utf8');
+  if(mode==='main'||mode==='chapter'||mode==='prop-overview'||mode?.startsWith('character-')){
    const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:object({markdown:string})});
    if(!exact(result,['markdown'])||!validMarkdown(result.markdown))throw Error('STORY_CLI_OUTPUT_INVALID');
    return result;
@@ -68,16 +68,24 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e;}
   const isCharacter=operation===storyTypes[4];
-  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter,storyCharacterParent(p),p.design);
+  const isProp=operation===storyTypes[5];
+  const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter,storyCharacterParent(p),p.design,isProp);
   const current=()=>db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(taskId,officialRequestId);
   const complete=v=>v?.status==='completed'&&v.result_ref===resultRef;
   let stage='render';
   try{
    signal?.throwIfAborted();
-   const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'backgroundReferences')||Object.hasOwn(p,'propReferences')||Object.hasOwn(p,'characterReferences')||isCharacter&&p.action==='link-npc';
+   const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'backgroundReferences')||Object.hasOwn(p,'propReferences')||Object.hasOwn(p,'characterReferences')||Object.hasOwn(p,'propDocumentReferences')||isCharacter&&p.action==='link-npc'||isProp&&p.action==='link-images';
    const chapterMd=operation===storyTypes[3]&&p.design.kind==='chapter';
    let content=referenceEdit?{}:{script:p.script};
-  if(operation!==storyTypes[1]&&!referenceEdit){
+  if(isProp&&!referenceEdit){
+   stage='context';
+   const context=await pds.readStoryContext(claim,signal);
+   if(!exact(context,['priorMarkdown'])||(p.source?!validMarkdown(context.priorMarkdown):context.priorMarkdown!==null))
+    throw Error('STORY_CLI_OUTPUT_INVALID');
+   stage='render';
+   content=await render({designMode:'prop-overview',title:p.title,intent:p.intent,priorMarkdown:context.priorMarkdown},{signal});
+  }else if(operation!==storyTypes[1]&&!referenceEdit){
    stage='guide';
    const guide=await pds.readStoryGuide(claim,signal);
    if(!exact(guide,['sha256','markdown'])||typeof guide.markdown!=='string'||!guide.markdown.trim()||
@@ -111,7 +119,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
     content={...content,script:{...content.script,roles:content.script.roles.map(r=>labels.has(r?.id)?{...r,label:labels.get(r.id)}:r)}};
    }
   }
-   if(referenceEdit?!exact(content,[]):(main||isCharacter||chapterMd)?(!exact(content,['markdown'])||!validMarkdown(content.markdown)):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
+   if(referenceEdit?!exact(content,[]):(main||isCharacter||isProp||chapterMd)?(!exact(content,['markdown'])||!validMarkdown(content.markdown)):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
    if(operation===storyTypes[3]&&!chapterMd){
     const kinds=content.script.beats.map(b=>b.kind);
     const submitted=new Set(p.cast.map(r=>r.id));

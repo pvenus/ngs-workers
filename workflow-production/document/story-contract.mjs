@@ -1,15 +1,15 @@
 import {mapFields as exact,mapCanonical as canonical,officialId} from './map-contract.mjs';
 import {actorText as text} from './actor-contract.mjs';
 
-export const storyTypes=['story.generate','story.update','story.revise','story.derive','character.design'];
-export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.story-revise.v1','ngs.story-derive','ngs.character-design'];
+export const storyTypes=['story.generate','story.update','story.revise','story.derive','character.design','prop.document'];
+export const storySchemas=['ngs.story-generate.v1','ngs.story-update.v1','ngs.story-revise.v1','ngs.story-derive','ngs.character-design','ngs.prop-document'];
 export const storyStage='story_script';
 export const storyPds='/v1/stories/ownership/workflow-story';
 export const storyCapability='workflow.story.v1';
-export const storyRef=(id,isCharacter=false,parent=null,design=null)=>isCharacter?
+export const storyRef=(id,isCharacter=false,parent=null,design=null,isProp=false)=>isProp?'binari/prop-documents/'+id+'/overview/metadata.json':isCharacter?
  'binari/character-plans/'+(parent?parent+'/plans/'+id:id+'/overview')+'/metadata.json':
  'binari/stories/'+(design?design.story.id+'/'+design.kind+'s/'+id:id+'/overview')+'/metadata.json';
-export const storyRequestId=(p,oid)=>['regenerate','regenerate-plan','link-npc'].includes(p.action)&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
+export const storyRequestId=(p,oid)=>['regenerate','regenerate-plan','link-npc','link-images'].includes(p.action)&&[storySchemas[4],storySchemas[5]].includes(p.schemaVersion)?p.source.id:p.storyId??oid;
 export const storyCharacterParent=p=>p.schemaVersion===storySchemas[4]&&p.action==='plan'?p.source.id:
  p.schemaVersion===storySchemas[4]&&p.action==='regenerate-plan'?p.parentId:null;
 const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
@@ -57,7 +57,20 @@ const characterLinks=v=>Array.isArray(v)&&v.length<=16&&new Set(v.map(r=>r?.id))
 const propIds=v=>Array.isArray(v)&&v.length<=128&&new Set(v).size===v.length&&v.every(id=>typeof id==='string'&&id.length>=2&&id.length<=80&&id===id.trim()&&/^[a-z0-9]+(?:[-._][a-z0-9]+)*$/u.test(id));
 const backgroundIds=v=>Array.isArray(v)&&v.length<=128&&new Set(v).size===v.length&&v.every(id=>typeof id==='string'&&id.length===82&&/^background\.layers\.[a-f0-9]{64}$/u.test(id));
 
+const propDocumentIds=v=>Array.isArray(v)&&v.length<=128&&v.every(officialId)&&new Set(v).size===v.length;
 export function validStoryRequest(p,type){
+ const v=p;
+ if(type===storyTypes[5]){
+  const mode=v?.action;
+  return ['generate','regenerate','link-images'].includes(mode)&&exact(v,['schemaVersion','projectId','action','title','intent','source',...(mode==='link-images'?['imagePropIds']:[])])&&
+   v.schemaVersion===storySchemas[5]&&v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&
+   (mode==='generate'?v.source===null:designPin(v.source))&&(mode!=='link-images'||propIds(v.imagePropIds));
+ }
+ if(v&&Object.hasOwn(v,'propDocumentReferences')){
+  return type===storyTypes[1]&&exact(v,['schemaVersion','projectId','storyId','expectedRevision','expectedOfficialRequestId','propDocumentReferences'])&&
+   v.schemaVersion===storySchemas[1]&&v.projectId==='binari'&&officialId(v.storyId)&&officialId(v.expectedOfficialRequestId)&&
+   Number.isSafeInteger(v.expectedRevision)&&v.expectedRevision>=1&&v.expectedRevision<Number.MAX_SAFE_INTEGER&&propDocumentIds(v.propDocumentReferences);
+ }
  if(p&&Object.hasOwn(p,'propReferences')){
   return type===storyTypes[1]&&exact(p,['schemaVersion','projectId','storyId','expectedRevision','expectedOfficialRequestId','propReferences'])&&
    p.schemaVersion===storySchemas[1]&&p.projectId==='binari'&&(officialId)(p.storyId)&&(officialId)(p.expectedOfficialRequestId)&&
