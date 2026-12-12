@@ -39,14 +39,15 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  CREATE TABLE workflow_tasks(task_id TEXT PRIMARY KEY,official_request_id TEXT,task_input TEXT,task_type TEXT,
  task_key TEXT,worker_type TEXT,depends_on_task_id TEXT,result_ref TEXT,status TEXT,updated_at INTEGER,retry_count INTEGER,save_started_at INTEGER)`);
  const generate=operation==='story.generate',revision=operation==='story.revise';
+ const link=operation==='character.design';
  const chapter=operation==='story.derive';
- const payload=chapter?{...generation,schemaVersion:'ngs.story-derive',title:'아이를 받던 새벽',intent:'태항아리의 역할을 분명히 한다.',
+ const payload=link?{schemaVersion:'ngs.character-design',projectId:'binari',title:generation.title,intent:generation.intent,action:'link-npc',source:{id:existing,revision:2,officialRequestId:previous},sourceNpcId:null,imageNpcIds:['npc.seojin2','npc.seojin1']}:chapter?{...generation,schemaVersion:'ngs.story-derive',title:'아이를 받던 새벽',intent:'태항아리의 역할을 분명히 한다.',
   design:{kind:'chapter',story:{id:official('e'),revision:1,officialRequestId:official('e')},chapter:null},
   ...(chapterRevision?{storyId:existing,expectedRevision:2,expectedOfficialRequestId:previous}:{})}:generate?generation:revision?revise:update;
  const wire=canonical(payload),digest=hash(wire);
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',NULL,'binari',?,?,?,?,1)").run(oid,operation,payload.schemaVersion,wire,digest);
  db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,'document',NULL,NULL,'pending',1,0,NULL)").run(taskId,oid,wrongLedger?wire+' ':wire,operation,storyStage);
- const resultRef=storyRef(generate||chapter&&!chapterRevision?oid:existing,false,null,payload.design);
+ const resultRef=storyRef(generate||chapter&&!chapterRevision?oid:existing,link,null,payload.design);
  const inputs=[],calls=[];
  const render=async input=>{
   inputs.push(input);
@@ -68,7 +69,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
    return {title:'숲의 종소리',intent:'조용한 도입',priorMarkdown:source,
     npcs:[{npcId:'npc.seojin',profile:{name:'서진',voice:'짧고 무게 있는 말투'}}]};
   }
-  assert.deepEqual(body,{claim,content:generate||revision||chapter?{markdown:source}:{script}});
+  assert.deepEqual(body,{claim,content:link?{}:generate||revision||chapter?{markdown:source}:{script}});
   if(conflict)throw Error('STORY_REVISION_OR_PIN_CONFLICT');
   if(unverifiedAck)db.prepare("UPDATE workflow_tasks SET save_started_at=?").run(row().updated_at);
   else db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?").run(resultRef);
@@ -212,4 +213,11 @@ test('chapter creation and regeneration use only pinned Markdown and publish the
   return {markdown:source};
  }});
  assert.deepEqual(await render({designMode:'chapter',mainStory:{markdown:source},priorMarkdown:source,authoringGuide}),{markdown:source});
+});
+
+test('NPC image links publish only metadata with no guide, context, or renderer',async t=>{
+ const f=fixture(t,'character.design');
+ assert.equal((await documentTick(f)).state,'completed');
+ assert.deepEqual(f.inputs,[]);
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
 });

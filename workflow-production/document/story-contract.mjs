@@ -9,7 +9,7 @@ export const storyCapability='workflow.story.v1';
 export const storyRef=(id,isCharacter=false,parent=null,design=null)=>isCharacter?
  'binari/character-plans/'+(parent?parent+'/plans/'+id:id+'/overview')+'/metadata.json':
  'binari/stories/'+(design?design.story.id+'/'+design.kind+'s/'+id:id+'/overview')+'/metadata.json';
-export const storyRequestId=(p,oid)=>['regenerate','regenerate-plan'].includes(p.action)&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
+export const storyRequestId=(p,oid)=>['regenerate','regenerate-plan','link-npc'].includes(p.action)&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
 export const storyCharacterParent=p=>p.schemaVersion===storySchemas[4]&&p.action==='plan'?p.source.id:
  p.schemaVersion===storySchemas[4]&&p.action==='regenerate-plan'?p.parentId:null;
 const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
@@ -98,15 +98,17 @@ export const validStoryReferences=refs=>Array.isArray(refs)&&refs.length>=1&&ref
   ['story','chapter','dialogue','character-overview','character-plan'].includes(r.kind)&&designPin({id:r.id,revision:r.revision,officialRequestId:r.officialRequestId}));
 
 export const characterRoot='character-plans';
-export const validCharacterRecord=v=>exact(v,['kind','category','base','sourceNpcId'])&&
+export const validCharacterRecord=v=>exact(v,['kind','category','base','sourceNpcId',...(v&&Object.hasOwn(v,'imageNpcIds')?['imageNpcIds']:[])])&&
+ (!Object.hasOwn(v,'imageNpcIds')||v.kind==='overview'&&validCharacterImageLinks(v.imageNpcIds)&&v.imageNpcIds.length>0)&&
  (v.sourceNpcId===null||storyNpcId(v.sourceNpcId))&&
  (v.kind==='overview'?v.category===null&&v.base===null:v.kind==='plan'&&(v.category===null||text(v.category,100))&&designPin(v.base));
+const validCharacterImageLinks=ids=>Array.isArray(ids)&&ids.every(storyNpcId)&&new Set(ids).size===ids.length&&JSON.stringify(ids).length<=32*1024;
 function characterRequest(v){
  const mode=v?.action;
- return exact(v,['schemaVersion','projectId','action','title','intent','source','sourceNpcId',...(mode==='regenerate-plan'?['parentId']:[])])&&
+ return exact(v,['schemaVersion','projectId','action','title','intent','source','sourceNpcId',...(mode==='regenerate-plan'?['parentId']:mode==='link-npc'?['imageNpcIds']:[])])&&
  v.schemaVersion===storySchemas[4]&&v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&
  (v.sourceNpcId===null||storyNpcId(v.sourceNpcId))&&
- (mode==='generate'?v.source===null:mode==='regenerate'?designPin(v.source):
+ (mode==='generate'?v.source===null:mode==='link-npc'?designPin(v.source)&&v.sourceNpcId===null&&validCharacterImageLinks(v.imageNpcIds):mode==='regenerate'?designPin(v.source):
   ['plan','regenerate-plan'].includes(mode)&&designPin(v.source)&&v.sourceNpcId===null&&
   (mode==='plan'||designId(v.parentId)&&v.parentId!==v.source.id));
 }

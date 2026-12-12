@@ -91,7 +91,7 @@ export async function documentTick({dbPath,pds,operation,rendererFor,validateDef
    if(!await pds.capability(signal,operation)){unavailable=true;continue;}
    if(stopping())return {state:'stopping'};
    const result=await runner(operation,run,runProp)({dbPath,pds,...task,validateDefinition,withPlanningSnapshot,signal,
-    render:operation===PRESET||operation===titleType||(operation===assemblyTypes[1]||operation===actorTypes[1]||operation===storyTypes[1])?undefined:rendererFor(operation)});
+    render:operation===PRESET||operation===titleType||(operation===assemblyTypes[1]||operation===actorTypes[1]||operation===storyTypes[1])?undefined:operation===storyTypes[4]?(...args)=>rendererFor(operation)(...args):rendererFor(operation)});
    if(result.state!=='not_claimable')return {...result,operation};
    skipped.add(task.taskId);
    lost=true;
