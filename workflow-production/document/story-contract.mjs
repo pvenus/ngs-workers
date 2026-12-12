@@ -8,7 +8,7 @@ export const storyPds='/v1/stories/ownership/workflow-story';
 export const storyCapability='workflow.story.v1';
 export const storyRef=(id,isCharacter=false,parent=null)=>isCharacter?
  'binari/character-plans/'+(parent?parent+'/plans/'+id:id+'/overview')+'/metadata.json':
- 'binari/cinematics/stories/'+id+'/metadata.json';
+ 'binari/stories/'+id+'/metadata.json';
 export const storyRequestId=(p,oid)=>p.action==='regenerate'&&p.schemaVersion===storySchemas[4]?p.source.id:p.storyId??oid;
 const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);

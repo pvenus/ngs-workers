@@ -7,7 +7,7 @@ export const validNpcAnimationItemDeletePath=value=>typeof value==='string'&&npc
 export const npcPortraitGroupDeleteRoot='canonical-files/binari/npcs/portrait-groups';
 export const validNpcPortraitGroupDeletePath=path=>typeof path==='string'&&path===path.trim()&&/^(?:npc|character)\.[A-Za-z0-9][A-Za-z0-9._-]{0,120}\/(?:standard-(?:idle|combat)|named-(?!(?:representative|con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z0-9][a-z0-9_-]{0,47})$/u.test(path);
 export const npcDeleteRoot='canonical-files/binari/npcs';
-export const storyDeleteRoot='canonical-files/binari/cinematics/stories';
+export const storyDeleteRoot='canonical-files/binari/stories';
 export const actorDeleteRoot='canonical-files/binari/cinematics/actors';
 export const assemblyDeleteRoot='canonical-files/binari/cinematics/assemblies';
 export const uiDeleteRoot='canonical-files/binari/ui/assets';
