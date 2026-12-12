@@ -13,7 +13,7 @@ import {nextPropDerivationFromPath,runPropDerivationFromPath} from './prop-deriv
 
 const officialRequestId='request.official.'+'3'.repeat(64);
 const dig=i=>String(i).repeat(64);
-function make(t,{regenerate=false,motion='still',spirit=false,scale=false,splitScales=true}={}){
+function make(t,{regenerate=false,motion='still',spirit=false,original=false,scale=false,splitScales=true}={}){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'prop-publish-')));
  const dbPath=join(root,'plan.sqlite');writeFileSync(dbPath,'',{mode:0o600});
  const db=new DatabaseSync(dbPath);t.after(()=>{db.close();rmSync(root,{recursive:true,force:true});});
@@ -21,7 +21,7 @@ function make(t,{regenerate=false,motion='still',spirit=false,scale=false,splitS
   CREATE TABLE workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,task_input,result_ref,updated_at,depends_on_task_id,status,retry_count,depends_on_task_id_2,depends_on_task_id_3);`);
  const type=scale?'prop.scale.generate':regenerate?'prop.regenerate':'prop.generate';
  const payload=scale?{schemaVersion:'ngs.prop-scale-generate.v1',projectId:'binari',propId:'test-bell',source:{revision:4,sha256:dig(9)},scalePercents:[5,100]}:{schemaVersion:regenerate?'ngs.prop-regenerate.v1':'ngs.prop-generate.v1',projectId:'binari',
-   propId:'test-bell',designContextSha256:dig(1),intent:'독립 프랍',motion,...(spirit?{presentationProfile:'spirit-v1'}:{}),...(regenerate?{source:{revision:4,sha256:dig(9)}}:{})};
+   propId:'test-bell',designContextSha256:dig(1),intent:'독립 프랍',motion,...(spirit?{presentationProfile:'spirit-v1'}:original?{presentationProfile:'original'}:{}),...(regenerate?{source:{revision:4,sha256:dig(9)}}:{})};
  const source=canonical(payload),requestSha256=sha(source);
  db.prepare("INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,1,'planned',1,NULL)")
   .run(officialRequestId,'binari',type,payload.schemaVersion,source,requestSha256);
@@ -36,8 +36,8 @@ function make(t,{regenerate=false,motion='still',spirit=false,scale=false,splitS
  const m=(hash,width)=>({assetId:hash+'.png',sha256:hash,width,height:width,bytes:80,mediaType:'image/png',frameDurationsMs:[]});
  const manifest={schemaVersion:'ngs.prop-package.v1',projectId:'binari',propId:payload.propId,
   revision:scale||regenerate?5:1,parentSha256:scale||regenerate?dig(9):null,officialRequestId,requestSha256,
-  designContextSha256:payload.designContextSha256??dig(1),title:'종',media:{detail:m(dig(3),512),pixel:m(dig(4),spirit?102:256),...(spirit?{spirit:m(dig(5),102)}:{})},
-  interaction:{pixelOpen:{action:'open',x:1,y:2,width:30,height:40},detailTrigger:null},animations:[],...(scale?{scaleVariants:[{scalePercent:5,pixel:m(dig(6),26),spirit:m(dig(7),26)},
+  designContextSha256:payload.designContextSha256??dig(1),title:'종',media:{detail:m(dig(3),512),...(original?{}:{pixel:m(dig(4),spirit?102:256)}),...(spirit?{spirit:m(dig(5),102)}:{})},
+  interaction:{pixelOpen:original?null:{action:'open',x:1,y:2,width:30,height:40},detailTrigger:null},animations:[],...(scale?{scaleVariants:[{scalePercent:5,pixel:m(dig(6),26),spirit:m(dig(7),26)},
    {scalePercent:100,pixel:m(dig(8),512),spirit:m(dig(3),512)}]}:{})};
  const taskId=by[propKeys.publish].id;
  const state=()=>db.prepare('SELECT status,result_ref,retry_count FROM workflow_tasks WHERE task_id=?').get(taskId);
@@ -127,6 +127,23 @@ test('Spirit package readiness and publish bind third static receipt at one-fift
   assert.equal((await f.run(pds)).state,'completed');
   assert.equal(posted,1);
  }
+});
+
+test('original-only publish claims existing cutout without pixel or spirit tasks',async t=>{
+ const f=make(t,{original:true});
+ assert.deepEqual(Object.keys(f.by),[propKeys.design,propKeys.base,propKeys.detail,propKeys.publish]);
+ const detail=f.by[propKeys.detail].id;
+ f.db.prepare("UPDATE workflow_tasks SET status='pending' WHERE task_id=?").run(detail);
+ assert.equal(nextPropPackageFromPath(f.dbPath),null);
+ f.db.prepare("UPDATE workflow_tasks SET status='completed' WHERE task_id=?").run(detail);
+ assert.deepEqual(nextPropPackageFromPath(f.dbPath),{taskId:f.taskId,officialRequestId});
+ const resultRef=await propPackageReceipt(f.manifest);
+ let posted=0;
+ const pds={preparePropPublication(){assert.equal(f.state().status,'running');return {manifest:f.manifest};},
+  publishPropPackage(_claim,m){posted++;assert.deepEqual(Object.keys(m.media),['detail']);return {ok:true,resultRef};}};
+ assert.deepEqual(await f.run(pds),{state:'completed',taskId:f.taskId,resultRef});
+ assert.equal(posted,1);
+ assert.equal(nextPropPackageFromPath(f.dbPath),null);
 });
 
 test('historical scale append still uses its one publish task',async t=>{
