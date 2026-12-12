@@ -74,8 +74,9 @@ test('dispatches and publishes exact NPC '+kind+' with no planning task',async t
   if(kind==='original')assert.equal(a.cutout.sha256,sha(transparent));else assert.equal(a.cutout,undefined);
   // PDS owns the canonical publication and records completion before ACK.
   f.db.prepare("UPDATE workflow_tasks SET status='completed', result_ref=? WHERE task_id=?").run(resultRef,taskId);
+  if(kind==='portrait')throw Error('fixture drops acknowledgment after PDS completion');
   return {ok:true,resultRef};
- }};
+ },reconcileNpcDirectDesign:async()=>assert.fail('exact completed ledger row avoids unnecessary reconcile')};
  const result=await imageTick({...settings,pds,renderNpcDirectDesign:async data=>{
   order.push('render');assert.equal(data.intent,input.intent);assert.match(data.masterMarkdown,/A single ink character/);
   if(kind==='original'){assert.equal(data.source,undefined);return {original,baseline:transparent};}

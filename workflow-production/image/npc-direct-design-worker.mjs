@@ -84,12 +84,15 @@ function verifyCurrent(db,selected){
  assert(db.prepare(`SELECT 1 FROM workflow_tasks WHERE ${currentWhere}`).get(...currentArgs(selected)),
   'NPC_DESIGN_WORKFLOW_CLAIM_CHANGED');
 }
+function exactCompleted(db,claim,resultRef){
+ const existing=db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(claim.taskId,claim.officialRequestId);
+ return existing?.status==='completed'&&existing.result_ref===resultRef;
+}
 function complete(db,selected,resultRef){
  const {claim}=selected;
  if(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}
   WHERE ${currentWhere}`).run(resultRef,Math.max(Date.now(),claim.claimStamp+1),...currentArgs(selected)).changes===1)return;
- const existing=db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(claim.taskId,claim.officialRequestId);
- assert(existing?.status==='completed'&&existing.result_ref===resultRef,'NPC_DESIGN_WORKFLOW_COMPLETION_CHANGED');
+ assert(exactCompleted(db,claim,resultRef),'NPC_DESIGN_WORKFLOW_COMPLETION_CHANGED');
 }
 function readBasis(input,bound,officialRequestId){
  const npcId=input.npcId??'npc.design-'+officialRequestId.slice(17);
@@ -150,12 +153,13 @@ export async function runNpcDirectDesignFromPath({dbPath,officialRequestId,taskI
    sent=true;
    let receipt=null;
    try{receipt=await pds.publishNpcDirectDesign(claim,artifact);}catch{/* see exact persisted receipt rather than rerender */}
-   if(!(exact(receipt,['ok','resultRef'])&&receipt.ok===true&&receipt.resultRef===resultRef)){
-    const recovery=await pds.reconcileNpcDirectDesign?.(claim,signal);
+   if(!(exact(receipt,['ok','resultRef'])&&receipt.ok===true&&receipt.resultRef===resultRef)&&!exactCompleted(db,claim,resultRef)){
+    let recovery=null;
+    try{recovery=await pds.reconcileNpcDirectDesign?.(claim,signal);}catch{/* PDS may have completed just before the reconcile claim */}
     if(exact(recovery,['state'])&&recovery.state==='absent_fenced'){
      sent=false;throw Error('NPC_DESIGN_WORKFLOW_PUBLICATION_ABSENT_FENCED');
     }
-    assert(exact(recovery,['state','resultRef'])&&recovery.state==='published'&&recovery.resultRef===resultRef,
+    assert(exactCompleted(db,claim,resultRef)||exact(recovery,['state','resultRef'])&&recovery.state==='published'&&recovery.resultRef===resultRef,
      'NPC_DESIGN_WORKFLOW_PUBLICATION_UNCONFIRMED');
    }
    await retrySqliteBusy(()=>complete(db,selected,resultRef),taskId);
