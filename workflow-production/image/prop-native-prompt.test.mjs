@@ -57,6 +57,10 @@ paired={**standard} if isinstance(standard,dict) else {k:v for k,v in environmen
 paired['environmentReference']={}
 assert 'IMAGE 1 is the existing prop geometry reference' in fn(paired) and 'IMAGE 2' in fn(paired)
 assert 'exact visual basis of this variant' not in fn(paired)
+square=fn({**paired,'background':'transparent-square'})
+assert '1:1 1024×1024' in square and 'real transparent alpha' in square
+assert '1536×1024' not in square and '#00FF00' not in square and 'chroma canvas' not in square
+assert 'IMAGE 1' in square and 'IMAGE 2' in square
 print('ok')
 `,native],{encoding:'utf8'});
  assert.equal(output.trim(),'ok');

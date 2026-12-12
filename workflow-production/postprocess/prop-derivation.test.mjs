@@ -434,3 +434,31 @@ test('spirit-v2 keys the full-size pixel redraw, then reduces it independently o
  }
  assert.notEqual(staged.get(propKeys.pixel).media.sha256,staged.get(propKeys.spirit).media.sha256);
 });
+
+test('square normalization only downsizes with transparent padding and preserves the raw file',{skip:!hasPillow},()=>{
+ const output=execFileSync(py,['-B','-c',String.raw`
+import hashlib,io,runpy,sys,tempfile
+from pathlib import Path
+from PIL import Image
+run=runpy.run_path(sys.argv[1])['process']
+for dims in ((1024,1024),(1536,1024),(1024,1408),(1000,1536)):
+ with tempfile.TemporaryDirectory() as d:
+  root=Path(d);(root/'raw').mkdir();p=root/'raw'/'frame-00000000.png'
+  base=Image.new('RGBA',dims);base.paste((140,91,43,255),(dims[0]//4,dims[1]//4,dims[0]*3//4,dims[1]*3//4));base.save(p)
+  raw=p.read_bytes()
+  spec=dict(square=True,kind='detail',canvas={'width':1024,'height':1024},frameDurationsMs=[],
+      frames=[dict(sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),width=dims[0],height=dims[1])])
+  if min(dims)<1024:
+   try:run(root,spec,None)
+   except ValueError:pass
+   else:raise AssertionError('upsizing was accepted')
+   continue
+  out=Image.open(io.BytesIO(run(root,spec,None)))
+  assert out.size==(1024,1024) and out.mode=='RGBA' and p.read_bytes()==raw
+  assert out.getpixel((0,0))[3]==0 and out.getpixel((512,512))==(140,91,43,255)
+  if dims[0]>dims[1]:assert out.getchannel('A').getbbox()[1]>256
+  if dims[0]<dims[1]:assert out.getchannel('A').getbbox()[0]>256
+print('ok')
+`,program],{encoding:'utf8'});
+ assert.equal(output.trim(),'ok');
+});

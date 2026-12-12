@@ -143,7 +143,7 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
   referenceImage=received(r.prop,reference.prop);
  }else if(reference)referenceImage=received(packet.reference,reference);
  const ctx=validatePropDesign(packet.context,{projectId,designContextSha256:i.designContextSha256});
- const input={projectId,propId:i.propId,state:'base',lane:pixelSource?'pixel':'detail',background:'green-screen.v1',sources:ctx.sources,contextSha256:ctx.contextSha256,
+ const input={projectId,propId:i.propId,state:'base',lane:pixelSource?'pixel':'detail',background:directOriginal?'transparent-square':'green-screen.v1',sources:ctx.sources,contextSha256:ctx.contextSha256,
   ...(referenceImage?{reference:referenceImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundLayer?{referenceKind:'environment'}:{}),...(i.presentationProfile&&i.presentationProfile!=='original'?{presentationProfile:i.presentationProfile}:{})};
  if(directOriginal){
   need(i.intent===packet.intent&&text(packet.intent,4000),'WORKFLOW_PROP_BASE_DESIGN_INVALID');
@@ -165,12 +165,13 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
   'WORKFLOW_PROP_BASE_DESIGN_INVALID');
  return {...input,intent:a.appearancePrompt};
 }
-function mediaArtifact(buffer){
+function mediaArtifact(buffer,square=false){
  need(Buffer.isBuffer(buffer)&&buffer.length>=57&&buffer.length<=16*1024*1024&&buffer.subarray(0,8).equals(signature)&&
   buffer.readUInt32BE(8)===13&&buffer.toString('ascii',12,16)==='IHDR'&&buffer[24]===8&&
-  buffer[25]===2&&buffer[26]===0&&buffer[27]===0&&buffer[28]===0,'WORKFLOW_PROP_BASE_PNG_INVALID');
+  buffer[25]===(square?6:2)&&buffer[26]===0&&buffer[27]===0&&buffer[28]===0,'WORKFLOW_PROP_BASE_PNG_INVALID');
  const width=buffer.readUInt32BE(16),height=buffer.readUInt32BE(20);
  need(width>=12&&width<=2048&&height>=12&&height<=2048,'WORKFLOW_PROP_BASE_PNG_INVALID');
+ if(square)need(Math.min(width,height)>=1024,'WORKFLOW_PROP_BASE_PNG_TOO_SMALL');
  // RGB may still carry tRNS, and APNG starts with PNG's same header.
  let end=false, data=false;
  for(let pos=8;pos+12<=buffer.length;){
@@ -194,12 +195,12 @@ const reasons=new Set([
  'WORKFLOW_IMAGE_TRANSPARENCY_REJECTED','WORKFLOW_IMAGE_CLI_OUTCOME_UNCONFIRMED','WORKFLOW_IMAGE_CLI_PROCESS_FAILED',
  'WORKFLOW_IMAGE_CLI_RESPONSE_INVALID','WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED','WORKFLOW_IMAGE_CLI_RESULT_REJECTED',
  'WORKFLOW_IMAGE_OUTPUT_INVALID','WORKFLOW_PROP_BASE_PNG_INVALID','WORKFLOW_PROP_BASE_PNG_SIGNATURE',
- 'WORKFLOW_PROP_BASE_PNG_CANVAS','WORKFLOW_PROP_BASE_PNG_COLOR','WORKFLOW_PROP_BASE_PUBLICATION_UNCONFIRMED',
+ 'WORKFLOW_PROP_BASE_PNG_TOO_SMALL','WORKFLOW_PROP_BASE_PNG_CANVAS','WORKFLOW_PROP_BASE_PNG_COLOR','WORKFLOW_PROP_BASE_PUBLICATION_UNCONFIRMED',
 ]);
 const safe=e=>reasons.has(e?.message)&&/^(?:WORKFLOW_PROP_BASE_|PROP_IMAGE_DESIGN_)/u.test(e.message)?
  e.message:'WORKFLOW_PROP_BASE_FAILED_BEFORE_PUBLISH';
 const pngReasons=new Set(['WORKFLOW_IMAGE_OUTPUT_INVALID','WORKFLOW_PROP_BASE_PNG_SIGNATURE',
- 'WORKFLOW_PROP_BASE_PNG_CANVAS','WORKFLOW_PROP_BASE_PNG_COLOR']);
+ 'WORKFLOW_PROP_BASE_PNG_TOO_SMALL','WORKFLOW_PROP_BASE_PNG_CANVAS','WORKFLOW_PROP_BASE_PNG_COLOR']);
 const diagnosis=(stage,e)=>({failureStage:stage==='model-render'&&pngReasons.has(e?.message)?'png-validation':stage,
  reasonCode:reasons.has(e?.message)?e.message:'WORKFLOW_PROP_BASE_UNCLASSIFIED'});
 
@@ -231,7 +232,7 @@ export async function runPropBaseFromPath({dbPath,taskId,officialRequestId,opera
    stage='model-render';
    const rendered=await renderProp(input,{signal});
    stage='png-validation';
-   const artifact=mediaArtifact(rendered);
+   const artifact=mediaArtifact(rendered,selected.directOriginal);
    stage='claim-validation';
    signal?.throwIfAborted();assertCurrent(db,selected);
    need(!selected.pixelSource||artifact.media.width===1536&&artifact.media.height===1024,'WORKFLOW_PROP_BASE_PNG_CANVAS');

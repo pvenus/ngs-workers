@@ -21,7 +21,7 @@ function basePng({width=1536,height=1024,alpha=false,transparentChunk=false}={})
   ...(transparentChunk?[chunk('tRNS',Buffer.alloc(6))]:[]),
   chunk('IDAT',deflateSync(Buffer.concat(Array(height).fill(row)))),chunk('IEND',Buffer.alloc(0))]);
 }
-const png=basePng();
+const png=basePng(),squareSource=basePng({width:1536,height:1024,alpha:true});
 const masterFields=[
  {id:'visualStyle',text:JSON.stringify({schemaVersion:'ngs.character-style-contract.v1',styleBlock:'sealed style'})},
  {id:'visualProhibitions',text:JSON.stringify({schemaVersion:'ngs.character-style-constraints.v1',renderingExclusions:['frame']})},
@@ -77,6 +77,8 @@ function fixture(t,operation='prop.generate',mode='valid'){
    if(mode==='alpha')return basePng({alpha:true});
    if(mode==='wrong canvas')return basePng({width:8,height:352});
    if(mode==='implicit alpha')return basePng({transparentChunk:true});
+   if(mode==='original small')return basePng({width:1023,height:1536,alpha:true});
+   if(direct)return squareSource;
    return png;
   },
   pds:localPorts({transport:async r=>{
@@ -107,10 +109,11 @@ function fixture(t,operation='prop.generate',mode='valid'){
     return mode==='pixel-v2 corrupted'?Buffer.from('corrupt'):detailPng;
    }
    assert.equal(r.path,propBasePath);
-   assert.deepEqual(r.body.artifact,{media:{sha256:sha(png),bytes:png.length,width:1536,height:1024,mediaType:'image/png'},base64:png.toString('base64')});
+   const expected=direct?squareSource:png;
+   assert.deepEqual(r.body.artifact,{media:{sha256:sha(expected),bytes:expected.length,width:1536,height:1024,mediaType:'image/png'},base64:expected.toString('base64')});
    if(mode==='lost ack once'&&calls.filter(c=>c[0]==='http'&&c[1]==='POST'&&c[2]===propBasePath).length===1)
     throw Error('DOCUMENT_WORKER_LOCAL_TRANSPORT');
-   return {ok:true,resultRef:mode==='wrong ack'?'bogus':propRef(base.key,sha(png))};
+   return {ok:true,resultRef:mode==='wrong ack'?'bogus':propRef(base.key,sha(expected))};
   }})};
  return {options,state,db,base,design,calls,artifact};
 }
@@ -259,10 +262,18 @@ test('original prop claims the root directly and renders only the pinned request
  assert.equal(nextPropBaseFromPath(f.options.dbPath)?.taskId,f.base.id);
  assert.equal((await imageTick(f.options)).state,'completed');
  assert.deepEqual(f.calls.find(x=>x[0]==='render')[1],{
-  projectId:'binari',propId:'12.candle',state:'base',lane:'detail',background:'green-screen.v1',
+  projectId:'binari',propId:'12.candle',state:'base',lane:'detail',background:'transparent-square',
   intent:f.base.input.intent,sources,contextSha256
  });
  const changed=fixture(t,'prop.generate','original altered');
  assert.equal((await imageTick(changed.options)).state,'failed');
  assert(!changed.calls.some(x=>x[0]==='render'));
+});
+
+test('direct original rejects a short axis without upscaling or writing an asset',async t=>{
+ const f=fixture(t,'prop.generate','original small');
+ const outcome=await imageTick(f.options);
+ assert.equal(outcome.state,'failed');
+ assert.equal(outcome.reasonCode,'WORKFLOW_PROP_BASE_PNG_TOO_SMALL');
+ assert(!f.calls.some(([key])=>key==='publish'));
 });

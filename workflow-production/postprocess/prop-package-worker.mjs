@@ -133,6 +133,8 @@ export async function runPropPackageFromPath({dbPath,officialRequestId,taskId,pd
     const ref=found.payload.reference;
     const origin=found.payload.presentationProfile==='original'?(ref?.prop??(ref?.propId?ref:null)):null;
     check(canonical(m.sourceProp??null)===canonical(origin));
+    if(found.payload.presentationProfile==='original'&&!shaFor(propKeys.design))
+     check(m.renderOriginal?.sha256===shaFor(propKeys.base)&&m.media.detail.width===1024&&m.media.detail.height===1024);
     if(found.payload.scalePercents)check(canonical(m.scaleVariants.map(v=>v.scalePercent))===canonical([...found.payload.scalePercents].sort((a,b)=>a-b))&&
       m.scaleSourcePixel?.sha256===shaFor(propKeys.pixelDetail));
    }

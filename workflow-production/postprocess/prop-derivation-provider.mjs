@@ -84,7 +84,7 @@ export async function createPropDerivationRenderer({configPath,modelPinsPath,wor
     // A prop detail animation is always chroma keyed. Legacy static RGBA
     // is already a cutout; new opaque bases go through the same model.
     const animated=job.frameDurationsMs.length>0;
-    const key=binding.role==='detail'&&(animated||job.buffers[0]?.[25]===2);
+    const key=binding.role==='detail'&&!job.square&&(animated||job.buffers[0]?.[25]===2);
     const python=(script,...args)=>execute(cfg.FRAME_ALPHA_PYTHON,['-B',script,workspace,...args],env,s);
     if(key){
      assert(absolute(corridor.cli)&&absolute(corridor.models),'PROP_DERIVATION_CORRIDOR_CONFIG');
@@ -109,7 +109,7 @@ export async function createPropDerivationRenderer({configPath,modelPinsPath,wor
 // bypass claim, source, individual file, manifest, or output checks.
 export async function renderPropInScratch(job,binding,{root,signal,execute}){
  const {source,canvas,buffers,frames,media,frameDurationsMs,renderProfile}=job;
- const spec={kind:binding.role,canvas,frameDurationsMs,sourceHash:source.resultRef.slice(-64),
+ const spec={kind:binding.role,canvas,frameDurationsMs,sourceHash:source.resultRef.slice(-64),...(job.square?{square:true}:{}),
   ...(renderProfile&&renderProfile!=='prop-loop-17-v1'?{renderProfile}:{})};
  if(binding.role==='pixel'||binding.role==='spirit'){
   spec.media=media;

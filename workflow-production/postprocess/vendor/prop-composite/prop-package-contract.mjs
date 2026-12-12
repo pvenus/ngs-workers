@@ -66,7 +66,7 @@ function pair(value,motion,{allowSpirit=false,scaled=false}={}){
 export function parsePropPackage(v){
  const original=keys(v?.media,['detail']);
  insist(keys(v,['schemaVersion','projectId','propId','revision','officialRequestId','requestSha256','designContextSha256',
-  'title','parentSha256','media','interaction','animations',...(Object.hasOwn(v??{},'sourceProp')?['sourceProp']:[]),...(Object.hasOwn(v??{},'scaleVariants')?['scaleVariants']:[]),...(Object.hasOwn(v??{},'scaleSourcePixel')?['scaleSourcePixel']:[])])&&v.schemaVersion===propPackageSchema&&v.projectId==='binari'&&id(v.propId)&&
+  'title','parentSha256','media','interaction','animations',...(Object.hasOwn(v??{},'sourceProp')?['sourceProp']:[]),...(Object.hasOwn(v??{},'scaleVariants')?['scaleVariants']:[]),...(Object.hasOwn(v??{},'scaleSourcePixel')?['scaleSourcePixel']:[]),...(Object.hasOwn(v??{},'renderOriginal')?['renderOriginal']:[])])&&v.schemaVersion===propPackageSchema&&v.projectId==='binari'&&id(v.propId)&&
   ints(v.revision,1,maxRevision)&&official(v.officialRequestId)&&hex(v.requestSha256)&&hex(v.designContextSha256)&&title(v.title)&&
   (v.revision===1?v.parentSha256===null:hex(v.parentSha256))&&Array.isArray(v.animations)&&v.animations.length<=1024,
   'PROP_PACKAGE_INVALID');
@@ -75,6 +75,8 @@ export function parsePropPackage(v){
   sourceProp.propId!==v.propId&&ints(sourceProp.revision,1,maxRevision)&&hex(sourceProp.sha256),'PROP_PACKAGE_REFERENCE');
  if(original)insist(!v.animations.length&&v.interaction?.pixelOpen===null&&!Object.hasOwn(v,'scaleSourcePixel'),'PROP_PACKAGE_ORIGINAL');
  const media=original?{detail:parseMedia(v.media.detail,'detail','still')}:pair(v.media,'still',{allowSpirit:true});
+ const renderOriginal=Object.hasOwn(v,'renderOriginal')?parseMedia(v.renderOriginal,'detail','still',1024):null;
+ if(renderOriginal)insist(original&&media.detail.width===1024&&media.detail.height===1024,'PROP_PACKAGE_ORIGINAL');
  const scaleSourcePixel=Object.hasOwn(v,'scaleSourcePixel')?parseMedia(v.scaleSourcePixel,'detail','still',1):null;
  let scaleVariants=null;
  if(Object.hasOwn(v,'scaleVariants')){
@@ -107,7 +109,7 @@ export function parsePropPackage(v){
  });
  const {schemaVersion,projectId,propId,revision,officialRequestId,requestSha256,designContextSha256,title:label,parentSha256}=v;
  return {schemaVersion,projectId,propId,revision,officialRequestId,requestSha256,designContextSha256,title:label,parentSha256,
-  media,interaction:{pixelOpen,detailTrigger},animations,...(sourceProp?{sourceProp}:{}),...(scaleVariants?{scaleVariants}:{}),...(scaleSourcePixel?{scaleSourcePixel}:{})};
+  media,interaction:{pixelOpen,detailTrigger},animations,...(sourceProp?{sourceProp}:{}),...(scaleVariants?{scaleVariants}:{}),...(scaleSourcePixel?{scaleSourcePixel}:{}),...(renderOriginal?{renderOriginal}:{})};
 }
 export function canonicalPropPackage(v){
  const text=canonical(parsePropPackage(v));

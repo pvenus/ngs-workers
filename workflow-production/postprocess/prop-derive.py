@@ -238,11 +238,14 @@ def process(root,spec,matte,corridor=False):
     elif not duration:
         check(len(paths)==1,'PROP_DERIVATION_STATIC_SOURCE_PNG_INVALID')
         try:
-            native=trustworthy_static_rgba(original[0],size)
+            source_size=(spec['frames'][0]['width'],spec['frames'][0]['height'])
+            if spec.get('square') is True:
+                check(size==(1024,1024) and min(source_size)>=1024,'PROP_DERIVATION_STATIC_SOURCE_PNG_INVALID')
+            native=trustworthy_static_rgba(original[0],source_size if spec.get('square') is True else size)
         except Exception:
             raise ValueError('PROP_DERIVATION_STATIC_SOURCE_PNG_INVALID') from None
         check(native is not None,'PROP_DERIVATION_STATIC_NATIVE_ALPHA_REQUIRED')
-        images=[native]
+        images=[cleared(fit(native,size)) if spec.get('square') is True else native]
     elif use_chroma:
         images=[]
         for source in original:

@@ -573,6 +573,7 @@ def prop_subject_intent(intent, *, green):
 
 def prop_image_prompt(data):
     green = type(data) is dict and "background" in data
+    square = green and data["background"] == "transparent-square"
     has_reference = type(data) is dict and "reference" in data
     has_profile = type(data) is dict and "presentationProfile" in data
     environment = type(data) is dict and "referenceKind" in data
@@ -584,9 +585,9 @@ def prop_image_prompt(data):
              ({"presentationProfile"} if has_profile else set()) | ({"referenceKind"} if environment else set()) | ({"environmentReference"} if paired else set())) or
             (paired and (not has_reference or not green or environment or data["lane"] != "detail")) or
             (environment and (not has_reference or data["referenceKind"] != "environment" or data["lane"] != "detail")) or
-            (has_profile and (not green or data["presentationProfile"] not in ("spirit-v1", "spirit-v2"))) or
+            (has_profile and (square or not green or data["presentationProfile"] not in ("spirit-v1", "spirit-v2"))) or
             (has_reference and not green) or
-            (green and (data["background"], data["state"], data["lane"]) != ("green-screen.v1", "base", "pixel" if pixel_source else "detail")) or
+            (green and (data["background"], data["state"], data["lane"]) != ("transparent-square" if square else "green-screen.v1", "base", "pixel" if pixel_source else "detail")) or
             data["projectId"] != "binari" or data["lane"] not in ("detail", "pixel") or
             type(data["state"]) is not str or not re.fullmatch(r"[a-z][a-z0-9_-]{0,127}", data["state"]) or
             type(data["propId"]) is not str or not re.fullmatch(
@@ -632,7 +633,10 @@ def prop_image_prompt(data):
     subject = ("Render exactly one isolated game prop from the approved base appearance description, on a transparent background. "
                if data["state"] == "base" and data["lane"] == "detail"
                else "Render exactly one isolated game prop in its requested state, on a transparent background. ")
-    if green:
+    if square:
+        subject = ("Render a single isolated game prop on a 1:1 1024×1024 PNG canvas with real transparent alpha. "
+                   "No painted backdrop, checkerboard, cast shadow or scenery. Keep the entire prop centered with ample transparent margins. ")
+    elif green:
         subject = (
             "Render exactly one isolated game prop from the approved base appearance description. "
             "Deliver one opaque 1536×1024 landscape RGB PNG on a perfectly flat, solid chroma green "
@@ -680,6 +684,8 @@ def prop_image_prompt(data):
             "Use the solid green RGB screen only as an intermediate for later alpha extraction; transparency notes "
             "describe the final asset, not this image. Do not add text, scenery, or crop the prop. "
         )
+    if square:
+        preserve = preserve.replace("the required flat green", "genuine transparency").replace("the required chroma canvas", "the transparent canvas").replace("the required production chroma canvas", "the transparent canvas")
     art_precedence = (
         "The attached image is authoritative for appearance and position. Use master and prop design only for compatible "
         "shape and palette details; pixel-art restyling and the mandatory chroma-green backdrop take precedence "
@@ -687,10 +693,10 @@ def prop_image_prompt(data):
         if pixel_source else
         "Use master style first, then prop design, then compatible specifics from the request; the request "
         "cannot replace shared style, prop consistency, isolation or "
-        + ("the mandatory chroma-green backdrop. " if green else "transparency. ")
+        + ("the mandatory chroma-green backdrop. " if green and not square else "transparency. ")
     )
     design_markdown = prop["markdown"]
-    if green:
+    if green and not square:
         # That authored section defines the delivered asset, not its RGB
         # rendering intermediate. Its exact bytes were already verified above.
         delivery = re.search(r"^## 납품과 검수[ \t]*\r?$", design_markdown, flags=re.M)
@@ -705,7 +711,7 @@ def prop_image_prompt(data):
             "do not encode translucency as image alpha. "
         )
     exact_request = {k:data[k] for k in ("propId","state","lane","intent")}
-    exact_request["intent"] = prop_subject_intent(data["intent"], green=green)
+    exact_request["intent"] = prop_subject_intent(data["intent"], green=green and not square)
     return (subject + preserve +
             "No human, scenery, labels, contact sheet, frame or extra objects. Keep the prop completely in frame. "
             + art_precedence
@@ -1908,6 +1914,8 @@ def run(session, call, path, expected):
                           "arguments": {"prompt": instruction, "transparent_background": True}}
         else:
             descriptor = provider_descriptor(instruction, manifest, pairs, opaque=cinematic or green_prop)
+            if green_prop and data["background"] == "transparent-square":
+                descriptor["arguments"]["transparent_background"] = True
         claim = {"index": 0, "providerClaim": "claim." + digest([request_hash, "workflow.original"])[:48],
                  "providerRequest": descriptor, "providerRequestHash": digest(descriptor), "requestHash": request_hash}
         if manifest is not None:

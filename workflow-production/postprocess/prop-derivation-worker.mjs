@@ -85,6 +85,7 @@ function frozenRef(value,expected){
 export async function preparePropDerivation(pds,binding,{signal}={}){
  const {role,animated,renderProfile,presentationProfile}=binding;
  const reduced=role==='pixel'||role==='spirit';
+ const square=!animated&&role==='detail'&&presentationProfile==='original';
  const scaled=!animated&&reduced&&[spiritPresentationProfile,pixelSourcePresentationProfile].includes(presentationProfile);
  const dto=await pds.readPropDerivation(binding,{signal});
  const mediaInput=!animated||role==='pixel';
@@ -129,10 +130,13 @@ export async function preparePropDerivation(pds,binding,{signal}={}){
     dto.canvas.width*dto.canvas.height<descriptor.width*descriptor.height&&
     Math.abs(dto.canvas.width*descriptor.height-dto.canvas.height*descriptor.width)<=Math.max(descriptor.width,descriptor.height),
     'PROP_DERIVATION_PIXEL_SCALE');
-  else check(dto.canvas.width===descriptor.width&&dto.canvas.height===descriptor.height,'PROP_DERIVATION_CANVAS');
+  else if(square){
+   check(dto.canvas.width===1024&&dto.canvas.height===1024,'PROP_DERIVATION_CANVAS');
+   check(Math.min(descriptor.width,descriptor.height)>=1024,'PROP_DERIVATION_SOURCE_TOO_SMALL');
+  }else check(dto.canvas.width===descriptor.width&&dto.canvas.height===descriptor.height,'PROP_DERIVATION_CANVAS');
   const raw=assetBytes(await pds.fetchPropDerivationAsset(binding,descriptor,{signal}),descriptor);
   if(reduced)await verifyPropMedia(raw,descriptor);
-  return {source,geometry,canvas:dto.canvas,frameDurationsMs,media:descriptor,buffers:[raw]};
+  return {source,geometry,canvas:dto.canvas,frameDurationsMs,media:descriptor,buffers:[raw],...(square?{square:true}:{})};
  }
  const manifest=dto.manifest;
  check(exactProp(manifest,['schemaVersion','officialRequestId','taskId','propId','width','height','frameDurationsMs','frames'])&&

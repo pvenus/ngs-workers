@@ -36,7 +36,8 @@ function make(t,{regenerate=false,motion='still',spirit=false,original=false,kee
  const m=(hash,width)=>({assetId:hash+'.png',sha256:hash,width,height:width,bytes:80,mediaType:'image/png',frameDurationsMs:[]});
  const manifest={schemaVersion:'ngs.prop-package.v1',projectId:'binari',propId:payload.propId,
   revision:scale||regenerate?5:1,parentSha256:scale||regenerate?dig(9):null,officialRequestId,requestSha256,
-  designContextSha256:payload.designContextSha256??dig(1),title:'종',media:{detail:m(dig(3),512),...(original?{}:{pixel:m(dig(4),spirit?102:256)}),...(spirit?{spirit:m(dig(5),102)}:{})},
+  designContextSha256:payload.designContextSha256??dig(1),title:'종',media:{detail:m(dig(3),original&&!keepStoredOriginalDesign?1024:512),...(original?{}:{pixel:m(dig(4),spirit?102:256)}),...(spirit?{spirit:m(dig(5),102)}:{})},
+  ...(original&&!keepStoredOriginalDesign?{renderOriginal:m(hashes[propKeys.base],1536)}:{}),
   interaction:{pixelOpen:original?null:{action:'open',x:1,y:2,width:30,height:40},detailTrigger:null},animations:[],...(scale?{scaleVariants:[{scalePercent:5,pixel:m(dig(6),26),spirit:m(dig(7),26)},
    {scalePercent:100,pixel:m(dig(8),512),spirit:m(dig(3),512)}]}:{})};
  const taskId=by[propKeys.publish].id;

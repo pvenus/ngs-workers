@@ -115,6 +115,7 @@ export function createPropImageRenderer(config){
   const validImage=row=>exact(row,['assetId','sha256','base64'])&&
       typeof row.sha256==='string'&&/^[a-f0-9]{64}$/u.test(row.sha256)&&row.assetId===row.sha256+'.png'&&
       typeof row.base64==='string'&&row.base64.length>0&&row.base64.length<=Math.ceil(8*1024*1024/3)*4;
+  const square=input?.background==='transparent-square';
   const pixelSource=green&&input?.presentationProfile==='spirit-v2'&&input.lane==='pixel'&&hasReference;
   if(!exact(input,['projectId','propId','state','lane','intent','sources','contextSha256',...(green?['background']:[]),...(hasReference?['reference']:[]),...(hasProfile?['presentationProfile']:[]),...(environment?['referenceKind']:[]),...(paired?['environmentReference']:[])])||
      (paired&&(!green||!hasReference||environment||input.lane!=='detail'||!validImage(input.environmentReference)))||
@@ -123,7 +124,7 @@ export function createPropImageRenderer(config){
      (hasReference&&(!green||!exact(ref,['assetId','sha256','base64'])||
       typeof ref.sha256!=='string'||!/^[a-f0-9]{64}$/u.test(ref.sha256)||ref.assetId!==ref.sha256+'.png'||
       typeof ref.base64!=='string'||!ref.base64.length||ref.base64.length>Math.ceil(8*1024*1024/3)*4))||
-     (green&&(input.background!=='green-screen.v1'||input.state!=='base'||input.lane!=='detail'&&!pixelSource)))throw fail('PROP_IMAGE_INPUT_INVALID');
+     (green&&(!(square&&!hasProfile&&input.lane==='detail'||input.background==='green-screen.v1')||input.state!=='base'||input.lane!=='detail'&&!pixelSource)))throw fail('PROP_IMAGE_INPUT_INVALID');
   const {sources,contextSha256,background,reference,presentationProfile,referenceKind,environmentReference,...request}=input;
   preparePropImageInput({...request,schemaVersion:propImageRequestSchema,designContextSha256:contextSha256},
    {schemaVersion:propDesignContextSchema,projectId:input.projectId,sources,contextSha256},
@@ -134,9 +135,10 @@ export function createPropImageRenderer(config){
   const raw=await call(pinned,'render-prop',wire,signal);
   if(!raw.subarray(0,8).equals(signature)||(green&&raw.length<57))
    throw fail('WORKFLOW_PROP_BASE_PNG_SIGNATURE');
-  if(green&&(raw.readUInt32BE(16)!==1536||raw.readUInt32BE(20)!==1024))
+  if(green&&!square&&(raw.readUInt32BE(16)!==1536||raw.readUInt32BE(20)!==1024))
    throw fail('WORKFLOW_PROP_BASE_PNG_CANVAS');
-  if(green&&(raw[24]!==8||raw[25]!==2))throw fail('WORKFLOW_PROP_BASE_PNG_COLOR');
+  if(green&&(raw[24]!==8||raw[25]!==(square?6:2)))throw fail('WORKFLOW_PROP_BASE_PNG_COLOR');
+  if(square&&Math.min(raw.readUInt32BE(16),raw.readUInt32BE(20))<1024)throw fail('WORKFLOW_PROP_BASE_PNG_TOO_SMALL');
   return raw;
  };
 }
