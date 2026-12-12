@@ -11,7 +11,7 @@ import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {cutoutNpcDesign} from './npc-direct-image.mjs';
 import {imageTick,parseImageArgs} from './image-runner.mjs';
 import {localPorts,npcDirectDesignPath} from './local-ports.mjs';
-import {npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath} from './npc-direct-design-worker.mjs';
+import {npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath,validNpcDirectDesignInput} from './npc-direct-design-worker.mjs';
 
 const u32=n=>{const out=Buffer.alloc(4);out.writeUInt32BE(n);return out;};
 const chunk=(type,data)=>{
@@ -52,7 +52,7 @@ test('native green matte preserves original bytes, padding and a populated visib
 });
 
 const id='request.official.'+'1'.repeat(64),taskId='workflow.task.'+sha(canonical([id,npcDirectDesignKey]));
-const owner='npc.design-'+id.slice(17),master={document:{projectId:'ProjectBS',hierarchy:{archivedCategoryIds:[]},
+const owner='npc.design-'+id.slice(17),sourceId='cutout-'+'2'.repeat(64),master={document:{projectId:'ProjectBS',hierarchy:{archivedCategoryIds:[]},
  sections:[{id:'expression',fields:[{id:'visualStyle',value:'A single ink character'},{id:'visualProhibitions',value:'No border'}]}]}};
 function dbFixture(t,input){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'ngs-npc-direct-test-'))),dbPath=join(root,'workflow.sqlite');
@@ -68,7 +68,7 @@ function dbFixture(t,input){
 }
 for(const kind of ['original','variant','portrait'])
 test('dispatches and publishes exact NPC '+kind+' with no planning task',async t=>{
- const input={kind,intent:'등을 보인 서진',...(kind!=='original'?{npcId:owner,source:{id:'original',sha256:sha(reference)}}:{})};
+ const input={kind,intent:'등을 보인 서진',...(kind!=='original'?{npcId:owner,source:{id:sourceId,sha256:sha(reference)}}:{})};
  const f=dbFixture(t,input),npcRoot='binari/npcs/'+owner+'/',resultRef=kind==='portrait'?
   npcRoot+'assets/portraits/design-'+id.slice(17,57)+'/image.png':npcRoot+'design/metadata.json';
  assert.deepEqual({...nextNpcDirectDesignFromPath(f.dbPath)},{taskId,officialRequestId:id});
@@ -94,8 +94,14 @@ test('dispatches and publishes exact NPC '+kind+' with no planning task',async t
  assert.deepEqual(result,{state:'completed',taskId,resultRef});
  assert.deepEqual(order,['read','master','render','publish']);
 });
+test('only cutout and variant asset slots are permitted as derivative sources',()=>{
+ const input={kind:'portrait',intent:'옆모습',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
+ assert.equal(validNpcDirectDesignInput(input),true);
+ assert.equal(validNpcDirectDesignInput({...input,source:{...input.source,id:'variant-'+'3'.repeat(64)}}),true);
+ assert.equal(validNpcDirectDesignInput({...input,source:{...input.source,id:'original'}}),false);
+});
 test('refuses edited reference bytes before constructing a model request',async t=>{
- const input={kind:'portrait',intent:'옆모습',npcId:owner,source:{id:'original',sha256:sha(reference)}},f=dbFixture(t,input);
+ const input={kind:'portrait',intent:'옆모습',npcId:owner,source:{id:sourceId,sha256:sha(reference)}},f=dbFixture(t,input);
  const pds={readNpcDirectDesign:async()=>({...input,source:{...input.source,base64:original.toString('base64')}}),readCinematicConcept:async()=>assert.fail(),
   publishNpcDirectDesign:async()=>assert.fail()};
  const r=await imageTick({...f,mode:'execute',operation:npcDirectDesignOperation,officialRequestId:id,taskId,pds,renderNpcDirectDesign:async()=>assert.fail()},

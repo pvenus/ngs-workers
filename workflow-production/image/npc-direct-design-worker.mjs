@@ -11,7 +11,7 @@ import {npcDirectFrameLimit,npcDirectPngShape} from './npc-direct-image.mjs';
 export const npcDirectDesignOperation='npc.design.generate',npcDirectDesignKey='npc_design_generate';
 export const npcDirectDesignSchema='ngs.npc-design-generate';
 const idPattern=/^request[.]official[.][a-f0-9]{64}$/u,npcPattern=/^(?:npc|character)[.][A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u;
-const sourcePattern=/^(?:original|(?:cutout|variant)-[a-f0-9]{64})$/u,hex=/^[a-f0-9]{64}$/u;
+const sourcePattern=/^(?:cutout|variant)-[a-f0-9]{64}$/u,hex=/^[a-f0-9]{64}$/u;
 const assert=(value,code='NPC_DESIGN_WORKFLOW_BINDING_INVALID')=>{if(!value)throw Error(code);};
 const taskFor=id=>'workflow.task.'+sha(canonical([id,npcDirectDesignKey]));
 const taskSpec={workerType:'image',taskType:npcDirectDesignOperation,taskKey:npcDirectDesignKey,predecessorKey:null,requestType:npcDirectDesignOperation};
