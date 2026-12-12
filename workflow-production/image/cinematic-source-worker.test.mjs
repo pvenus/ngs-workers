@@ -615,3 +615,17 @@ test('image worker issues one stable key for a keyless named portrait and uses i
  assert.deepEqual(await run(),{state:'completed',taskId:rid,resultRef});
  assert.deepEqual(keys,[key,key,key]);
 });
+
+test('Chapter Direction writes the Story catalog result rather than a hash-keyed scene',async t=>{
+ const storyId='request.official.'+'2'.repeat(64),parentStoryId='request.official.'+'3'.repeat(64);
+ const request={...input,references:{backgroundSha256:null,characters:[],story:{storyId,revision:1,beatIds:['open']}}};
+ const f=fixture(t,request),path='binari/stories/directions/'+officialRequestId+'/metadata.json';
+ const referenceContext={images:[],characters:[],story:{title:'첫 장',casting:'uncast',parentStoryId,
+  beats:[{id:'open',kind:'direction',roleId:null,text:'',direction:'문턱을 길게 보여준다.'}]}};
+ const pds={capability:async()=>true,readCinematicSource:async()=>({...request,referenceContext}),
+  readCinematicConcept:async()=>{const v=concept();v.document.sections[0].fields[0].value+='\n## 스토리 연출 이미지 · 미캐스팅\n\n얼굴이 식별되지 않게.\n';return v;},
+  publishCinematicSource:async()=>({ok:true,resultRef:path})};
+ const result=await imageTick({...f,mode:'run',pds,renderCinematicSource:async()=>png},{check:safeCheck});
+ assert.equal(result.state,'completed',JSON.stringify(result));
+ assert.equal(f.state().result_ref,path);
+});

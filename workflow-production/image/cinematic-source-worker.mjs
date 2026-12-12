@@ -115,8 +115,8 @@ export function validCinematicReferenceContext(refs,v){
  }
  if(refs.story===null)return v.story===null;
  const uncast=v.story?.casting==='uncast';
- if(uncast&&(expected.length||refs.story.beatIds.length!==1))return false;
- if(!exact(v.story,['title','beats',...(uncast?['casting']:[])])||!contextText(v.story.title,480)||!Array.isArray(v.story.beats)||
+ if(uncast&&(expected.length||refs.story.beatIds.length!==1||!official(v.story.parentStoryId)||v.story.parentStoryId===refs.story.storyId))return false;
+ if(!exact(v.story,['title','beats',...(uncast?['casting','parentStoryId']:[])])||!contextText(v.story.title,480)||!Array.isArray(v.story.beats)||
     v.story.beats.length<1||v.story.beats.length>128||
     !v.story.beats.every(b=>exact(b,['id','kind','roleId','text','direction'])&&beatId(b.id)&&
         contextText(b.direction,4000)&&(b.kind==='dialogue'?beatId(b.roleId)&&contextText(b.text,16000):
@@ -418,7 +418,9 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    const spiritual=backgroundStage==='spiritual'?selectSpiritualDesign(snapshot):null;
    const png=await renderCinematicSource({...background?{title:input.title,prompt:backgroundStagePrompt(input,backgroundStage)}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(profile.vision?{backgroundWorkflow:'vision'}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{}),...(referenceContext?{referenceContext}:{})},{signal});
    stage='validate-png';
-   const geometry=sourceGeometry(png,{background,pixelDraft:backgroundStage==='pixel'}),sha256=sha(png),resultRef=refFor(sha256,profile);
+   const geometry=sourceGeometry(png,{background,pixelDraft:backgroundStage==='pixel'}),sha256=sha(png);
+   const resultRef=referenceContext?.story?.casting==='uncast'?
+    `binari/stories/directions/${officialRequestId}/metadata.json`:refFor(sha256,profile);
    require(!v2||!reference||sha256!==reference.sha256,'BACKGROUND_RENDER_UNCHANGED');
    require(!referenceContext?.images.some(image=>image.sha256===sha256),'CINEMATIC_SOURCE_RENDER_UNCHANGED');
    const artifact={sha256,bytes:png.length,...geometry,base64:png.toString('base64')};
