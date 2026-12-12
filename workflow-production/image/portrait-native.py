@@ -813,7 +813,10 @@ def cinematic_reference_prompt(data):
             role = _CINEMATIC_REFERENCE_PIN_FIELDS.get(pin["kind"])
             if role is None or set(pin) != {"kind", "sha256"} | role[1]:
                 raise ValueError("CINEMATIC_SOURCE_REFERENCE_INVALID")
-            expected.append((role[0], pin["assetSha256"] if pin["kind"] == "prop" else pin["sha256"]))
+            image_hash = pin["assetSha256"] if pin["kind"] == "prop" else pin["sha256"]
+            if type(image_hash) is not str or any(asset == image_hash for _, asset in expected):
+                raise ValueError("CINEMATIC_SOURCE_REFERENCE_INVALID")
+            expected.append((role[0], image_hash))
     else:
         expected = ([("background", refs["backgroundSha256"])] if refs["backgroundSha256"] else []) + [
             ("character", item["portraitSha256"]) for item in refs["characters"]]

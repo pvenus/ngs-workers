@@ -572,6 +572,9 @@ test('ordered chapter refs validate asset hashes, same-role order, casting, dist
  assert.equal(validCinematicReferenceContext(refs,referenceContext),true);
  assert.equal(validCinematicReferences({...refs,images:[...refs.images,refs.images[0]]}),false);
  assert.equal(validCinematicReferences({...refs,images:[...refs.images.slice(1),refs.images[1]]}),false);
+ assert.equal(validCinematicReferences({...refs,images:[
+  refs.images[0],{...refs.images[1],sha256:refs.images[0].assetSha256},
+ ]}),false);
  assert.equal(validCinematicReferences({...refs,story:null}),false);
  assert.equal(validCinematicReferences({...refs,backgroundSha256:sha(png)}),false);
  const images=[...referenceContext.images];

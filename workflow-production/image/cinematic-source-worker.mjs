@@ -84,6 +84,7 @@ const beatId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const refImageLimit=5*1024*1024,refTotalLimit=22*1024*1024;
 const pinnedCinematicMaxImages=12;
 const pinnedCinematicKinds={'background-layer':'background',prop:'prop',portrait:'character'};
+const cinematicImageHash=pin=>pin.kind==='prop'?pin.assetSha256:pin.sha256;
 const revision=v=>Number.isSafeInteger(v)&&v>=1;
 const validCinematicImagePin=p=>{
  if(p?.kind==='background-layer')return exact(p,['kind','bundleId','revision','officialRequestId','sha256'])&&
@@ -109,7 +110,7 @@ export function validCinematicReferences(v){
     v.story.beatIds.length<=24&&v.story.beatIds.every(beatId)&&new Set(v.story.beatIds).size===v.story.beatIds.length)&&
   (!ordered||v.backgroundSha256===null&&v.characters.length===0&&v.story!==null&&v.story.beatIds.length===1&&
    Array.isArray(v.images)&&v.images.length>0&&v.images.length<=pinnedCinematicMaxImages&&v.images.every(validCinematicImagePin)&&
-   new Set(v.images.map(canonical)).size===v.images.length)&&
+   new Set(v.images.map(cinematicImageHash)).size===v.images.length)&&
   Boolean(v.backgroundSha256||v.characters.length||v.story);
 }
 export function validCinematicReferenceContext(refs,v){
@@ -118,7 +119,7 @@ export function validCinematicReferenceContext(refs,v){
     !v.characters.every((c,i)=>exact(c,['npcId','name','planning'])&&c.npcId===refs.characters[i].npcId&&
       contextText(c.name,480)&&contextText(c.planning,16*1024,{empty:true})))return false;
  const ordered=Object.hasOwn(refs,'images');
- const expected=ordered?refs.images.map(pin=>[pinnedCinematicKinds[pin.kind],pin.kind==='prop'?pin.assetSha256:pin.sha256]):[...(refs.backgroundSha256?[['background',refs.backgroundSha256]]:[]),...refs.characters.map(c=>['character',c.portraitSha256])];
+ const expected=ordered?refs.images.map(pin=>[pinnedCinematicKinds[pin.kind],cinematicImageHash(pin)]):[...(refs.backgroundSha256?[['background',refs.backgroundSha256]]:[]),...refs.characters.map(c=>['character',c.portraitSha256])];
  if(v.images.length!==expected.length)return false;
  let total=0;
  for(const [i,image] of v.images.entries()){
