@@ -203,7 +203,11 @@ retain their own one-task contract.
 ### NPC design still-image transparency
 
 `npc_design_remove_background` claims the existing raw predecessor and publishes
-through the existing NPC design alpha operation. It uses only the installed
+through the existing NPC design alpha operation. PNGs with both genuine
+transparent and visible samples are published byte-for-byte. Completely
+transparent PNGs fail before conversion. RGB and opaque RGBA go to removal
+only when their background is chroma green; other opaque backgrounds fail
+explicitly and must not be published as cutouts. Removal uses only the installed
 offline CorridorKey v2 MLX FP32 static profile (single-frame, green screen).
 Portraits are rotated to fit the landscape model profile and rotated back.
 Output keeps the source dimensions, with no resize for images fitting the

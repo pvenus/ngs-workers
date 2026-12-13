@@ -34,7 +34,10 @@ export async function createNpcDesignCutout({configPath,corridorConfigPath}){
    const options={env:{...env,TMPDIR:root},signal,timeout:30*60*1000,maxBuffer:256*1024,killSignal:'SIGKILL'};
    const run=async(executable,args,code)=>{
     try{await exec(executable,args,options);}
-    catch{signal?.throwIfAborted();throw Error(code);}
+    catch(error){
+     signal?.throwIfAborted();
+     throw Error(code==='NPC_DESIGN_CORRIDOR_INPUT'&&error?.code===21?'NPC_DESIGN_OPAQUE_BACKDROP_UNSUPPORTED':code);
+    }
    };
    await run(python,['-B',entry,'prepare',root],'NPC_DESIGN_CORRIDOR_INPUT');
    await run(cli,['--input',join(root,'corridor-input'),'--output-dir',join(root,'corridor'),

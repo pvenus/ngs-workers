@@ -36,11 +36,25 @@ def restore(frame, layout):
     return image.transpose(Image.Transpose.ROTATE_270) if rotate else image
 
 
+
+class BackdropUnsupported(ValueError):
+    pass
+
+
+def require_green_backdrop(source):
+    rgb = np.asarray(source.convert("RGB"), dtype=np.uint8)
+    rim = np.concatenate((rgb[0], rgb[-1], rgb[1:-1, 0], rgb[1:-1, -1])).astype(np.int16)
+    g = rim[:, 1]
+    keyed = (g >= 140) & (g - np.maximum(rim[:, 0], rim[:, 2]) >= 60)
+    if np.count_nonzero(keyed) * 2 < len(rim):
+        raise BackdropUnsupported("unsupported opaque backdrop")
+
 def main(stage, root):
     if stage == "prepare":
         with Image.open(root / "input.png") as original:
             if original.format != "PNG" or original.n_frames != 1:
                 raise ValueError("invalid NPC source")
+            require_green_backdrop(original)
             canvas, layout = fit(original)
         (root / "corridor-input").mkdir(mode=0o700)
         canvas.save(root / "corridor-input/00000000.png")
@@ -59,5 +73,7 @@ def main(stage, root):
 if __name__ == "__main__":
     try:
         main(sys.argv[1], Path(sys.argv[2]))
+    except BackdropUnsupported:
+        sys.exit(21)
     except (OSError, ValueError):
         sys.exit(20)

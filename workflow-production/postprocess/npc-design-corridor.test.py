@@ -30,6 +30,13 @@ class NpcCorridorTest(unittest.TestCase):
         frame[50:900, 600:1000, 3] = 65535
         self.assertEqual(module.restore(frame, layout).size, (1536, 1536))
 
+    def test_green_backing_can_touch_edge_but_white_does_not_enter_model(self):
+        rgb = np.full((100, 140, 3), [0, 255, 0], dtype=np.uint8)
+        rgb[5:, 15:125, :] = [60, 50, 40]
+        module.require_green_backdrop(Image.fromarray(rgb))
+        with self.assertRaises(module.BackdropUnsupported):
+            module.require_green_backdrop(Image.new("RGB", (140, 100), "white"))
+
     def test_empty_and_opaque_model_results_fail(self):
         _, layout = module.fit(Image.new("RGB", (100, 150)))
         frame = np.zeros((1024, 1536, 4), dtype=np.uint16)

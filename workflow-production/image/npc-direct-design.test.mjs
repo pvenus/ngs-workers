@@ -11,6 +11,7 @@ import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {createNpcDesignCutout,npcDesignAlphaPorts} from '../postprocess/npc-design-alpha.mjs';
 import {imageTick,parseImageArgs} from './image-runner.mjs';
 import {localPorts,npcDirectDesignPath} from './local-ports.mjs';
+import {npcDirectPngAlpha} from './npc-direct-image.mjs';
 import {npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath,validNpcDirectDesignInput,npcDesignAlphaOperation,npcDesignAlphaKey,npcRawRef,nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath} from './npc-direct-design-worker.mjs';
 
 const u32=n=>{const out=Buffer.alloc(4);out.writeUInt32BE(n);return out;};
@@ -18,13 +19,13 @@ const chunk=(type,data)=>{
  const payload=Buffer.concat([Buffer.from(type),data]);
  return Buffer.concat([u32(data.length),payload,u32(crc32(payload))]);
 };
-function fixturePng(color=2,subject=true){
+function fixturePng(color=2,subject=true,backgroundAlpha=0){
  const side=96,channels=color===6?4:3,data=Buffer.alloc((channels*side+1)*side);
  for(let y=0;y<side;y++)for(let x=0;x<side;x++){
   const i=y*(channels*side+1)+x*channels+1;
   const foreground=subject&&x>=24&&x<72&&y>=16&&y<80;
   if(foreground){data[i]=170;data[i+1]=40;data[i+2]=80;if(channels===4)data[i+3]=255;}
-  else data[i+1]=255;
+  else {data[i+1]=255;if(channels===4)data[i+3]=backgroundAlpha;}
  }
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
   chunk('IHDR',Buffer.concat([u32(side),u32(side),Buffer.from([8,color,0,0,0])])),
@@ -124,6 +125,33 @@ test('NPC '+kind+' renders raw only, then alpha publishes the exact final result
  assert.deepEqual(cleaned,{state:'completed',taskId:alphaTaskId,resultRef});
  assert.deepEqual(order,['read','master','render','publish-raw','alpha','publish-alpha']);
 });
+test('actual transparent PNG is published byte-for-byte without any background removal',async t=>{
+ for(const kind of ['original','variant','portrait']){
+  const input={kind,intent:'native alpha',...(kind==='original'?{}:{npcId:owner,source:{id:sourceId,sha256:sha(reference)}})};
+  const f=dbFixture(t,input);
+  f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(npcRawRef(id),taskId);
+  const resultRef='binari/npcs/'+owner+(kind==='portrait'?'/assets/portraits/design-'+id.slice(17,57)+'/image.png':'/design/metadata.json');
+  let saves=0;
+  const job=await runNpcDesignAlphaFromPath({dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,
+   cutout:async()=>assert.fail('already transparent'),
+   pds:{read:async()=>({sha256:sha(transparent),base64:transparent.toString('base64')}),
+    publish:async(_claim,{image})=>{saves++;assert.equal(image.sha256,sha(transparent));assert.deepEqual(Buffer.from(image.base64,'base64'),transparent);return {ok:true,resultRef};},
+    reconcile:async()=>({state:'published',resultRef})}});
+  assert.equal(saves,1);
+  assert.equal(job.state,'completed');
+ }
+});
+test('opaque RGBA is not a cutout and all-clear RGBA never enters removal',async t=>{
+ const opaque=fixturePng(6,true,255);
+ assert.equal(npcDirectPngAlpha(opaque),'opaque');assert.equal(npcDirectPngAlpha(reference),'empty');
+ assert.equal(npcDirectPngAlpha(original),'opaque');assert.equal(npcDirectPngAlpha(transparent),'transparent');
+ const f=dbFixture(t,{kind:'original',intent:'empty'});
+ f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(npcRawRef(id),taskId);
+ const job=await runNpcDesignAlphaFromPath({dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,
+  cutout:async()=>assert.fail(),pds:{read:async()=>({sha256:sha(reference),base64:reference.toString('base64')}),
+   publish:async()=>assert.fail(),reconcile:async()=>assert.fail()}});
+ assert.equal(job.code,'NPC_DESIGN_ALPHA_EMPTY');
+});
 test('alpha retries never touch completed raw or invoke the provider',async t=>{
  const f=dbFixture(t,{kind:'original',intent:'재시도'});
  const raw=f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?");
@@ -202,7 +230,8 @@ wire=json.load(sys.stdin);raw=base64.b64decode(wire["raw"]);source=base64.b64dec
 class Fake:
  def generate(self,claim):
   args=claim["providerRequest"]["arguments"]
-  assert args["transparent_background"] is False and "#00FF00" in args["prompt"]
+  assert args["transparent_background"] is True and "real transparent alpha" in args["prompt"]
+  assert "do not choose green when transparency is available" in args["prompt"]
   assert "Published master art" in args["prompt"] and "Exact character brief" in args["prompt"]
   paths=args.get("referenced_image_paths",[])
   assert len(paths)==(kind!="original")

@@ -7,7 +7,7 @@ import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRet
  markWorkflowTaskFailed} from './workflow-ready.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
 import {settleFailure} from './failure-state.mjs';
-import {npcDirectFrameLimit,npcDirectPngShape} from './npc-direct-image.mjs';
+import {npcDirectFrameLimit,npcDirectPngAlpha,npcDirectPngShape} from './npc-direct-image.mjs';
 
 export const npcDirectDesignOperation='npc.design.generate',npcDirectDesignKey='npc_design_generate';
 export const npcDirectDesignSchema='ngs.npc-design-generate';
@@ -224,9 +224,11 @@ export function runNpcDesignAlphaFromPath(options){
    const original=readRaw(await pds.read(claim,signal));
    const {width,height}=npcDirectPngShape(original);
    reverify();
-   const rendered=await cutout(original,{signal});
+   const alpha=npcDirectPngAlpha(original);
+   assert(alpha!=='empty','NPC_DESIGN_ALPHA_EMPTY');
+   const rendered=alpha==='transparent'?original:await cutout(original,{signal});
    const size=npcDirectPngShape(rendered);
-   assert(size.width===width&&size.height===height&&rendered[25]===6&&!original.equals(rendered)&&sha(rendered)!==input.source?.sha256,'NPC_DESIGN_CUTOUT_GEOMETRY');
+   assert(size.width===width&&size.height===height&&rendered[25]===6&&npcDirectPngAlpha(rendered)==='transparent'&&sha(rendered)!==input.source?.sha256,'NPC_DESIGN_CUTOUT_GEOMETRY');
    return artifactImage(rendered);
   },
   publish:(claim,artifact)=>pds.publish(claim,artifact),
