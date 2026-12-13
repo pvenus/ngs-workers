@@ -674,3 +674,53 @@ test('Chapter Direction publishes to the parent Story with '+count+' references'
  assert.equal(result.state,'completed',JSON.stringify(result));
  assert.equal(f.state().result_ref,path);
 });
+
+test('existing story shot is the single edit image, with framing locked in native prompt',()=>{
+ const {request,referenceContext}=cinematicMultiFixture();
+ const shot={kind:'story-direction',storyOwnerId:referenceContext.story.parentStoryId,officialRequestId:'request.official.'+'8'.repeat(64),sha256:sha(png)};
+ const references={...request.references,images:[shot]};
+ const context={...referenceContext,images:[{kind:shot.kind,sha256:shot.sha256,base64:png.toString('base64'),label:'ref title'}]};
+ assert.equal(validCinematicReferences(references),true);
+ assert.equal(validCinematicReferenceContext(references,context),true);
+ assert.equal(validCinematicReferences({...references,images:[shot,request.references.images[0]]}),false);
+ assert.equal(validCinematicReferenceContext(references,{...context,story:{...context.story,parentStoryId:'request.official.'+'a'.repeat(64)}}),false);
+ const script=String.raw`
+import sys,json,runpy,tempfile,hashlib
+from pathlib import Path
+f=runpy.run_path(sys.argv[1]); data=json.load(sys.stdin)
+p=f['cinematic_source_prompt'](data)
+assert "Edit the single attached published cinematic frame" in p
+assert "Keep its camera position" in p and "Do not re-stage" in p
+assert "Redraw the entire shot from scratch" not in p
+assert p.endswith(data['prompt'])
+with tempfile.TemporaryDirectory() as r:
+ result=f['cinematic_source_refs'](data,Path(r),lambda a:hashlib.sha256(repr(a).encode()).hexdigest())
+ assert len(result['references'])==1
+ assert result['references'][0]['sha256']==data['references']['images'][0]['sha256']
+`;
+ const exec=spawnSync('/usr/bin/python3',['-B','-c',script,fileURLToPath(new URL('./portrait-native.py',import.meta.url))],
+  {input:JSON.stringify({...request,prompt:'항아리만 작게.',design,references,referenceContext:context})});
+ assert.equal(exec.status,0,exec.stderr.toString());
+});
+
+test('variation uses fresh request path and never publishes the unchanged original',async t=>{
+ const base=cinematicMultiFixture();
+ const shot={kind:'story-direction',storyOwnerId:base.referenceContext.story.parentStoryId,officialRequestId:'request.official.'+'8'.repeat(64),sha256:sha(png)};
+ const references={...base.request.references,images:[shot]};
+ const request={...input,prompt:'태항아리 크기만 줄인다.',references};
+ const referenceContext={...base.referenceContext,images:[{kind:shot.kind,sha256:shot.sha256,base64:png.toString('base64'),label:'기준 컷'}]};
+ const path='binari/stories/'+shot.storyOwnerId+'/directions/'+officialRequestId+'/metadata.json';
+ for(const rendered of [png,backgroundPng]){
+  const f=fixture(t,request);
+  const pds={capability:async()=>true,readCinematicSource:async()=>({...request,referenceContext}),
+   readCinematicConcept:async()=>concept(),publishCinematicSource:async(_,artifact)=>{
+    assert.notEqual(rendered,png);
+    assert.equal(artifact.sha256,sha(rendered));return {ok:true,resultRef:path};}};
+  const result=await imageTick({...f,mode:'run',pds,renderCinematicSource:async input=>{
+   assert.deepEqual(input.references,references);assert.deepEqual(input.referenceContext,referenceContext);
+   return rendered;
+  }},{check:safeCheck});
+  if(rendered===png){assert.equal(result.state,'failed');assert.equal(result.diagnostic.reason,'CINEMATIC_SOURCE_RENDER_UNCHANGED');}
+  else {assert.equal(result.state,'completed',JSON.stringify(result));assert.equal(f.state().result_ref,path);}
+ }
+});

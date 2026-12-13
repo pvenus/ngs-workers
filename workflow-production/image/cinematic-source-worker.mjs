@@ -83,10 +83,12 @@ const npcId=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(v
 const beatId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,63}$/u.test(v);
 const refImageLimit=5*1024*1024,refTotalLimit=22*1024*1024;
 const pinnedCinematicMaxImages=12;
-const pinnedCinematicKinds={'background-composite':'background',prop:'prop',portrait:'character'};
+const pinnedCinematicKinds={'background-composite':'background',prop:'prop',portrait:'character','story-direction':'story-direction'};
 const cinematicImageHash=pin=>pin.kind==='prop'?pin.assetSha256:pin.sha256;
 const revision=v=>Number.isSafeInteger(v)&&v>=1;
 const validCinematicImagePin=p=>{
+ if(p?.kind==='story-direction')return exact(p,['kind','storyOwnerId','officialRequestId','sha256'])&&
+  official(p.storyOwnerId)&&official(p.officialRequestId)&&p.storyOwnerId!==p.officialRequestId&&digest(p.sha256);
  if(p?.kind==='background-composite')return exact(p,['kind','bundleId','revision','officialRequestId','sha256'])&&
   typeof p.bundleId==='string'&&/^background[.]layers[.][a-f0-9]{64}$/u.test(p.bundleId)&&revision(p.revision)&&official(p.officialRequestId)&&digest(p.sha256);
  if(p?.kind==='prop')return exact(p,['kind','propId','revision','sha256','assetSha256'])&&
@@ -110,6 +112,7 @@ export function validCinematicReferences(v){
     v.story.beatIds.length<=24&&v.story.beatIds.every(beatId)&&new Set(v.story.beatIds).size===v.story.beatIds.length)&&
   (!ordered||v.backgroundSha256===null&&v.characters.length===0&&v.story!==null&&v.story.beatIds.length===1&&
    Array.isArray(v.images)&&v.images.length>0&&v.images.length<=pinnedCinematicMaxImages&&v.images.every(validCinematicImagePin)&&
+   (!v.images.some(p=>p.kind==='story-direction')||v.images.length===1&&v.images[0].storyOwnerId!==v.story.storyId)&&
    new Set(v.images.map(cinematicImageHash)).size===v.images.length)&&
   Boolean(v.backgroundSha256||v.characters.length||v.story);
 }
@@ -125,12 +128,13 @@ export function validCinematicReferenceContext(refs,v){
  const actualHashes=new Set();
  for(const [i,image] of v.images.entries()){
   const [kind,hash,composite]=expected[i];
+  const byteLimit=kind==='story-direction'?8*1024*1024:refImageLimit;
   if(!exact(image,['kind','sha256','base64','label',...(composite?['sourceSha256']:[])])||image.kind!==kind||
      !digest(image.sha256)||(composite?image.sourceSha256!==hash:image.sha256!==hash)||actualHashes.has(image.sha256)||
-     !contextText(image.label,ordered?1024:480)||typeof image.base64!=='string'||image.base64.length>4*Math.ceil(refImageLimit/3))return false;
+     !contextText(image.label,ordered?1024:480)||typeof image.base64!=='string'||image.base64.length>4*Math.ceil(byteLimit/3))return false;
   const raw=Buffer.from(image.base64,'base64');
   total+=raw.length;
-  if(raw.length<33||raw.length>refImageLimit||total>refTotalLimit||
+  if(raw.length<33||raw.length>byteLimit||total>refTotalLimit||
      !raw.subarray(0,8).equals(signature)||raw.readUInt32BE(8)!==13||raw.toString('ascii',12,16)!=='IHDR'||
      raw.toString('base64')!==image.base64||sha(raw)!==image.sha256)return false;
   actualHashes.add(image.sha256);
@@ -138,7 +142,8 @@ export function validCinematicReferenceContext(refs,v){
  if(refs.story===null)return v.story===null;
  const casting=v.story?.casting;
  const chapter=casting==='uncast'||casting==='referenced';
- if(ordered&&casting!=='referenced'||
+ if(ordered&&refs.images[0].kind==='story-direction'&&v.story?.parentStoryId!==refs.images[0].storyOwnerId||
+    ordered&&casting!=='referenced'||
     casting==='referenced'&&!ordered||
     chapter&&(refs.story.beatIds.length!==1||!official(v.story.parentStoryId)||v.story.parentStoryId===refs.story.storyId||
       casting==='uncast'&&expected.length))return false;
