@@ -108,8 +108,8 @@ class Runner:
   d=claim["providerRequest"]; assert d["arguments"]["transparent_background"] is False
   prompt=d["arguments"]["prompt"]
   assert "2:1, 1536×768" in prompt and "directly on the 2:1 canvas" in prompt and "빈 마루" in prompt
-  assert prompt.index("마른 붓의 굵은 먹선과 큰 여백") < prompt.index("[2 Exact shot request]")
-  assert json.loads(prompt.split("[2 Exact shot request]\n",1)[1])["prompt"] == "저녁의 마당, 바람에 흔들리는 한 점의 불빛."
+  assert prompt.index("마른 붓의 굵은 먹선과 큰 여백") < prompt.index("[Exact shot request]")
+  assert json.loads(prompt.split("[Exact shot request]\n",1)[1])["prompt"] == "저녁의 마당, 바람에 흔들리는 한 점의 불빛."
   assert "exclude-this-other-section" not in prompt
   assert "typography, or logos in ordinary scenes" in prompt
   assert "standalone logo card" in prompt and "only the supplied logo wording, exactly as written" in prompt
@@ -668,7 +668,16 @@ test('Chapter Direction publishes to the parent Story with '+count+' references'
   publishCinematicSource:async()=>({ok:true,resultRef:path})};
  const result=await imageTick({...f,mode:'run',pds,renderCinematicSource:async data=>{
   assert.deepEqual(data.referenceContext,referenceContext);
-  assert.equal(data.design.markdown.includes('미캐스팅'),!count);
+  assert.equal(data.design.markdown,design.markdown+'\n## 스토리 연출 이미지 · 미캐스팅\n\n얼굴이 식별되지 않게.\n');
+  const exec=spawnSync('/usr/bin/python3',['-B','-c',String.raw`
+import json,runpy,sys
+d=json.load(sys.stdin)
+p=runpy.run_path(sys.argv[1])['cinematic_source_prompt'](d)
+assert p.count(d['design']['markdown']) == 1
+assert 'sole authority for visual treatment' in p
+assert 'character with a pinned portrait or an existing character in a source-frame edit' in p
+`,fileURLToPath(new URL('./portrait-native.py',import.meta.url))],{input:JSON.stringify(data)});
+  assert.equal(exec.status,0,exec.stderr.toString());
   return png;
  }},{check:safeCheck});
  assert.equal(result.state,'completed',JSON.stringify(result));
@@ -692,6 +701,8 @@ p=f['cinematic_source_prompt'](data)
 assert "Edit the single attached published cinematic frame" in p
 assert "Keep its camera position" in p and "Do not re-stage" in p
 assert "Redraw the entire shot from scratch" not in p
+assert p.count(data['design']['markdown']) == 1
+assert "source is the staging reference, not a color or rendering reference" in p
 assert p.endswith(data['prompt'])
 with tempfile.TemporaryDirectory() as r:
  result=f['cinematic_source_refs'](data,Path(r),lambda a:hashlib.sha256(repr(a).encode()).hexdigest())

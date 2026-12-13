@@ -190,7 +190,7 @@ export function selectSpiritualDesign(snapshot){
  return result;
 }
 export {validSpiritualDesign};
-export function selectCinematicDesign(snapshot,background=false,uncast=false){
+export function selectCinematicDesign(snapshot,background=false,forBackgroundSource=false){
  const id=background?backgroundDesignId:cinematicDesignId,title=background?backgroundDesignTitle:cinematicDesignTitle;
  const doc=snapshot?.document,groups=doc?.hierarchy?.groups,archived=doc?.hierarchy?.archivedCategoryIds;
  require(doc?.projectId===masterConceptProjectId&&Array.isArray(doc.sections)&&Array.isArray(groups)&&
@@ -205,11 +205,10 @@ export function selectCinematicDesign(snapshot,background=false,uncast=false){
   'CINEMATIC_DESIGN_UNAVAILABLE');
  const sourceMarkdown=section.fields[0].value;
  const directionHeading='## 스토리 연출 이미지 · 미캐스팅';
- const marker=sourceMarkdown.indexOf('\n'+directionHeading+'\n');
- require(!uncast||!background&&marker>=0&&sourceMarkdown.slice(marker+directionHeading.length+2).trim(),
-  'STORY_DIRECTION_MASTER_GUIDE_UNAVAILABLE');
- // The new section is scoped to storyboard outputs, never generic cinematic production.
- const markdown=marker<0||uncast?sourceMarkdown:sourceMarkdown.slice(0,marker).trimEnd();
+ // Every cinematic request reads exactly the same full document. The separate
+ // background-source workflow keeps its preexisting auxiliary excerpt.
+ const marker=forBackgroundSource?sourceMarkdown.indexOf('\n'+directionHeading+'\n'):-1;
+ const markdown=marker<0?sourceMarkdown:sourceMarkdown.slice(0,marker).trimEnd();
  const selected={categoryId:id,markdown,sha256:sha(markdown)};
  require(validCinematicDesign(selected,background),'CINEMATIC_DESIGN_UNAVAILABLE');
  if(!background)return selected;
@@ -442,12 +441,12 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
    }else require(sourceSha256===undefined&&base64===undefined);
    stage='read-design';
    const snapshot=await pds.readCinematicConcept(signal);
-   const selected=background?selectCinematicDesign(snapshot,true):{design:selectCinematicDesign(snapshot,false,referenceContext?.story?.casting==='uncast')};
+   const selected=background?selectCinematicDesign(snapshot,true):{design:selectCinematicDesign(snapshot)};
    signal?.throwIfAborted();verifyCurrent();
    stage='render';
    const backgroundStage=v2?(profile.v2??'pixel'):null;
    const spiritual=backgroundStage==='spiritual'?selectSpiritualDesign(snapshot):null;
-   const png=await renderCinematicSource({...background?{title:input.title,prompt:backgroundStagePrompt(input,backgroundStage)}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot)}:{}),...(backgroundStage?{backgroundStage}:{}),...(profile.vision?{backgroundWorkflow:'vision'}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{}),...(referenceContext?{referenceContext}:{})},{signal});
+   const png=await renderCinematicSource({...background?{title:input.title,prompt:backgroundStagePrompt(input,backgroundStage)}:input,...selected,...(profile.chain===1?{cinematic:selectCinematicDesign(snapshot,false,true)}:{}),...(backgroundStage?{backgroundStage}:{}),...(profile.vision?{backgroundWorkflow:'vision'}:{}),...(spiritual?{spiritual}:{}),...(reference?{reference}:{}),...(referenceContext?{referenceContext}:{})},{signal});
    stage='validate-png';
    const geometry=sourceGeometry(png,{background,pixelDraft:backgroundStage==='pixel'}),sha256=sha(png);
    const resultRef=referenceContext?.story?.parentStoryId?
