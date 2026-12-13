@@ -94,8 +94,8 @@ test('dispatches and publishes exact NPC '+kind+' with no planning task',async t
  assert.deepEqual(result,{state:'completed',taskId,resultRef});
  assert.deepEqual(order,['read','master','render','publish']);
 });
-test('only cutout and variant asset slots are permitted as derivative sources',()=>{
- const input={kind:'portrait',intent:'옆모습',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
+test('variant generation accepts only cutout and variant asset slots',()=>{
+ const input={kind:'variant',intent:'옆모습',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
  assert.equal(validNpcDirectDesignInput(input),true);
  assert.equal(validNpcDirectDesignInput({...input,source:{...input.source,id:'variant-'+'3'.repeat(64)}}),true);
  assert.equal(validNpcDirectDesignInput({...input,source:{...input.source,id:'original'}}),false);
