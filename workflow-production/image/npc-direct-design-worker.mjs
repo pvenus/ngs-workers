@@ -12,6 +12,7 @@ import {npcDirectFrameLimit,npcDirectPngAlpha,npcDirectPngShape} from './npc-dir
 export const npcDirectDesignOperation='npc.design.generate',npcDirectDesignKey='npc_design_generate';
 export const npcDirectDesignSchema='ngs.npc-design-generate';
 export const npcDesignAlphaOperation='npc.design.remove-background',npcDesignAlphaKey='npc_design_remove_background';
+export const npcDesignPublishKinds=Object.freeze(['original','variant','portrait','representative']);
 export const npcRawRef=id=>'ngs-private:npc-design/'+id+'/raw';
 const idPattern=/^request[.]official[.][a-f0-9]{64}$/u,npcPattern=/^(?:npc|character)[.][A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u;
 const portraitSourcePattern=/^(?:named-portrait\/[a-z0-9][a-z0-9_-]{0,47}|portrait\/(?:representative|idle|combat)\/portrait)$/u;
@@ -45,7 +46,7 @@ function nextStage(dbPath,s){
 export const nextNpcDirectDesignFromPath=dbPath=>nextStage(dbPath,imageStage);
 export const nextNpcDesignAlphaFromPath=dbPath=>nextStage(dbPath,alphaStage);
 export function validNpcDirectDesignInput(input){
- if(!['original','variant','portrait','representative'].includes(input?.kind)||typeof input.intent!=='string'||!input.intent.isWellFormed()||
+ if(!npcDesignPublishKinds.includes(input?.kind)||typeof input.intent!=='string'||!input.intent.isWellFormed()||
     input.intent!==input.intent.trim()||!input.intent||[...input.intent].length>2000||Buffer.byteLength(input.intent)>6000||
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(input.intent))return false;
  if(input.kind==='original')return exact(input,['kind','intent']);

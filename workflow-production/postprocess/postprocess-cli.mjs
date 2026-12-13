@@ -1,4 +1,4 @@
-import {nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath,npcDesignAlphaOperation} from '../image/npc-direct-design-worker.mjs';
+import {nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath,npcDesignAlphaOperation,npcDesignPublishKinds} from '../image/npc-direct-design-worker.mjs';
 import {detectLostPortraitReadsFromPath} from '../image/portrait-read-owner.mjs';
 import {createNpcDesignCutout,createNpcOriginalFrame,npcDesignAlphaPorts} from './npc-design-alpha.mjs';
 import {runNpcSpritePrepare} from '../image/npc-spritesheet-worker.mjs';
@@ -39,6 +39,9 @@ export function parseArgs(args){
 }
 async function main(){
  const options=parseArgs(process.argv.slice(2));
+ // The postprocess checkout must understand the same-pixel representative
+ // publication path before it claims NPC alpha/publication jobs.
+ if(!npcDesignPublishKinds.includes('representative'))throw Error('POSTPROCESS_NPC_DESIGN_CONTRACT_MISMATCH');
  assertDatabasePath(options.dbPath);
  const db=new DatabaseSync(options.dbPath);
  protectSchema(db);db.exec('PRAGMA busy_timeout=5000');
