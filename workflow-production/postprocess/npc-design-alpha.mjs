@@ -54,6 +54,28 @@ export async function createNpcDesignCutout({configPath,corridorConfigPath}){
  };
 }
 
+// This path uses only Pillow and never loads the background-removal model.
+export async function createNpcOriginalFrame({configPath}){
+ if(!absolute(configPath))throw Error('NPC_DESIGN_FRAME_CONFIG');
+ const {FRAME_ALPHA_PYTHON:python}=JSON.parse(await readFile(configPath,'utf8'));
+ if(!absolute(python))throw Error('NPC_DESIGN_FRAME_CONFIG');
+ const frameEntry=fileURLToPath(new URL('./npc-original-frame.py',import.meta.url));
+ await Promise.all([access(python,constants.X_OK),access(frameEntry,constants.R_OK)]);
+ return async function frameNpcOriginal(raw,{signal}={}){
+  signal?.throwIfAborted();npcDirectPngShape(raw);
+  const root=await mkdtemp(join(tmpdir(),'ngs-npc-original-frame-'));
+  try{
+   const input=join(root,'input.png'),output=join(root,'output.png');
+   await writeFile(input,raw,{flag:'wx',mode:0o600});
+   try{await exec(python,['-B',frameEntry,input,output],{env:{HOME:process.env.HOME??'/tmp',PATH:'/usr/bin:/bin',PYTHONDONTWRITEBYTECODE:'1'},signal,timeout:60_000,killSignal:'SIGKILL'});}
+   catch{signal?.throwIfAborted();throw Error('NPC_DESIGN_FRAME_FAILED');}
+   const stat=await lstat(output);
+   if(!stat.isFile()||stat.size>npcDirectFrameLimit)throw Error('NPC_DESIGN_FRAME_OUTPUT');
+   return readFile(output);
+  }finally{await rm(root,{recursive:true,force:true});}
+ };
+}
+
 export function npcDesignAlphaPorts({transport=fixedMotionHttp}={}){
  const route='/v1/npcs/ownership/workflow-design/alpha';
  const json=async(suffix,body,signal,timeout,limit)=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(

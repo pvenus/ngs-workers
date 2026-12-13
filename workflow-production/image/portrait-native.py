@@ -601,9 +601,9 @@ def npc_direct_design_prompt(data):
                      "crop as requested. Leave clear canvas margins and do not produce a direction sheet.")
     }[kind]
     alpha_contract = (
-        "The variation must have real alpha itself. Do not draw any colored backing, even as an intermediate. "
-        "Use the attached transparent image as the identity reference and keep its background genuinely clear."
-        if kind == "variant" else
+        "The image must have real alpha itself. Do not draw any colored backing, even as an intermediate. "
+        "Keep the character isolated on a genuinely clear canvas."
+        if kind in ("original", "variant") else
         "Only if the tool cannot deliver any alpha at all, use a perfectly flat pure-green background "
         "instead for later removal; do not choose green when transparency is available."
     )

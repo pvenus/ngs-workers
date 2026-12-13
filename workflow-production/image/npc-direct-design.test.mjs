@@ -95,7 +95,7 @@ test('NPC '+kind+' renders raw only, then alpha publishes the exact final result
  assert.deepEqual({...nextNpcDirectDesignFromPath(f.dbPath)},{taskId,officialRequestId:id});
  assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
  const settings=parseImageArgs(['--execute','--db',f.dbPath,'--official-request-id',id,'--task-id',taskId,'--operation',npcDirectDesignOperation]);
- const order=[],sourceRaw=kind==='variant'?transparent:original;
+ const order=[],sourceRaw=kind==='portrait'?original:transparent;
  const stagePayload={sha256:sha(sourceRaw),base64:sourceRaw.toString('base64')};
  const pds={readNpcDirectDesign:async c=>{
   order.push('read');assert.equal(c.officialRequestId,id);
@@ -116,30 +116,32 @@ test('NPC '+kind+' renders raw only, then alpha publishes the exact final result
  assert.deepEqual(result,{state:'completed',taskId,resultRef:npcRawRef(id)});
  assert.deepEqual(order,['read','master','render','publish-raw']);
  assert.deepEqual({...nextNpcDesignAlphaFromPath(f.dbPath)},{taskId:alphaTaskId,officialRequestId:id});
- const cleaned=await runNpcDesignAlphaFromPath({dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,cutout:async raw=>{
-  assert.notEqual(kind,'variant');order.push('alpha');assert.deepEqual(raw,original);return transparent;
+ const cleaned=await runNpcDesignAlphaFromPath({dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,frameOriginal:async raw=>{order.push('frame');assert.equal(kind,'original');return raw;},cutout:async raw=>{
+  assert.equal(kind,'portrait');order.push('alpha');assert.deepEqual(raw,original);return transparent;
  },pds:{read:async()=>stagePayload,publish:async(claim,a)=>{
   order.push('publish-alpha');assert.equal(claim.taskId,alphaTaskId);
   assert.deepEqual(a,{image:{sha256:sha(transparent),base64:transparent.toString('base64')}});
   return {ok:true,resultRef};
  },reconcile:async()=>assert.fail()}});
  assert.deepEqual(cleaned,{state:'completed',taskId:alphaTaskId,resultRef});
- assert.deepEqual(order,['read','master','render','publish-raw',...(kind==='variant'?[]:['alpha']),'publish-alpha']);
+ assert.deepEqual(order,['read','master','render','publish-raw',...(kind==='portrait'?['alpha']:kind==='original'?['frame']:[]),'publish-alpha']);
 });
-test('an opaque variant is rejected before raw save or before a legacy raw can call removal',async t=>{
- const input={kind:'variant',intent:'native alpha required',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
+for(const kind of ['original','variant'])
+test('an opaque '+kind+' is rejected before raw save and never calls removal',async t=>{
+ const input={kind,intent:'native alpha required',...(kind==='variant'?{npcId:owner,source:{id:sourceId,sha256:sha(reference)}}:{})};
+ const expected='NPC_DESIGN_'+kind.toUpperCase()+'_REQUIRES_ALPHA';
  const f=dbFixture(t,input);
  const result=await imageTick({...f,mode:'execute',operation:npcDirectDesignOperation,officialRequestId:id,taskId,
   renderNpcDirectDesign:async()=>fixturePng(6,true,255),
-  pds:{readNpcDirectDesign:async()=>({...input,source:{...input.source,base64:reference.toString('base64')}}),
+  pds:{readNpcDirectDesign:async()=>({...input,npcId:owner,source:input.source?{...input.source,base64:reference.toString('base64')}:null}),
    resultNpcDirectDesign:async()=>({state:'absent'}),readCinematicConcept:async()=>master,
    publishNpcDirectDesign:async()=>assert.fail(),reconcileNpcDirectDesign:async()=>assert.fail()}},
   {check:async()=>({ready:true})});
- assert.equal(result.code,'NPC_DESIGN_VARIANT_REQUIRES_ALPHA');
+ assert.equal(result.code,expected);
  f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(npcRawRef(id),taskId);
  const legacy=await runNpcDesignAlphaFromPath({...f,officialRequestId:id,taskId:alphaTaskId,cutout:async()=>assert.fail(),
   pds:{read:async()=>rawPayload,publish:async()=>assert.fail(),reconcile:async()=>assert.fail()}});
- assert.equal(legacy.code,'NPC_DESIGN_VARIANT_REQUIRES_ALPHA');
+ assert.equal(legacy.code,expected);
 });
 test('actual transparent PNG is published byte-for-byte without any background removal',async t=>{
  for(const kind of ['original','variant','portrait']){
@@ -149,7 +151,7 @@ test('actual transparent PNG is published byte-for-byte without any background r
   const resultRef='binari/npcs/'+owner+(kind==='portrait'?'/assets/portraits/design-'+id.slice(17,57)+'/image.png':'/design/metadata.json');
   let saves=0;
   const job=await runNpcDesignAlphaFromPath({dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,
-   cutout:async()=>assert.fail('already transparent'),
+   cutout:async()=>assert.fail('already transparent'),frameOriginal:async raw=>{assert.equal(kind,'original');return raw;},
    pds:{read:async()=>({sha256:sha(transparent),base64:transparent.toString('base64')}),
     publish:async(_claim,{image})=>{saves++;assert.equal(image.sha256,sha(transparent));assert.deepEqual(Buffer.from(image.base64,'base64'),transparent);return {ok:true,resultRef};},
     reconcile:async()=>({state:'published',resultRef})}});
@@ -169,10 +171,10 @@ test('opaque RGBA is not a cutout and all-clear RGBA never enters removal',async
  assert.equal(job.code,'NPC_DESIGN_ALPHA_EMPTY');
 });
 test('alpha retries never touch completed raw or invoke the provider',async t=>{
- const f=dbFixture(t,{kind:'original',intent:'재시도'});
+ const f=dbFixture(t,{kind:'portrait',intent:'재시도',npcId:owner,source:{id:sourceId,sha256:sha(reference)}});
  const raw=f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?");
  raw.run(npcRawRef(id),taskId);
- const resultRef='binari/npcs/'+owner+'/design/metadata.json';
+ const resultRef='binari/npcs/'+owner+'/assets/portraits/design-'+id.slice(17,57)+'/image.png';
  const attempt={dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,
   pds:{read:async()=>rawPayload,publish:async()=>({ok:true,resultRef}),reconcile:async()=>assert.fail()}};
  const failed=await runNpcDesignAlphaFromPath({...attempt,cutout:async()=>{throw Error('NPC_DESIGN_CUTOUT_NOT_ISOLATED');}});
@@ -247,7 +249,7 @@ class Fake:
  def generate(self,claim):
   args=claim["providerRequest"]["arguments"]
   assert args["transparent_background"] is True and "real transparent alpha" in args["prompt"]
-  if kind=="variant":
+  if kind in ("original","variant"):
    assert "must have real alpha itself" in args["prompt"]
    assert "pure-green background" not in args["prompt"]
   else:

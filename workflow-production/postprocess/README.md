@@ -205,10 +205,13 @@ retain their own one-task contract.
 `npc_design_remove_background` claims the existing raw predecessor and publishes
 through the existing NPC design alpha operation. PNGs with both genuine
 transparent and visible samples are published byte-for-byte. Completely
-transparent PNGs fail before conversion. Variations require genuine transparency
-at generation and never invoke the removal model; their follow-up step only
-authenticates the predecessor and commits the unchanged PNG. For originals and
-portraits, RGB and opaque RGBA go to removal
+transparent PNGs fail before conversion. Originals and variations require genuine
+transparency at generation and never invoke the removal model; their
+follow-up step authenticates the predecessor. Variations are committed
+byte-for-byte. The original is also committed byte-for-byte in the original
+slot. Only its protected reference variant is reframed: retain the whole
+nonzero-alpha subject at native scale, with each edge having 5% of the
+corresponding final canvas dimension (rounded up to whole pixels). Only the separate portrait path sends RGB or opaque RGBA to removal
 only when their background is chroma green; other opaque backgrounds fail
 explicitly and must not be published as cutouts. Removal uses only the installed
 offline CorridorKey v2 MLX FP32 static profile (single-frame, green screen).
