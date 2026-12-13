@@ -27,6 +27,6 @@ export function productionImageRenderer(render){
    imageStyle:raw?'original-eight-way.v1':'production-pixel.v1',posePreset:b.sourceId??('named-'+b.key),
    direction:b.direction,generationId:oid,reference:b.reference};
   const png=await render(input,{signal});
-  return !raw||!b.sourceId?png:fit(png,b.width,b.height,signal);
+  return b.raw===true||!raw||!b.sourceId?png:fit(png,b.width,b.height,signal);
  };
 }

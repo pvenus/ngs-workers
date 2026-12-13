@@ -6,15 +6,20 @@ export const spritePortraitStages=Object.freeze(['sprite-quarter','sprite-pixel'
 export const productionKey=(stage,direction)=>'portrait_prod_'+stage.replace('-','_')+'_'+direction;
 export function productionGraph(payload){
  if(payload.schemaVersion===directionRepairSchema)return directionRepairGraph(payload);
- if([eightExpansionSchema,sixExpansionSchema].includes(payload.schemaVersion))return expansionGraph(payload);
+ if([eightExpansionSchema,sixExpansionSchema,sixRawSchema].includes(payload.schemaVersion))return expansionGraph(payload);
  return [];
 }
-export const productionRef=({npcId,sourceId,direction,stage})=>'binari/npcs/'+npcId+'/assets/portraits/expansions/'+sourceId+'/'+direction+'/'+stage+'.png';
+export const productionRef=({npcId,sourceId,direction,stage,raw},oid)=>'binari/npcs/'+npcId+'/assets/portraits/'+(raw?'raw-expansions/'+oid+'/'+sourceId+'/'+direction+'.png':'expansions/'+sourceId+'/'+direction+'/'+stage+'.png');
 
 export const eightExpansionSchema='ngs.npc-portrait-eight-way.v2';
 export const sixExpansionSchema='ngs.npc-portrait-six-way.v1';
+export const sixRawSchema='ngs.npc-portrait-six-way';
 export function expansionGraph(payload){
- if(![eightExpansionSchema,sixExpansionSchema].includes(payload.schemaVersion)||!Array.isArray(payload.portraits))return [];
+ if(payload.schemaVersion===sixRawSchema)return Array.isArray(payload.portraits)?payload.portraits.flatMap((source,i)=>
+  ['n','ne','se','s','sw','nw'].map(direction=>({key:'portrait8raw_'+i+'_'+direction,
+   input:{npcId:payload.npcId,sourceId:source.id,sourceSha256:source.sha256,stage:'original',direction,raw:true},
+   depends:null,workerType:'image'}))):[];
+ if(![eightExpansionSchema,sixExpansionSchema,sixRawSchema].includes(payload.schemaVersion)||!Array.isArray(payload.portraits))return [];
  return payload.portraits.flatMap((source,i)=>productionDirections.filter(d=>payload.schemaVersion!==sixExpansionSchema||!['e','w'].includes(d)).flatMap(direction=>{
   const k=stage=>'portrait8p_'+i+'_'+productionKey(stage,direction).slice(14);
   const task=(stage,depends,workerType)=>({key:k(stage),input:{npcId:payload.npcId,sourceId:source.id,sourceSha256:source.sha256,stage,direction},

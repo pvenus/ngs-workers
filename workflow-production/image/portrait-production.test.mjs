@@ -5,7 +5,7 @@ import {mkdtempSync,realpathSync,chmodSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {productionGraph,productionRef,productionType,eightExpansionSchema} from './portrait-production-contract.mjs';
+import {productionGraph,productionRef,productionType,eightExpansionSchema,sixRawSchema} from './portrait-production-contract.mjs';
 import {nextProduction,runProduction} from './portrait-production-runner.mjs';
 import {productionImageRenderer} from './portrait-production-render.mjs';
 import * as post from '../postprocess/portrait-production-runner.mjs';
@@ -161,4 +161,37 @@ test('direction replacement uses exactly the ordinary image parameters and cente
    assert.doesNotMatch(seen.at(-1).poseDirection,/rotat/i);
   }
  }
+});
+
+
+test('raw six-way runs only in image worker, preserving provider PNG bytes even at a different size',async t=>{
+ const folder=mkdtempSync(join(realpathSync(tmpdir()),'ngs-portrait-six-raw-'));
+ const dbPath=join(folder,'db.sqlite'),db=new DatabaseSync(dbPath);
+ t.after(()=>{db.close();rmSync(folder,{recursive:true,force:true});});chmodSync(dbPath,0o600);
+ db.exec(`CREATE TABLE workflow_runs(official_request_id,request_type,schema_version,state,reason,payload,payload_sha256,project_id,registered_at);
+ CREATE TABLE workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,depends_on_task_id,task_input,status,result_ref,updated_at,retry_count,save_started_at,portrait_read_owner_pid);`);
+ const officialRequestId='request.official.'+'a'.repeat(64);
+ const payload={npcId:'npc.fixture',projectId:'binari',schemaVersion:sixRawSchema,portraits:[{id:'standard-idle',sha256:hash(png)}]};
+ const body=canonical(payload),tasks=productionGraph(payload);
+ assert.equal(tasks.length,6);
+ db.prepare('INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,?,?,?)').run(officialRequestId,'npc.portrait.eight-way',sixRawSchema,'planned',null,body,hash(body),'binari',1);
+ for(const q of tasks)
+  db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,?,?,'pending',NULL,1,0,NULL,NULL)").run(
+   'workflow.task.'+hash(canonical([officialRequestId,q.key])),officialRequestId,q.key,productionType,q.workerType,q.depends,canonical(q.input));
+ assert.equal(post.nextProduction(dbPath,'postprocess'),null);
+ const reference={sha256:hash(png),assetId:hash(png)+'.png',base64:png.toString('base64')};
+ const generated=Buffer.from(png);generated.writeUInt32BE(14,16);generated.writeUInt32BE(9,20);
+ for(let i=0;i<6;i++){
+  const selected=nextProduction(dbPath,'image');
+  const input=JSON.parse(db.prepare('SELECT task_input FROM workflow_tasks WHERE task_id=?').get(selected.taskId).task_input);
+  const resultRef=productionRef(input,officialRequestId);
+  const pds={async read(){return {...input,reference,basis:'b'.repeat(64),character:{},width:4,height:4};},
+   async publish(claim,a){assert.equal(a.base64,generated.toString('base64'));
+    db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(resultRef,claim.taskId);
+    return {ok:true,resultRef};}};
+  const r=await runProduction({...selected,dbPath,lane:'image',pds,
+   render:productionImageRenderer(async b=>{assert.equal(b.imageStyle,'original-eight-way.v1');return generated;})});
+  assert.equal(r.state,'completed');assert.equal(r.resultRef,resultRef);
+ }
+ assert.equal(nextProduction(dbPath,'image'),null);
 });
