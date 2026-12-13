@@ -286,7 +286,7 @@ test('retired named portrait versions never reach PDS or image generation',async
  }
 });
 
-test('eight-way worker renders one original with the exact pinned source and acknowledges PDS publication',async t=>{
+test('historical eight-way worker request is not claimed by the current resident',async t=>{
  const {eightType,eightSchema,eightKey,eightRef}=await import('./portrait-eight-contract.mjs');
  const f=fixture(t),reference={assetId:sha(png)+'.png',sha256:sha(png),base64:png.toString('base64')};
  const input={npcId:'npc.fixture',source:{id:'named-combat',sha256:reference.sha256},direction:'n'},key=eightKey(0,'n');
@@ -295,19 +295,9 @@ test('eight-way worker renders one original with the exact pinned source and ack
  f.db.prepare('UPDATE workflow_runs SET request_type=?,schema_version=?,payload=?,payload_sha256=?').run(eightType,eightSchema,payload,sha(payload));
  f.db.prepare('UPDATE workflow_tasks SET task_id=?,task_key=?,task_type=?,task_input=?').run(id,key,eightType,canonical(input));
  let calls=0;
- const pds={capability:async(_s,op)=>op===eightType,
-  readUiAsset:async()=>({...input,basis,character:{npcId:input.npcId},artDirection:'원본 유지',reference}),
-  publishUiAsset:async(op,claim,artifact)=>{
-   assert.equal(op,eightType);assert.equal(claim.taskId,id);
-   assert.deepEqual(artifact,{basis,sha256:sha(png),base64:reference.base64});
-   f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?,portrait_read_owner_pid=NULL").run(resultRef);
-   return {ok:true,resultRef};
-  }};
- const result=await imageTick({...f,mode:'run',pds,render:async data=>{
-  calls++;assert.equal(data.reference.sha256,reference.sha256);assert.equal(data.imageStyle,'original-eight-way.v1');
-  assert.equal(data.direction,input.direction);assert.equal(data.generationId,officialRequestId);return png;
- }},{check:safeCheck});
- assert.deepEqual(result,{state:'completed',taskId:id,resultRef});assert.equal(calls,1);
+ const pds={capability:async()=>assert.fail('historical eight-way must not access PDS')};
+ const result=await imageTick({...f,mode:'run',pds,render:async()=>assert.fail('historical eight-way must not render')},{check:safeCheck});
+ assert.equal(result.state,'idle');
 });
 
 test('v2 pins the selected scene and gives spiritual and pixel independent copies of the original',async t=>{
