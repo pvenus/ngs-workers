@@ -107,3 +107,15 @@ test('layer folder deletion requests the shared exact-target PDS capability and 
  await pds.deleteTargets(command,binding,'file.delete');
  assert.deepEqual(calls[1].body,{claim:binding,target});
 });
+
+test('story direction sends only its pinned directory through the claimed storage route',async()=>{
+ const id=n=>'request.official.'+n.repeat(64),target={root:'canonical-files/binari/stories',path:id('a')+'/directions/'+id('b'),kind:'directory'};
+ const task={type:'file.delete',key:'file_delete',workerType:'file',input:{target,expected:{officialRequestId:id('b'),sha256:'c'.repeat(64)}}};
+ const command=deleteCommandFromPlannedTask(task);
+ assert.deepEqual(command.targets,[{kind:'story-direction-directory',id:target.path}]);
+ const calls=[];
+ const pds=localPorts({singleTarget:true,transport:async r=>{calls.push(r);return {ok:true};}});
+ await pds.deleteTargets(command,binding,'file.delete');
+ assert.deepEqual(calls.at(-1).body,{claim:binding,target});
+ assert.throws(()=>deleteCommandFromPlannedTask({...task,input:{...task.input,expected:{...task.input.expected,officialRequestId:id('f')}}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
+});

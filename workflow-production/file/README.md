@@ -172,3 +172,9 @@ reconstructed official claim and exact target. Filex alone maps it to the
 owner's `design/variants/<variant ID>/` and commits its quarantine and manifest
 change together. The original, locked cutout, active inputs and parent variants
 are not deleted. Published portraits are independent files.
+
+A published story direction uses the existing single-target `file.delete` File
+task. The only eligible directory is `<story official ID>/directions/<direction
+official ID>` under `canonical-files/binari/stories` with the exact original
+official request ID and image SHA-256 pinned. The worker delegates the claimed
+move to PDS/Filex; it does not delete local paths or call a model.
