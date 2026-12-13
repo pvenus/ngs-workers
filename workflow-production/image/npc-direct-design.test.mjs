@@ -126,6 +126,22 @@ test('NPC '+kind+' renders raw only, then alpha publishes the exact final result
  assert.deepEqual(cleaned,{state:'completed',taskId:alphaTaskId,resultRef});
  assert.deepEqual(order,['read','master','render','publish-raw',...(kind==='portrait'?['alpha']:kind==='original'?['frame']:[]),'publish-alpha']);
 });
+test('explicit representative selection copies the named portrait without reading master art, generating or matting',async t=>{
+ const name='named-portrait/design-'+'c'.repeat(40),source={id:name,sha256:sha(transparent)};
+ const input={kind:'representative',intent:'대표 지정',npcId:owner,source};
+ const f=dbFixture(t,input),data={sha256:source.sha256,base64:transparent.toString('base64')};
+ const raw=await imageTick({...f,mode:'execute',operation:npcDirectDesignOperation,officialRequestId:id,taskId,
+  renderNpcDirectDesign:async()=>assert.fail('selection must not generate'),
+  pds:{readNpcDirectDesign:async()=>({...input,source:{...source,base64:data.base64}}),
+   resultNpcDirectDesign:async()=>({state:'absent'}),readCinematicConcept:async()=>assert.fail('selection needs no art'),
+   publishNpcDirectDesign:async(_claim,{image})=>{assert.deepEqual(image,data);return {ok:true,resultRef:npcRawRef(id)};},
+   reconcileNpcDirectDesign:async()=>assert.fail()}},{check:async()=>({ready:true})});
+ assert.equal(raw.state,'completed');
+ const resultRef='binari/npcs/'+owner+'/assets/portraits/representative/portrait.png';
+ const chosen=await runNpcDesignAlphaFromPath({...f,officialRequestId:id,taskId:alphaTaskId,cutout:async()=>assert.fail(),
+  pds:{read:async()=>data,publish:async(_claim,{image})=>{assert.deepEqual(image,data);return {ok:true,resultRef};},reconcile:async()=>assert.fail()}});
+ assert.equal(chosen.resultRef,resultRef);assert.equal(chosen.state,'completed');
+});
 for(const kind of ['original','variant'])
 test('an opaque '+kind+' is rejected before raw save and never calls removal',async t=>{
  const input={kind,intent:'native alpha required',...(kind==='variant'?{npcId:owner,source:{id:sourceId,sha256:sha(reference)}}:{})};

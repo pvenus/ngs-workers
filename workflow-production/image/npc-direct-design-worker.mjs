@@ -21,7 +21,7 @@ const taskFor=(id,key=npcDirectDesignKey)=>'workflow.task.'+sha(canonical([id,ke
 const imageStage={lane:'image',type:npcDirectDesignOperation,key:npcDirectDesignKey};
 const alphaStage={lane:'postprocess',type:npcDesignAlphaOperation,key:npcDesignAlphaKey};
 const requiredAlphaError=kind=>kind==='original'?'NPC_DESIGN_ORIGINAL_REQUIRES_ALPHA':
- kind==='variant'?'NPC_DESIGN_VARIANT_REQUIRES_ALPHA':null;
+ kind==='variant'?'NPC_DESIGN_VARIANT_REQUIRES_ALPHA':kind==='representative'?'NPC_DESIGN_REPRESENTATIVE_REQUIRES_ALPHA':null;
 const knownError=/^NPC_DESIGN_[A-Z0-9_]{1,80}$/u;
 const exactGraphWhere=`r.state='planned' AND r.reason IS NULL AND r.project_id='binari' AND r.request_type=? AND r.schema_version=?
  AND t.worker_type=? AND t.task_type=? AND t.task_key=? AND t.result_ref IS NULL`;
@@ -45,12 +45,12 @@ function nextStage(dbPath,s){
 export const nextNpcDirectDesignFromPath=dbPath=>nextStage(dbPath,imageStage);
 export const nextNpcDesignAlphaFromPath=dbPath=>nextStage(dbPath,alphaStage);
 export function validNpcDirectDesignInput(input){
- if(!['original','variant','portrait'].includes(input?.kind)||typeof input.intent!=='string'||!input.intent.isWellFormed()||
+ if(!['original','variant','portrait','representative'].includes(input?.kind)||typeof input.intent!=='string'||!input.intent.isWellFormed()||
     input.intent!==input.intent.trim()||!input.intent||[...input.intent].length>2000||Buffer.byteLength(input.intent)>6000||
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(input.intent))return false;
  if(input.kind==='original')return exact(input,['kind','intent']);
  return exact(input,['kind','intent','npcId','source'])&&typeof input.npcId==='string'&&npcPattern.test(input.npcId)&&
-  exact(input.source,['id','sha256'])&&typeof input.source.id==='string'&&(sourcePattern.test(input.source.id)||input.kind==='portrait'&&portraitSourcePattern.test(input.source.id))&&
+  exact(input.source,['id','sha256'])&&typeof input.source.id==='string'&&(input.kind==='representative'?/^named-portrait\/design-[a-f0-9]{40}$/.test(input.source.id):sourcePattern.test(input.source.id)||input.kind==='portrait'&&portraitSourcePattern.test(input.source.id))&&
   typeof input.source.sha256==='string'&&hex.test(input.source.sha256);
 }
 
@@ -137,7 +137,7 @@ function readRaw(dto){
 }
 function finalRef(input,officialRequestId){
  const npcId=input.npcId??'npc.design-'+officialRequestId.slice(17),npcRoot='binari/npcs/'+npcId+'/';
- return input.kind==='portrait'?npcRoot+'assets/portraits/design-'+officialRequestId.slice(17,57)+'/image.png':npcRoot+'design/metadata.json';
+ return input.kind==='portrait'?npcRoot+'assets/portraits/design-'+officialRequestId.slice(17,57)+'/image.png':input.kind==='representative'?npcRoot+'assets/portraits/representative/portrait.png':npcRoot+'design/metadata.json';
 }
 async function execute({dbPath,officialRequestId,taskId,pds,signal},stage,work){
  assert(typeof officialRequestId==='string'&&idPattern.test(officialRequestId)&&taskId===taskFor(officialRequestId,stage.key));
@@ -205,6 +205,10 @@ export function runNpcDirectDesignFromPath(options){
    if(published(prior,resultRef))return null;
    assert(exact(prior,['state'])&&prior.state==='absent','NPC_DESIGN_RAW_RECEIPT_INVALID');
    const basis=readBasis(input,await pds.readNpcDirectDesign(claim,signal),officialRequestId);
+   if(input.kind==='representative'){
+    assert(npcDirectPngAlpha(basis.source)==='transparent','NPC_DESIGN_REPRESENTATIVE_REQUIRES_ALPHA');
+    reverify();return artifactImage(basis.source);
+   }
    const masterMarkdown=selectNpcDirectMaster(await pds.readCinematicConcept(signal));
    reverify();
    const rendered=await renderNpcDirectDesign({kind:input.kind,intent:input.intent,masterMarkdown,
@@ -239,7 +243,7 @@ export function runNpcDesignAlphaFromPath(options){
    }else rendered=alpha==='transparent'?original:await cutout(original,{signal});
    const size=npcDirectPngShape(rendered);
    assert((input.kind==='original'||size.width===width&&size.height===height)&&rendered[25]===6&&
-    npcDirectPngAlpha(rendered)==='transparent'&&sha(rendered)!==input.source?.sha256,'NPC_DESIGN_CUTOUT_GEOMETRY');
+    npcDirectPngAlpha(rendered)==='transparent'&&(input.kind==='representative'?sha(rendered)===input.source.sha256:sha(rendered)!==input.source?.sha256),'NPC_DESIGN_CUTOUT_GEOMETRY');
    return artifactImage(rendered);
   },
   publish:(claim,artifact)=>pds.publish(claim,artifact),

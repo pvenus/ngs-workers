@@ -598,7 +598,7 @@ def npc_direct_design_prompt(data):
                     "change says otherwise. Leave clear canvas margins."),
         "portrait": ("Make a single character portrait based only on the attached character as the visual reference. "
                      "Keep facial identity, costume and unmistakable features while changing pose, expression or "
-                     "crop as requested. Leave clear canvas margins and do not produce a direction sheet.")
+                     "crop as requested. If the brief explicitly asks for a paired front/rear reference, depict the same character twice, at identical scale and height, on one continuous canvas with no dividers or text. Otherwise depict the character once. Leave clear canvas margins.")
     }[kind]
     alpha_contract = (
         "The image must have real alpha itself. Do not draw any colored backing, even as an intermediate. "
@@ -609,7 +609,7 @@ def npc_direct_design_prompt(data):
     )
     return ("Generate exactly one isolated game character as a PNG with a real transparent alpha channel. "
             "The expected output is actual transparency, never a painted checkerboard or colored backdrop. "
-            "No design document, story, text, borders, layouts, alternate panels or labeled sheets. " + treatment +
+            "No design document, story, text, borders or labeled sheets. " + treatment +
             " Keep the area outside the character genuinely transparent, including gaps around limbs, "
             "hair and accessories. No floor, scenery, reflection, cast shadow or gradient. "
             + alpha_contract +
