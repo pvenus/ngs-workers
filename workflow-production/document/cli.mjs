@@ -12,7 +12,6 @@ import {isPropDesignOperation} from './prop-design-contract.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseArgs,watchOnce,executeOnce,documentTick} from './runner.mjs';
 import {localPorts} from './local-ports.mjs';
-import {createPlanningFolderDownloader} from './planning-folders.mjs';
 import {closeDocumentCodexSession,createRepresentativeRenderer} from './representative-renderer.mjs';
 
 let workspace;
@@ -23,7 +22,6 @@ try{
   workspace=createDocumentSlot(slot);
   process.env.TMPDIR=workspace.tmp;
  }
- const withPlanningSnapshot=createPlanningFolderDownloader();
  const signal=stop.signal,admissionSignal=drain.signal;
  const stopOrDrain=()=>settings.mode==='run'?drain.abort():stop.abort();
  process.on('SIGINT',stopOrDrain);process.on('SIGTERM',stopOrDrain);
@@ -34,7 +32,7 @@ try{
   const release=workspace.tryEnter();
   let result;
   try{result=release?await executeOnce({...settings,pds,render:settings.operation&&settings.operation!==titleType&&settings.operation!==assemblyTypes[1]&&settings.operation!==actorTypes[1]&&settings.operation!==storyTypes[1]?rendererFor(settings.operation):undefined,
-   withPlanningSnapshot,validateDefinition,signal}):{state:'not_claimable',code:'DOCUMENT_WORKER_SLOT_PAUSED_OR_ACTIVE'};}finally{release?.();}
+   validateDefinition,signal}):{state:'not_claimable',code:'DOCUMENT_WORKER_SLOT_PAUSED_OR_ACTIVE'};}finally{release?.();}
   emit({state:result.state,...(result.code?{code:result.code}:{}),...(result.stage?{stage:result.stage}:{}),...(result.codexOutcome?{codexOutcome:result.codexOutcome}:{}),
    ...(result.pdsHttpStatus?{pdsHttpStatus:result.pdsHttpStatus}:{}),...(result.pdsTransportKind?{pdsTransportKind:result.pdsTransportKind}:{}),...(result.conversion?{conversion:result.conversion}:{})});
   if(result.state!=='completed')process.exitCode=1;
@@ -55,7 +53,7 @@ try{
     let result,release;
     try{
      release=workspace.tryEnter();
-     result=release?await documentTick({...settings,pds,rendererFor,withPlanningSnapshot,validateDefinition,signal,admissionSignal}):{state:'draining'};
+     result=release?await documentTick({...settings,pds,rendererFor,validateDefinition,signal,admissionSignal}):{state:'draining'};
     }catch{result={state:'not_ready',code:'DOCUMENT_WORKER_OPERATION_FAILED'};}
     finally{release?.();}
     const current=JSON.stringify(result);

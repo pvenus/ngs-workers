@@ -15,14 +15,14 @@ test('one minute and 30 attempts apply only to fast tasks; exact old limits stay
    assert.deepEqual(db.prepare(`SELECT rowid FROM workflow_tasks WHERE ${eligible(db)}`).all().map(r=>r.rowid),[2,3,7]);
  }finally{db.close();}
 });
-test('new document category inputs may retry known failures before publication',()=>{
+test('retired NPC planning rows can never retry',()=>{
  const db=new DatabaseSync(':memory:');
  try{
   db.exec(`CREATE TABLE workflow_tasks(status TEXT,retry_count INT,retry_limit INT,updated_at INT,task_type TEXT);
   CREATE TABLE workflow_runs(request_type TEXT,payload TEXT);
   INSERT INTO workflow_runs VALUES('npc.planning.add','{}');
   INSERT INTO workflow_tasks VALUES('failed',0,30,0,'npc.planning.add'),('failed',0,3,0,'npc.planning.add');`);
-  assert.deepEqual(db.prepare(`SELECT t.rowid AS id FROM workflow_tasks t CROSS JOIN workflow_runs r WHERE ${documentTaskEligibleSql(db)}`).all().map(r=>r.id),[1]);
+  assert.deepEqual(db.prepare(`SELECT t.rowid AS id FROM workflow_tasks t CROSS JOIN workflow_runs r WHERE ${documentTaskEligibleSql(db)}`).all().map(r=>r.id),[]);
  }finally{db.close();}
 });
 

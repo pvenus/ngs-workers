@@ -213,11 +213,11 @@ export function probePresetDatabase(dbPath){
  const db=new DatabaseSync(dbPath,{readOnly:true});
  try{protectSchema(db);return true;}finally{db.close();}
 }
-export async function runDocumentFromPath({dbPath,taskId,officialRequestId,pds,operation,render,withPlanningSnapshot,signal}){
+export async function runDocumentFromPath({dbPath,taskId,officialRequestId,pds,operation,render,signal}){
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath);
  try{
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-  return await runSelectedDocument({db,taskId,officialRequestId,pds,operation,render,withPlanningSnapshot,signal});
+  return await runSelectedDocument({db,taskId,officialRequestId,pds,operation,render,signal});
  }finally{db.close();}
 }
