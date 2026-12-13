@@ -11,6 +11,7 @@ import {npcDirectFrameLimit,npcDirectPngShape} from './npc-direct-image.mjs';
 export const npcDirectDesignOperation='npc.design.generate',npcDirectDesignKey='npc_design_generate';
 export const npcDirectDesignSchema='ngs.npc-design-generate';
 const idPattern=/^request[.]official[.][a-f0-9]{64}$/u,npcPattern=/^(?:npc|character)[.][A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u;
+const portraitSourcePattern=/^(?:named-portrait\/[a-z0-9][a-z0-9_-]{0,47}|portrait\/(?:representative|idle|combat)\/portrait)$/u;
 const sourcePattern=/^(?:cutout|variant)-[a-f0-9]{64}$/u,hex=/^[a-f0-9]{64}$/u;
 const assert=(value,code='NPC_DESIGN_WORKFLOW_BINDING_INVALID')=>{if(!value)throw Error(code);};
 const taskFor=id=>'workflow.task.'+sha(canonical([id,npcDirectDesignKey]));
@@ -26,7 +27,7 @@ export function validNpcDirectDesignInput(input){
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(input.intent))return false;
  if(input.kind==='original')return exact(input,['kind','intent']);
  return exact(input,['kind','intent','npcId','source'])&&typeof input.npcId==='string'&&npcPattern.test(input.npcId)&&
-  exact(input.source,['id','sha256'])&&typeof input.source.id==='string'&&sourcePattern.test(input.source.id)&&
+  exact(input.source,['id','sha256'])&&typeof input.source.id==='string'&&(sourcePattern.test(input.source.id)||input.kind==='portrait'&&portraitSourcePattern.test(input.source.id))&&
   typeof input.source.sha256==='string'&&hex.test(input.source.sha256);
 }
 

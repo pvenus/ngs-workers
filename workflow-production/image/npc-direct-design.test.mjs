@@ -147,3 +147,12 @@ for kind in ("original","variant","portrait"):
  const r=spawnSync('/usr/bin/python3',['-B','-c',py,path],{input:JSON.stringify({raw:original.toString('base64'),source:reference.toString('base64')})});
  assert.equal(r.status,0,r.stderr.toString());
 });
+
+test('center portrait is a valid pin only for portrait generation and keeps exact digest',()=>{
+ const source={id:'named-portrait/design-test',sha256:'d'.repeat(64)};
+ const portrait={kind:'portrait',intent:'기존 모습 유지',npcId:'npc.example',source};
+ assert.equal(validNpcDirectDesignInput(portrait),true);
+ assert.equal(validNpcDirectDesignInput({...portrait,source:{...source,id:'portrait/idle/portrait'}}),true);
+ assert.equal(validNpcDirectDesignInput({...portrait,kind:'variant'}),false);
+ assert.equal(validNpcDirectDesignInput({...portrait,source:{...source,id:'portrait/idle/pixel'}}),false);
+});
