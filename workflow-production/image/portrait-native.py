@@ -604,8 +604,8 @@ def npc_direct_design_prompt(data):
         "The image must have real alpha itself. Do not draw any colored backing, even as an intermediate. "
         "Keep the character isolated on a genuinely clear canvas."
         if kind in ("original", "variant") else
-        "Only if the tool cannot deliver any alpha at all, use a perfectly flat pure-green background "
-        "instead for later removal; do not choose green when transparency is available."
+        "Generate native transparency directly, never a green screen or simulated transparency. "
+        "The rendered portrait will be kept exactly as generated; no later masking or background removal."
     )
     return ("Generate exactly one isolated game character as a PNG with a real transparent alpha channel. "
             "The expected output is actual transparency, never a painted checkerboard or colored backdrop. "

@@ -82,12 +82,12 @@ function dbFixture(t,input){
  const p=canonical({schemaVersion:npcDirectDesignSchema,projectId:'binari',...input});
  db.prepare('INSERT INTO workflow_runs VALUES (?,?,?,?,?,?,1,?,NULL)').run(id,'binari',npcDirectDesignOperation,npcDirectDesignSchema,p,sha(p),'planned');
  db.prepare('INSERT INTO workflow_tasks VALUES (?,?,?,?,?,?,NULL,1,NULL,?,0,NULL)').run(taskId,id,npcDirectDesignKey,npcDirectDesignOperation,'image',canonical(input),'pending');
- db.prepare('INSERT INTO workflow_tasks VALUES (?,?,?,?,?,?,NULL,1,?,?,0,NULL)').run(
+ if(!['portrait','representative'].includes(input.kind))db.prepare('INSERT INTO workflow_tasks VALUES (?,?,?,?,?,?,NULL,1,?,?,0,NULL)').run(
   alphaTaskId,id,npcDesignAlphaKey,npcDesignAlphaOperation,'postprocess',canonical(input),taskId,'pending');
  return {dbPath,db};
 }
 const rawPayload={sha256:sha(original),base64:original.toString('base64')};
-for(const kind of ['original','variant','portrait'])
+for(const kind of ['original','variant'])
 test('NPC '+kind+' renders raw only, then alpha publishes the exact final result',async t=>{
  const input={kind,intent:'등을 보인 서진',...(kind!=='original'?{npcId:owner,source:{id:sourceId,sha256:sha(reference)}}:{})};
  const f=dbFixture(t,input),npcRoot='binari/npcs/'+owner+'/',resultRef=kind==='portrait'?
@@ -95,17 +95,13 @@ test('NPC '+kind+' renders raw only, then alpha publishes the exact final result
  assert.deepEqual({...nextNpcDirectDesignFromPath(f.dbPath)},{taskId,officialRequestId:id});
  assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
  const settings=parseImageArgs(['--execute','--db',f.dbPath,'--official-request-id',id,'--task-id',taskId,'--operation',npcDirectDesignOperation]);
- const order=[],sourceRaw=kind==='portrait'?original:transparent;
+ const order=[],sourceRaw=transparent;
  const stagePayload={sha256:sha(sourceRaw),base64:sourceRaw.toString('base64')};
  const pds={readNpcDirectDesign:async c=>{
   order.push('read');assert.equal(c.officialRequestId,id);
   return {kind,intent:input.intent,npcId:owner,source:input.source?{...input.source,base64:reference.toString('base64')}:null};
  },resultNpcDirectDesign:async()=>({state:'absent'}),readCinematicConcept:async()=>{order.push('master');return master;},publishNpcDirectDesign:async(c,a)=>{
   order.push('publish-raw');assert.deepEqual(a,{image:stagePayload});
-  if(kind==='portrait'){
-   f.db.prepare("UPDATE workflow_tasks SET status='completed', result_ref=? WHERE task_id=?").run(npcRawRef(id),taskId);
-   throw Error('fixture drops acknowledgment after raw completion');
-  }
   return {ok:true,resultRef:npcRawRef(id)};
  },reconcileNpcDirectDesign:async()=>assert.fail('exact completed ledger row avoids unnecessary reconcile')};
  const result=await imageTick({...settings,pds,renderNpcDirectDesign:async data=>{
@@ -126,21 +122,35 @@ test('NPC '+kind+' renders raw only, then alpha publishes the exact final result
  assert.deepEqual(cleaned,{state:'completed',taskId:alphaTaskId,resultRef});
  assert.deepEqual(order,['read','master','render','publish-raw',...(kind==='portrait'?['alpha']:kind==='original'?['frame']:[]),'publish-alpha']);
 });
-test('explicit representative selection copies the named portrait without reading master art, generating or matting',async t=>{
- const name='named-portrait/design-'+'c'.repeat(40),source={id:name,sha256:sha(transparent)};
+for (const output of [original,transparent])
+test('portrait uses one stage, publishes native PNG bytes and reconciles lost acknowledgement',async t=>{
+ const input={kind:'portrait',intent:'포트레이트',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
+ const f=dbFixture(t,input),resultRef='binari/npcs/'+owner+'/assets/portraits/design-'+id.slice(17,57)+'/image.png';
+ assert.deepEqual({...nextNpcDirectDesignFromPath(f.dbPath)},{taskId,officialRequestId:id});
+ assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
+ let renders=0,reconciles=0;
+ const r=await imageTick({...f,mode:'execute',operation:npcDirectDesignOperation,officialRequestId:id,taskId,
+  renderNpcDirectDesign:async data=>{renders++;assert.deepEqual(data.source,reference);return output;},
+  pds:{readNpcDirectDesign:async()=>({...input,source:{...input.source,base64:reference.toString('base64')}}),
+   resultNpcDirectDesign:async()=>({state:'absent'}),readCinematicConcept:async()=>master,
+   publishNpcDirectDesign:async(_claim,{image})=>{assert.deepEqual(Buffer.from(image.base64,'base64'),output);throw Error('lost reply');},
+   reconcileNpcDirectDesign:async()=>{reconciles++;return {state:'published',resultRef};}}},{check:async()=>({ready:true})});
+ assert.deepEqual(r,{state:'completed',taskId,resultRef});assert.equal(renders,1);assert.equal(reconciles,1);
+ assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
+});
+test('explicit representative copies a named opaque portrait without art, model or matting',async t=>{
+ const name='named-portrait/design-'+'c'.repeat(40),source={id:name,sha256:sha(original)};
  const input={kind:'representative',intent:'대표 지정',npcId:owner,source};
- const f=dbFixture(t,input),data={sha256:source.sha256,base64:transparent.toString('base64')};
+ const f=dbFixture(t,input),data={sha256:source.sha256,base64:original.toString('base64')};
+ const resultRef='binari/npcs/'+owner+'/assets/portraits/representative/portrait.png';
  const raw=await imageTick({...f,mode:'execute',operation:npcDirectDesignOperation,officialRequestId:id,taskId,
   renderNpcDirectDesign:async()=>assert.fail('selection must not generate'),
   pds:{readNpcDirectDesign:async()=>({...input,source:{...source,base64:data.base64}}),
    resultNpcDirectDesign:async()=>({state:'absent'}),readCinematicConcept:async()=>assert.fail('selection needs no art'),
-   publishNpcDirectDesign:async(_claim,{image})=>{assert.deepEqual(image,data);return {ok:true,resultRef:npcRawRef(id)};},
+   publishNpcDirectDesign:async(_claim,{image})=>{assert.deepEqual(image,data);return {ok:true,resultRef};},
    reconcileNpcDirectDesign:async()=>assert.fail()}},{check:async()=>({ready:true})});
- assert.equal(raw.state,'completed');
- const resultRef='binari/npcs/'+owner+'/assets/portraits/representative/portrait.png';
- const chosen=await runNpcDesignAlphaFromPath({...f,officialRequestId:id,taskId:alphaTaskId,cutout:async()=>assert.fail(),
-  pds:{read:async()=>data,publish:async(_claim,{image})=>{assert.deepEqual(image,data);return {ok:true,resultRef};},reconcile:async()=>assert.fail()}});
- assert.equal(chosen.resultRef,resultRef);assert.equal(chosen.state,'completed');
+ assert.deepEqual(raw,{state:'completed',taskId,resultRef});
+ assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
 });
 for(const kind of ['original','variant'])
 test('an opaque '+kind+' is rejected before raw save and never calls removal',async t=>{
@@ -160,7 +170,7 @@ test('an opaque '+kind+' is rejected before raw save and never calls removal',as
  assert.equal(legacy.code,expected);
 });
 test('actual transparent PNG is published byte-for-byte without any background removal',async t=>{
- for(const kind of ['original','variant','portrait']){
+ for(const kind of ['original','variant']){
   const input={kind,intent:'native alpha',...(kind==='original'?{}:{npcId:owner,source:{id:sourceId,sha256:sha(reference)}})};
   const f=dbFixture(t,input);
   f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(npcRawRef(id),taskId);
@@ -186,21 +196,14 @@ test('opaque RGBA is not a cutout and all-clear RGBA never enters removal',async
    publish:async()=>assert.fail(),reconcile:async()=>assert.fail()}});
  assert.equal(job.code,'NPC_DESIGN_ALPHA_EMPTY');
 });
-test('alpha retries never touch completed raw or invoke the provider',async t=>{
- const f=dbFixture(t,{kind:'portrait',intent:'재시도',npcId:owner,source:{id:sourceId,sha256:sha(reference)}});
- const raw=f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?");
- raw.run(npcRawRef(id),taskId);
- const resultRef='binari/npcs/'+owner+'/assets/portraits/design-'+id.slice(17,57)+'/image.png';
- const attempt={dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,
-  pds:{read:async()=>rawPayload,publish:async()=>({ok:true,resultRef}),reconcile:async()=>assert.fail()}};
- const failed=await runNpcDesignAlphaFromPath({...attempt,cutout:async()=>{throw Error('NPC_DESIGN_CUTOUT_NOT_ISOLATED');}});
- assert.equal(failed.state,'failed');assert.equal(failed.code,'NPC_DESIGN_CUTOUT_NOT_ISOLATED');
+test('an old two-stage portrait is not automatically claimed again',t=>{
+ const input={kind:'portrait',intent:'이전 작업',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
+ const f=dbFixture(t,input);
+ f.db.prepare('INSERT INTO workflow_tasks VALUES (?,?,?,?,?,?,NULL,1,?,?,0,NULL)').run(
+  alphaTaskId,id,npcDesignAlphaKey,npcDesignAlphaOperation,'postprocess',canonical(input),taskId,'pending');
  assert.equal(nextNpcDirectDesignFromPath(f.dbPath),null);
+ f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(npcRawRef(id),taskId);
  assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
- f.db.prepare('UPDATE workflow_tasks SET updated_at=1 WHERE task_id=?').run(alphaTaskId);
- const recovered=await runNpcDesignAlphaFromPath({...attempt,cutout:async value=>{assert.deepEqual(value,original);return transparent;}});
- assert.equal(recovered.state,'completed');assert.equal(recovered.resultRef,resultRef);
- assert.equal(f.db.prepare('SELECT result_ref FROM workflow_tasks WHERE task_id=?').get(taskId).result_ref,npcRawRef(id));
 });
 test('alpha rejects changed source bytes or wrong predecessor before cutout',async t=>{
  const f=dbFixture(t,{kind:'original',intent:'원본 일치'});
@@ -269,7 +272,7 @@ class Fake:
    assert "must have real alpha itself" in args["prompt"]
    assert "pure-green background" not in args["prompt"]
   else:
-   assert "do not choose green when transparency is available" in args["prompt"]
+   assert "no later masking or background removal" in args["prompt"]
   assert "Published master art" in args["prompt"] and "Exact character brief" in args["prompt"]
   paths=args.get("referenced_image_paths",[])
   assert len(paths)==(kind!="original")
