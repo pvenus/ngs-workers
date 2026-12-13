@@ -209,6 +209,7 @@ export function runNpcDirectDesignFromPath(options){
     ...(basis.source?{source:basis.source}:{})},{signal});
    npcDirectPngShape(rendered);
    assert(!basis.source?.equals(rendered),'NPC_DESIGN_WORKFLOW_RENDER_INVALID');
+   if(input.kind==='variant')assert(npcDirectPngAlpha(rendered)==='transparent','NPC_DESIGN_VARIANT_REQUIRES_ALPHA');
    return artifactImage(rendered);
   },
   publish:(claim,artifact)=>pds.publishNpcDirectDesign(claim,artifact),
@@ -226,6 +227,7 @@ export function runNpcDesignAlphaFromPath(options){
    reverify();
    const alpha=npcDirectPngAlpha(original);
    assert(alpha!=='empty','NPC_DESIGN_ALPHA_EMPTY');
+   if(input.kind==='variant')assert(alpha==='transparent','NPC_DESIGN_VARIANT_REQUIRES_ALPHA');
    const rendered=alpha==='transparent'?original:await cutout(original,{signal});
    const size=npcDirectPngShape(rendered);
    assert(size.width===width&&size.height===height&&rendered[25]===6&&npcDirectPngAlpha(rendered)==='transparent'&&sha(rendered)!==input.source?.sha256,'NPC_DESIGN_CUTOUT_GEOMETRY');
