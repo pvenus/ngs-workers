@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -39,25 +39,29 @@ test('checks the registry readiness path rather than the publish route',async()=
  }});
  assert.equal(await pds.capability(undefined,npcDirectDesignOperation),true);
 });
-test('matte provider uses only the pinned offline model and preserves source geometry',async t=>{
- const root=realpathSync(mkdtempSync(join(tmpdir(),'ngs-npc-matte-test-')));
+test('NPC provider runs CorridorKey only, then checks the output geometry',async t=>{
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'ngs-npc-corridor-test-')));
  t.after(()=>rmSync(root,{recursive:true,force:true}));
- const configPath=join(root,'config.json'),modelPinsPath=join(root,'pins.json'),python=join(root,'runner');
- const model=join(root,'fixture-rgba.png');
- writeFileSync(model,transparent);
- writeFileSync(configPath,JSON.stringify({FRAME_ALPHA_PYTHON:python,FRAME_ALPHA_MODULE_ROOT:root,FRAME_ALPHA_MATTING_MODEL:model}));
- writeFileSync(modelPinsPath,JSON.stringify({'ZhengPeng7/BiRefNet-matting':{path:join(root,'not-selected')}}));
- await assert.rejects(createNpcDesignCutout({configPath,modelPinsPath,workerSource:root}),/NPC_DESIGN_MATTE_CONFIG/);
- writeFileSync(modelPinsPath,JSON.stringify({'ZhengPeng7/BiRefNet-matting':{path:model}}));
+ const configPath=join(root,'config.json'),corridorConfigPath=join(root,'corridor.json');
+ const python=join(root,'runner'),cli=join(root,'corridorkey'),models=join(root,'models');
+ mkdirSync(join(models,'1024x1536-t1'),{recursive:true});
+ const fixture=join(root,'native.png');
+ writeFileSync(fixture,transparent);
+ writeFileSync(configPath,JSON.stringify({FRAME_ALPHA_PYTHON:python}));
+ writeFileSync(corridorConfigPath,JSON.stringify({PROP_CORRIDOR_V2_CLI:cli,PROP_CORRIDOR_V2_MODEL_ROOT:models}));
  writeFileSync(python,[
   '#!/bin/sh','test "$HF_HUB_OFFLINE:$TRANSFORMERS_OFFLINE" = 1:1 || exit 1',
-  'test "$1" = -B && test -f "$3" || exit 1',
-  'case "$2" in */npc-design-matte.py) ;; *) exit 1;; esac',
-  '/bin/cp "$FRAME_ALPHA_MATTING_MODEL" "$4"'
+  'case "$2" in */npc-design-corridor.py) ;; *) exit 1;; esac',
+  'case "$3" in prepare) test -f "$4/input.png" ;; finish) test -f "$4/ran" && /bin/cp '+fixture+' "$4/output.png" ;; *) exit 1 ;; esac'
  ].join('\n')+'\n',{mode:0o700});
- const cutout=await createNpcDesignCutout({configPath,modelPinsPath,workerSource:root});
+ writeFileSync(cli,[
+  '#!/bin/sh','test "$HF_HUB_OFFLINE" = 1 && test "$3" = --output-dir || exit 1',
+  'case " $* " in *" --precision fp32 "*" --screen green "*" --outputs cutout "*) ;; *) exit 1 ;; esac',
+  '/usr/bin/touch "$(/usr/bin/dirname "$4")/ran"'
+ ].join('\n')+'\n',{mode:0o700});
+ const cutout=await createNpcDesignCutout({configPath,corridorConfigPath});
  const before=Buffer.from(original);assert.deepEqual(await cutout(original),transparent);assert.deepEqual(original,before);
- writeFileSync(model,original);
+ writeFileSync(fixture,original);
  await assert.rejects(cutout(original),/NPC_DESIGN_CUTOUT_GEOMETRY/);
 });
 

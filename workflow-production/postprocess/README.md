@@ -203,9 +203,10 @@ retain their own one-task contract.
 ### NPC design still-image transparency
 
 `npc_design_remove_background` claims the existing raw predecessor and publishes
-through the existing NPC design alpha operation. It runs the pinned offline
-BiRefNet matting model alone, not the video tracker, then publishes a same-size
-RGBA PNG. Alpha comes from the model; RGB-only edge despill reduces residual
-green from the baked-in backing. Empty/opaque mattes fail. A crop touching the
-canvas edge is valid. Existing published assets, request types, and output
-locations are unchanged.
+through the existing NPC design alpha operation. It uses only the installed
+offline CorridorKey v2 MLX FP32 static profile (single-frame, green screen).
+Portraits are rotated to fit the landscape model profile and rotated back.
+Output keeps the source dimensions, with no resize for images fitting the
+profile. Empty or fully opaque cutouts fail; a subject may touch the edge.
+The worker never falls back to another model or downloads weights. Published
+assets, request types, and output locations remain unchanged.

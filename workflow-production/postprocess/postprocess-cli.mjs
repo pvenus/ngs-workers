@@ -47,7 +47,7 @@ async function main(){
  const propPds=propStagePorts(),npcAlphaPds=npcDesignAlphaPorts();
  let cutoutNpcDesign;
  void createNpcDesignCutout(options).then(value=>{cutoutNpcDesign=value;}).catch(()=>{
-  cutoutNpcDesign=async()=>{throw Error('NPC_DESIGN_MATTE_CONFIG');};
+  cutoutNpcDesign=async()=>{throw Error('NPC_DESIGN_CORRIDOR_CONFIG');};
  });
  const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts();
  const scalePds=npcAnimationScalePorts((path,{body,signal,maxJsonBytes,timeout})=>fixedMotionHttp(path,{
