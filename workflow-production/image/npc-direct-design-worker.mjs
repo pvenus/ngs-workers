@@ -1,3 +1,4 @@
+import {selectPublishedNpcMasterArt} from './npc-master-art.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 import {exact} from './vendor/planner-f24d23a/planner.mjs';
@@ -51,23 +52,7 @@ export function validNpcDirectDesignInput(input){
   typeof input.source.sha256==='string'&&hex.test(input.source.sha256);
 }
 
-export function selectNpcDirectMaster(snapshot){
- const doc=snapshot?.document,sections=doc?.sections,archived=doc?.hierarchy?.archivedCategoryIds;
- assert(doc?.projectId==='ProjectBS'&&Array.isArray(sections)&&Array.isArray(archived)&&!archived.includes('expression'),
-  'NPC_DESIGN_MASTER_ART_UNAVAILABLE');
- const style=sections.filter(s=>s?.id==='expression');
- assert(style.length===1&&Array.isArray(style[0].fields),'NPC_DESIGN_MASTER_ART_UNAVAILABLE');
- const markdown=['visualStyle','visualProhibitions'].map((id,i)=>{
-  const matching=style[0].fields.filter(f=>f?.id===id);
-  assert(matching.length===1,'NPC_DESIGN_MASTER_ART_UNAVAILABLE');
-  const value=matching[0].value,text=typeof value==='string'?value:JSON.stringify(value);
-  assert(typeof text==='string'&&text.isWellFormed()&&text.trim()&&typeof value!=='number'&&typeof value!=='boolean'&&value!==null,
-   'NPC_DESIGN_MASTER_ART_UNAVAILABLE');
-  return '## '+(i?'Visual constraints':'Visual style')+'\n'+text;
- }).join('\n\n');
- assert(Buffer.byteLength(markdown)<=128*1024,'NPC_DESIGN_MASTER_ART_UNAVAILABLE');
- return markdown;
-}
+export const selectNpcDirectMaster=selectPublishedNpcMasterArt;
 
 function verifyNodes(db,id,canonicalInput,stage){
  const tasks=db.prepare('SELECT * FROM workflow_tasks WHERE official_request_id=?').all(id);

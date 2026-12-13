@@ -54,7 +54,9 @@ test('native green matte preserves original bytes, padding and a populated visib
 const id='request.official.'+'1'.repeat(64),taskId='workflow.task.'+sha(canonical([id,npcDirectDesignKey]));
 const alphaTaskId='workflow.task.'+sha(canonical([id,npcDesignAlphaKey]));
 const owner='npc.design-'+id.slice(17),sourceId='cutout-'+'2'.repeat(64),master={document:{projectId:'ProjectBS',hierarchy:{archivedCategoryIds:[]},
- sections:[{id:'expression',fields:[{id:'visualStyle',value:'A single ink character'},{id:'visualProhibitions',value:'No border'}]}]}};
+ sections:[{id:'category.add.4ba227a1a35a4d94b410143177e45571',fields:[{id:'content',value:[
+ '# NPC 이미지 공통 화풍','## 캐릭터 고유 설정과 공통 화풍의 역할','A single ink character',
+ '## 먹선·색면·명암과 재질','Thin lines','## 일관성 검수와 금지 표현','No border'].join('\n')}]}]}};
 function dbFixture(t,input){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'ngs-npc-direct-test-'))),dbPath=join(root,'workflow.sqlite');
  writeFileSync(dbPath,'',{mode:0o600});
