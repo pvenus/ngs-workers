@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {cutoutNpcDesign,npcDirectPngShape} from './npc-direct-image.mjs';
+import {npcDirectPngShape} from './npc-direct-image.mjs';
 import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
 import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
@@ -146,7 +146,7 @@ export function createPropImageRenderer(config){
 }
 
 export function createNpcDirectDesignRenderer(config){
- const pinned=options(config),cutout=config?.cutout??cutoutNpcDesign;
+ const pinned=options(config);
  return async (input,{signal}={})=>{
   const {kind,intent,masterMarkdown,source}=input??{};
   if(!exact(input,['kind','intent','masterMarkdown',...(Object.hasOwn(input??{},'source')?['source']:[])])||
@@ -165,11 +165,7 @@ export function createNpcDirectDesignRenderer(config){
   })),signal);
   npcDirectPngShape(raw);
   if(source&&raw.equals(source))throw fail('NPC_DESIGN_RENDER_UNCHANGED');
-  const baseline=await cutout(raw,{signal});
-  const a=npcDirectPngShape(raw),b=npcDirectPngShape(baseline);
-  if(a.width!==b.width||a.height!==b.height||baseline[25]!==6||raw.equals(baseline))throw fail('NPC_DESIGN_CUTOUT_GEOMETRY');
-  if(source&&baseline.equals(source))throw fail('NPC_DESIGN_RENDER_UNCHANGED');
-  return kind==='original'?{original:raw,baseline}:{image:baseline};
+  return raw;
  };
 }
 

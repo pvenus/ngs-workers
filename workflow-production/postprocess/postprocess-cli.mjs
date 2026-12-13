@@ -1,3 +1,7 @@
+import {nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath,npcDesignAlphaOperation} from '../image/npc-direct-design-worker.mjs';
+import {detectLostPortraitReadsFromPath} from '../image/portrait-read-owner.mjs';
+import {cutoutNpcDesign,npcDesignAlphaPorts} from './npc-design-alpha.mjs';
+import {accessSync,constants} from 'node:fs';
 import {runNpcSpritePrepare} from '../image/npc-spritesheet-worker.mjs';
 import {localPorts as spriteSourcePorts} from '../image/local-ports.mjs';
 import {nextSpritePostprocess,runSpritePostprocess,spritePostprocessPorts,nextSpriteEdit,runSpriteEdit,spriteEditPorts} from './npc-spritesheet-postprocess.mjs';
@@ -41,7 +45,8 @@ async function main(){
  protectSchema(db);db.exec('PRAGMA busy_timeout=5000');
  const sequence=cinematicSequencePorts(local),checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints');
  const pds=postprocessPorts(),presetPds=presetPostprocessPorts(),spritePds=spritePostprocessPorts(),spriteSource=spriteSourcePorts(),spriteEditPds=spriteEditPorts();
- const propPds=propStagePorts();
+ const propPds=propStagePorts(),npcAlphaPds=npcDesignAlphaPorts();
+ let npcAlphaTool=false;try{accessSync('/opt/homebrew/bin/ffmpeg',constants.X_OK);npcAlphaTool=true;}catch{}
  const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts();
  const scalePds=npcAnimationScalePorts((path,{body,signal,maxJsonBytes,timeout})=>fixedMotionHttp(path,{
   body,signal,limit:maxJsonBytes,timeout,type:'application/json',
@@ -69,6 +74,8 @@ async function main(){
     if(Date.now()-lastSweep>=60_000){
      lastSweep=Date.now();
      recoverProductionReads(options.dbPath,'postprocess');
+     for(const failure of detectLostPortraitReadsFromPath(options.dbPath,[npcDesignAlphaOperation],'postprocess'))
+      console.log(JSON.stringify({service:'postprocess-worker',...failure}));
      await sweepNpcCheckpoints(db).catch(()=>console.error('NPC_CHECKPOINT_SWEEP_SKIPPED'));
     }
     const motionCheck=Promise.all([probePresetEncoder(),presetPds.ready(stop.signal)])
@@ -85,12 +92,15 @@ async function main(){
     const npcFinish=renderScale&&nextNpcStage(options.dbPath,'finish');
     const spriteEdit=nextSpriteEdit(options.dbPath);
     const spriteFinish=nextSpritePostprocess(options.dbPath,{scale:Boolean(renderScale)});
-    ready=frames||portraits||motion||Boolean(props)||cropReady||effectReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
+    const npcAlpha=npcAlphaTool&&!stop.signal.aborted&&nextNpcDesignAlphaFromPath(options.dbPath);
+    const npcAlphaReady=Boolean(npcAlpha)&&await npcAlphaPds.ready(stop.signal);
+    ready=npcAlphaReady||frames||portraits||motion||Boolean(props)||cropReady||effectReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;
     const available=!stop.signal.aborted;
     const effect=available&&effectReady&&nextEffectTrim(options.dbPath);
-    if(effect)result=await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal});
+    if(available&&npcAlphaReady)result=await runNpcDesignAlphaFromPath({...options,...npcAlpha,pds:npcAlphaPds,cutout:cutoutNpcDesign,signal:stop.signal});
+    else if(effect)result=await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal});
     else if(available&&spriteEdit)result=await runSpriteEdit({...options,...spriteEdit,pds:spriteEditPds,signal:stop.signal});
     else if(available&&spriteFinish?.stage==='prepare')result=await runNpcSpritePrepare({...options,...spriteFinish,pds:spriteSource,signal:stop.signal});
     else if(available&&spriteFinish)result=await runSpritePostprocess({...options,...spriteFinish,pds:spritePds,renderScale,signal:stop.signal});

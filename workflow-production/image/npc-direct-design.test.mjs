@@ -8,10 +8,10 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {crc32,deflateSync} from 'node:zlib';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {cutoutNpcDesign} from './npc-direct-image.mjs';
+import {cutoutNpcDesign,npcDesignAlphaPorts} from '../postprocess/npc-design-alpha.mjs';
 import {imageTick,parseImageArgs} from './image-runner.mjs';
 import {localPorts,npcDirectDesignPath} from './local-ports.mjs';
-import {npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath,validNpcDirectDesignInput} from './npc-direct-design-worker.mjs';
+import {npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath,validNpcDirectDesignInput,npcDesignAlphaOperation,npcDesignAlphaKey,npcRawRef,nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath} from './npc-direct-design-worker.mjs';
 
 const u32=n=>{const out=Buffer.alloc(4);out.writeUInt32BE(n);return out;};
 const chunk=(type,data)=>{
@@ -52,6 +52,7 @@ test('native green matte preserves original bytes, padding and a populated visib
 });
 
 const id='request.official.'+'1'.repeat(64),taskId='workflow.task.'+sha(canonical([id,npcDirectDesignKey]));
+const alphaTaskId='workflow.task.'+sha(canonical([id,npcDesignAlphaKey]));
 const owner='npc.design-'+id.slice(17),sourceId='cutout-'+'2'.repeat(64),master={document:{projectId:'ProjectBS',hierarchy:{archivedCategoryIds:[]},
  sections:[{id:'expression',fields:[{id:'visualStyle',value:'A single ink character'},{id:'visualProhibitions',value:'No border'}]}]}};
 function dbFixture(t,input){
@@ -60,39 +61,102 @@ function dbFixture(t,input){
  const db=new DatabaseSync(dbPath);
  t.after(()=>{db.close();rmSync(root,{recursive:true,force:true});});
  db.exec(`CREATE TABLE workflow_runs(official_request_id PRIMARY KEY,project_id,request_type,schema_version,payload,payload_sha256,registered_at,state,reason);
- CREATE TABLE workflow_tasks(task_id PRIMARY KEY,official_request_id,task_key,task_type,worker_type,task_input,result_ref,updated_at,depends_on_task_id,status,retry_count);`);
+ CREATE TABLE workflow_tasks(task_id PRIMARY KEY,official_request_id,task_key,task_type,worker_type,task_input,result_ref,updated_at,depends_on_task_id,status,retry_count,portrait_read_owner_pid);`);
  const p=canonical({schemaVersion:npcDirectDesignSchema,projectId:'binari',...input});
  db.prepare('INSERT INTO workflow_runs VALUES (?,?,?,?,?,?,1,?,NULL)').run(id,'binari',npcDirectDesignOperation,npcDirectDesignSchema,p,sha(p),'planned');
- db.prepare('INSERT INTO workflow_tasks VALUES (?,?,?,?,?,?,NULL,1,NULL,?,0)').run(taskId,id,npcDirectDesignKey,npcDirectDesignOperation,'image',canonical(input),'pending');
+ db.prepare('INSERT INTO workflow_tasks VALUES (?,?,?,?,?,?,NULL,1,NULL,?,0,NULL)').run(taskId,id,npcDirectDesignKey,npcDirectDesignOperation,'image',canonical(input),'pending');
+ db.prepare('INSERT INTO workflow_tasks VALUES (?,?,?,?,?,?,NULL,1,?,?,0,NULL)').run(
+  alphaTaskId,id,npcDesignAlphaKey,npcDesignAlphaOperation,'postprocess',canonical(input),taskId,'pending');
  return {dbPath,db};
 }
+const rawPayload={sha256:sha(original),base64:original.toString('base64')};
 for(const kind of ['original','variant','portrait'])
-test('dispatches and publishes exact NPC '+kind+' with no planning task',async t=>{
+test('NPC '+kind+' renders raw only, then alpha publishes the exact final result',async t=>{
  const input={kind,intent:'등을 보인 서진',...(kind!=='original'?{npcId:owner,source:{id:sourceId,sha256:sha(reference)}}:{})};
  const f=dbFixture(t,input),npcRoot='binari/npcs/'+owner+'/',resultRef=kind==='portrait'?
   npcRoot+'assets/portraits/design-'+id.slice(17,57)+'/image.png':npcRoot+'design/metadata.json';
  assert.deepEqual({...nextNpcDirectDesignFromPath(f.dbPath)},{taskId,officialRequestId:id});
+ assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
  const settings=parseImageArgs(['--execute','--db',f.dbPath,'--official-request-id',id,'--task-id',taskId,'--operation',npcDirectDesignOperation]);
  const order=[];
  const pds={readNpcDirectDesign:async c=>{
   order.push('read');assert.equal(c.officialRequestId,id);
   return {kind,intent:input.intent,npcId:owner,source:input.source?{...input.source,base64:reference.toString('base64')}:null};
- },readCinematicConcept:async()=>{order.push('master');return master;},publishNpcDirectDesign:async(c,a)=>{
-  order.push('publish');
-  assert.deepEqual(a.image,{sha256:sha(kind==='original'?original:transparent),base64:(kind==='original'?original:transparent).toString('base64')});
-  if(kind==='original')assert.equal(a.cutout.sha256,sha(transparent));else assert.equal(a.cutout,undefined);
-  // PDS owns the canonical publication and records completion before ACK.
-  f.db.prepare("UPDATE workflow_tasks SET status='completed', result_ref=? WHERE task_id=?").run(resultRef,taskId);
-  if(kind==='portrait')throw Error('fixture drops acknowledgment after PDS completion');
-  return {ok:true,resultRef};
+ },resultNpcDirectDesign:async()=>({state:'absent'}),readCinematicConcept:async()=>{order.push('master');return master;},publishNpcDirectDesign:async(c,a)=>{
+  order.push('publish-raw');assert.deepEqual(a,{image:rawPayload});
+  if(kind==='portrait'){
+   f.db.prepare("UPDATE workflow_tasks SET status='completed', result_ref=? WHERE task_id=?").run(npcRawRef(id),taskId);
+   throw Error('fixture drops acknowledgment after raw completion');
+  }
+  return {ok:true,resultRef:npcRawRef(id)};
  },reconcileNpcDirectDesign:async()=>assert.fail('exact completed ledger row avoids unnecessary reconcile')};
  const result=await imageTick({...settings,pds,renderNpcDirectDesign:async data=>{
   order.push('render');assert.equal(data.intent,input.intent);assert.match(data.masterMarkdown,/A single ink character/);
-  if(kind==='original'){assert.equal(data.source,undefined);return {original,baseline:transparent};}
-  assert.deepEqual(data.source,reference);return {image:transparent};
+  if(kind==='original')assert.equal(data.source,undefined);else assert.deepEqual(data.source,reference);
+  return original;
  }},{check:async()=>({ready:true})});
- assert.deepEqual(result,{state:'completed',taskId,resultRef});
- assert.deepEqual(order,['read','master','render','publish']);
+ assert.deepEqual(result,{state:'completed',taskId,resultRef:npcRawRef(id)});
+ assert.deepEqual(order,['read','master','render','publish-raw']);
+ assert.deepEqual({...nextNpcDesignAlphaFromPath(f.dbPath)},{taskId:alphaTaskId,officialRequestId:id});
+ const cleaned=await runNpcDesignAlphaFromPath({dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,cutout:async raw=>{
+  order.push('alpha');assert.deepEqual(raw,original);return transparent;
+ },pds:{read:async()=>rawPayload,publish:async(claim,a)=>{
+  order.push('publish-alpha');assert.equal(claim.taskId,alphaTaskId);
+  assert.deepEqual(a,{image:{sha256:sha(transparent),base64:transparent.toString('base64')}});
+  return {ok:true,resultRef};
+ },reconcile:async()=>assert.fail()}});
+ assert.deepEqual(cleaned,{state:'completed',taskId:alphaTaskId,resultRef});
+ assert.deepEqual(order,['read','master','render','publish-raw','alpha','publish-alpha']);
+});
+test('alpha retries never touch completed raw or invoke the provider',async t=>{
+ const f=dbFixture(t,{kind:'original',intent:'재시도'});
+ const raw=f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?");
+ raw.run(npcRawRef(id),taskId);
+ const resultRef='binari/npcs/'+owner+'/design/metadata.json';
+ const attempt={dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,
+  pds:{read:async()=>rawPayload,publish:async()=>({ok:true,resultRef}),reconcile:async()=>assert.fail()}};
+ const failed=await runNpcDesignAlphaFromPath({...attempt,cutout:async()=>{throw Error('NPC_DESIGN_CUTOUT_NOT_ISOLATED');}});
+ assert.equal(failed.state,'failed');assert.equal(failed.code,'NPC_DESIGN_CUTOUT_NOT_ISOLATED');
+ assert.equal(nextNpcDirectDesignFromPath(f.dbPath),null);
+ assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
+ f.db.prepare('UPDATE workflow_tasks SET updated_at=1 WHERE task_id=?').run(alphaTaskId);
+ const recovered=await runNpcDesignAlphaFromPath({...attempt,cutout:async value=>{assert.deepEqual(value,original);return transparent;}});
+ assert.equal(recovered.state,'completed');assert.equal(recovered.resultRef,resultRef);
+ assert.equal(f.db.prepare('SELECT result_ref FROM workflow_tasks WHERE task_id=?').get(taskId).result_ref,npcRawRef(id));
+});
+test('alpha rejects changed source bytes or wrong predecessor before cutout',async t=>{
+ const f=dbFixture(t,{kind:'original',intent:'원본 일치'});
+ f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run('wrong-private-ref',taskId);
+ assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
+ const attempt={dbPath:f.dbPath,officialRequestId:id,taskId:alphaTaskId,cutout:async()=>assert.fail(),
+  pds:{read:async()=>({...rawPayload,sha256:'0'.repeat(64)}),publish:async()=>assert.fail(),reconcile:async()=>assert.fail()}};
+ await assert.rejects(runNpcDesignAlphaFromPath(attempt),/ALPHA_PREDECESSOR_CHANGED/);
+ f.db.prepare('UPDATE workflow_tasks SET result_ref=? WHERE task_id=?').run(npcRawRef(id),taskId);
+ assert.equal((await runNpcDesignAlphaFromPath(attempt)).code,'NPC_DESIGN_ALPHA_SOURCE_MISMATCH');
+});
+test('raw retry recovers already-saved immutable receipt before model or source access',async t=>{
+ const f=dbFixture(t,{kind:'original',intent:'해시 복구'});
+ const r=await imageTick({...f,mode:'execute',officialRequestId:id,taskId,operation:npcDirectDesignOperation,renderNpcDirectDesign:async()=>assert.fail(),
+  pds:{resultNpcDirectDesign:async()=>({state:'published',resultRef:npcRawRef(id)}),readNpcDirectDesign:async()=>assert.fail(),
+   readCinematicConcept:async()=>assert.fail(),publishNpcDirectDesign:async()=>assert.fail(),reconcileNpcDirectDesign:async()=>assert.fail()}},
+  {check:async()=>({ready:true})});
+ assert.deepEqual(r,{state:'completed',taskId,resultRef:npcRawRef(id)});
+});
+test('legacy single-stage image graph is never selected',t=>{
+ const f=dbFixture(t,{kind:'original',intent:'레거시'});
+ f.db.prepare('DELETE FROM workflow_tasks WHERE task_id=?').run(alphaTaskId);
+ assert.equal(nextNpcDirectDesignFromPath(f.dbPath),null);assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
+});
+test('alpha port is limited to the CPU readiness, exact predecessor read, save and reconcile',async()=>{
+ const calls=[],claim={taskId:alphaTaskId},artifact={image:rawPayload};
+ const p=npcDesignAlphaPorts({transport:async(path,req)=>{
+  calls.push([path,req.body]);
+  return Buffer.from(JSON.stringify(path.endsWith('/readiness')?{enabled:true,schemaVersion:'workflow.npc-design-remove-background'}:rawPayload));
+ }});
+ assert.equal(await p.ready(),true);assert.deepEqual(await p.read(claim),rawPayload);
+ await p.publish(claim,artifact);await p.reconcile(claim);
+ assert.deepEqual(calls.map(([path])=>path),['/readiness','/read','','/reconcile'].map(x=>npcDirectDesignPath+'/alpha'+x));
+ assert.deepEqual(calls.map(([,body])=>body),[undefined,{claim},{claim,artifact},{claim}]);
 });
 test('variant generation accepts only cutout and variant asset slots',()=>{
  const input={kind:'variant',intent:'옆모습',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
@@ -103,7 +167,7 @@ test('variant generation accepts only cutout and variant asset slots',()=>{
 test('refuses edited reference bytes before constructing a model request',async t=>{
  const input={kind:'portrait',intent:'옆모습',npcId:owner,source:{id:sourceId,sha256:sha(reference)}},f=dbFixture(t,input);
  const pds={readNpcDirectDesign:async()=>({...input,source:{...input.source,base64:original.toString('base64')}}),readCinematicConcept:async()=>assert.fail(),
-  publishNpcDirectDesign:async()=>assert.fail()};
+  resultNpcDirectDesign:async()=>({state:'absent'}),reconcileNpcDirectDesign:async()=>assert.fail(),publishNpcDirectDesign:async()=>assert.fail()};
  const r=await imageTick({...f,mode:'execute',operation:npcDirectDesignOperation,officialRequestId:id,taskId,pds,renderNpcDirectDesign:async()=>assert.fail()},
   {check:async()=>({ready:true})});
  assert.equal(r.state,'failed');assert.equal(r.code,'NPC_DESIGN_WORKFLOW_SOURCE_MISMATCH');

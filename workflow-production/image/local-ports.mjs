@@ -177,10 +177,13 @@ export function localPorts({transport=requestLocalJson}={}){
    return transport({port:8030,path:npcDirectDesignPath+'/read',method:'POST',body:{claim},deadline:15000,signal,responseLimit:8*1024*1024});
   },
   publishNpcDirectDesign(claim,artifact){
-   return transport({port:8030,path:npcDirectDesignPath,method:'POST',body:{claim,artifact},deadline:120000});
+   return transport({port:8030,path:npcDirectDesignPath+'/raw',method:'POST',body:{claim,artifact},deadline:120000});
+  },
+  resultNpcDirectDesign(claim,signal){
+   return transport({port:8030,path:npcDirectDesignPath+'/raw/result',method:'POST',body:{claim},deadline:10000,signal});
   },
   reconcileNpcDirectDesign(claim,signal){
-   return transport({port:8030,path:npcDirectDesignPath+'/reconcile',method:'POST',body:{claim},deadline:10000,signal});
+   return transport({port:8030,path:npcDirectDesignPath+'/raw/reconcile',method:'POST',body:{claim},deadline:10000,signal});
   },
   async readPropDesign(claim,signal){
    return transport({port:8030,path:propImagePath+'/read',method:'POST',body:{claim},deadline:5000,signal,responseLimit:128*1024});
