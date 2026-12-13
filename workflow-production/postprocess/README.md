@@ -199,3 +199,13 @@ and frame geometry. Reorder and delete/renumber send the active claim only.
 PDS holds the intermediate stages privately; only the terminal task returns
 the published frames-folder path. Legacy edits that target a single PNG
 retain their own one-task contract.
+
+### NPC design still-image transparency
+
+`npc_design_remove_background` claims the existing raw predecessor and publishes
+through the existing NPC design alpha operation. It runs the pinned offline
+BiRefNet matting model alone, not the video tracker, then publishes a same-size
+RGBA PNG. Alpha comes from the model; RGB-only edge despill reduces residual
+green from the baked-in backing. Empty/opaque mattes fail. A crop touching the
+canvas edge is valid. Existing published assets, request types, and output
+locations are unchanged.

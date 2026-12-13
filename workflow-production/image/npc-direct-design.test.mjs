@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import {execFileSync,spawnSync} from 'node:child_process';
+import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
-import {existsSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {crc32,deflateSync} from 'node:zlib';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {cutoutNpcDesign,npcDesignAlphaPorts} from '../postprocess/npc-design-alpha.mjs';
+import {createNpcDesignCutout,npcDesignAlphaPorts} from '../postprocess/npc-design-alpha.mjs';
 import {imageTick,parseImageArgs} from './image-runner.mjs';
 import {localPorts,npcDirectDesignPath} from './local-ports.mjs';
 import {npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath,validNpcDirectDesignInput,npcDesignAlphaOperation,npcDesignAlphaKey,npcRawRef,nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath} from './npc-direct-design-worker.mjs';
@@ -39,16 +39,26 @@ test('checks the registry readiness path rather than the publish route',async()=
  }});
  assert.equal(await pds.capability(undefined,npcDirectDesignOperation),true);
 });
-const ffmpeg='/opt/homebrew/bin/ffmpeg';
-test('native green matte preserves original bytes, padding and a populated visible silhouette',
- {skip:!existsSync(ffmpeg)},async()=>{
- const before=Buffer.from(original);const output=await cutoutNpcDesign(original,{ffmpeg});
- assert.deepEqual(original,before);
- const pixels=execFileSync(ffmpeg,['-nostdin','-v','error','-threads','1','-i','pipe:0','-frames:v','1','-f','rawvideo','-pix_fmt','rgba','pipe:1'],{input:output});
- assert.equal(pixels[3],0);
- assert.equal(pixels[(48*96+48)*4+3],255);
- assert.equal(output[25],6);
- await assert.rejects(cutoutNpcDesign(fixturePng(2,false),{ffmpeg}),/NPC_DESIGN_CUTOUT_NOT_ISOLATED/);
+test('matte provider uses only the pinned offline model and preserves source geometry',async t=>{
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'ngs-npc-matte-test-')));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const configPath=join(root,'config.json'),modelPinsPath=join(root,'pins.json'),python=join(root,'runner');
+ const model=join(root,'fixture-rgba.png');
+ writeFileSync(model,transparent);
+ writeFileSync(configPath,JSON.stringify({FRAME_ALPHA_PYTHON:python,FRAME_ALPHA_MODULE_ROOT:root,FRAME_ALPHA_MATTING_MODEL:model}));
+ writeFileSync(modelPinsPath,JSON.stringify({'ZhengPeng7/BiRefNet-matting':{path:join(root,'not-selected')}}));
+ await assert.rejects(createNpcDesignCutout({configPath,modelPinsPath,workerSource:root}),/NPC_DESIGN_MATTE_CONFIG/);
+ writeFileSync(modelPinsPath,JSON.stringify({'ZhengPeng7/BiRefNet-matting':{path:model}}));
+ writeFileSync(python,[
+  '#!/bin/sh','test "$HF_HUB_OFFLINE:$TRANSFORMERS_OFFLINE" = 1:1 || exit 1',
+  'test "$1" = -B && test -f "$3" || exit 1',
+  'case "$2" in */npc-design-matte.py) ;; *) exit 1;; esac',
+  '/bin/cp "$FRAME_ALPHA_MATTING_MODEL" "$4"'
+ ].join('\n')+'\n',{mode:0o700});
+ const cutout=await createNpcDesignCutout({configPath,modelPinsPath,workerSource:root});
+ const before=Buffer.from(original);assert.deepEqual(await cutout(original),transparent);assert.deepEqual(original,before);
+ writeFileSync(model,original);
+ await assert.rejects(cutout(original),/NPC_DESIGN_CUTOUT_GEOMETRY/);
 });
 
 const id='request.official.'+'1'.repeat(64),taskId='workflow.task.'+sha(canonical([id,npcDirectDesignKey]));
@@ -149,7 +159,7 @@ test('legacy single-stage image graph is never selected',t=>{
  f.db.prepare('DELETE FROM workflow_tasks WHERE task_id=?').run(alphaTaskId);
  assert.equal(nextNpcDirectDesignFromPath(f.dbPath),null);assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
 });
-test('alpha port is limited to the CPU readiness, exact predecessor read, save and reconcile',async()=>{
+test('alpha port is limited to readiness, exact predecessor read, save and reconcile',async()=>{
  const calls=[],claim={taskId:alphaTaskId},artifact={image:rawPayload};
  const p=npcDesignAlphaPorts({transport:async(path,req)=>{
   calls.push([path,req.body]);

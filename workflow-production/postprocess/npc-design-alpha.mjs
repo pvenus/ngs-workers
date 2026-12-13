@@ -1,40 +1,48 @@
 import {execFile} from 'node:child_process';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {access,lstat,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {delimiter,isAbsolute,join,resolve} from 'node:path';
 import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import {npcDirectPngShape,npcDirectFrameLimit} from '../image/npc-direct-image.mjs';
 import {fixedMotionHttp} from './preset-video-ports.mjs';
 import {exact} from '../image/vendor/planner-f24d23a/planner.mjs';
 
-const exec=promisify(execFile), ffmpegDefault='/opt/homebrew/bin/ffmpeg';
-export async function cutoutNpcDesign(original,{signal,ffmpeg=ffmpegDefault}={}){
- const {width,height}=npcDirectPngShape(original);
- const root=await mkdtemp(join(tmpdir(),'ngs-npc-design-cutout-'));
- try{
-  const input=join(root,'input.png'),output=join(root,'output.png');
-  await writeFile(input,original,{flag:'wx',mode:0o600});
-  const common=['-nostdin','-v','error','-threads','1'];
-  const run=(args,maxBuffer=65536)=>exec(ffmpeg,args,{signal,timeout:60000,maxBuffer,encoding:'buffer'});
-  // colorkey uses RGB distance to the required solid backing, preserves soft
-  // edges and never rewrites the original or changes canvas geometry.
-  await run([...common,'-i',input,'-frames:v','1','-filter_threads','1','-vf',
-    'format=rgba,colorkey=0x00ff00:0.28:0.12,despill=type=green:mix=0.45:expand=0.0',
-    '-pix_fmt','rgba','-compression_level','8','-threads','1',output]);
-  const png=await readFile(output),dims=npcDirectPngShape(png);
-  if(png[25]!==6||dims.width!==width||dims.height!==height)throw Error('NPC_DESIGN_CUTOUT_GEOMETRY');
-  const {stdout:alpha}=await run([...common,'-i',output,'-frames:v','1','-vf','alphaextract',
-   '-pix_fmt','gray','-threads','1','-f','rawvideo','pipe:1'],width*height+1024);
-  let clear=0,opaque=0,borderClear=0;
-  for(let i=0;i<alpha.length;i++){
-   if(alpha[i]===0){clear++;if(i<width||i>=alpha.length-width||i%width===0||i%width===width-1)borderClear++;}
-   else if(alpha[i]>=250)opaque++;
-  }
-  if(alpha.length!==width*height||[0,width-1,alpha.length-width,alpha.length-1].some(i=>alpha[i]!==0)||
-     clear*10<alpha.length||opaque*100<alpha.length||borderClear*10<9*(2*width+2*height-4))
-   throw Error('NPC_DESIGN_CUTOUT_NOT_ISOLATED');
-  return png;
- }finally{await rm(root,{recursive:true,force:true});}
+const exec=promisify(execFile);
+const entry=fileURLToPath(new URL('./npc-design-matte.py',import.meta.url));
+const absolute=p=>typeof p==='string'&&isAbsolute(p)&&resolve(p)===p;
+
+export async function createNpcDesignCutout({configPath,modelPinsPath,workerSource}){
+ if(![configPath,modelPinsPath,workerSource].every(absolute))throw Error('NPC_DESIGN_MATTE_CONFIG');
+ const {FRAME_ALPHA_PYTHON:python,FRAME_ALPHA_MODULE_ROOT:moduleRoot,FRAME_ALPHA_MATTING_MODEL:model}=
+  JSON.parse(await readFile(configPath,'utf8'));
+ const pin=JSON.parse(await readFile(modelPinsPath,'utf8'))['ZhengPeng7/BiRefNet-matting'];
+ if(![python,moduleRoot,model].every(absolute)||pin?.path!==model)throw Error('NPC_DESIGN_MATTE_CONFIG');
+ await Promise.all([access(python,constants.X_OK),...([model,moduleRoot,workerSource,entry].map(p=>access(p,constants.R_OK)))]);
+ const env={HOME:process.env.HOME??'/tmp',PATH:'/usr/bin:/bin',
+  PYTHONPATH:[workerSource,moduleRoot].join(delimiter),HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',
+  PYTHONDONTWRITEBYTECODE:'1',FRAME_ALPHA_MATTING_MODEL:model};
+ return async function cutoutNpcDesign(original,{signal}={}){
+  signal?.throwIfAborted();
+  const {width,height}=npcDirectPngShape(original);
+  const root=await mkdtemp(join(tmpdir(),'ngs-npc-design-matte-'));
+  try{
+   const input=join(root,'input.png'),output=join(root,'output.png');
+   await writeFile(input,original,{flag:'wx',mode:0o600});
+   try{
+    await exec(python,['-B',entry,input,output],{env,signal,timeout:30*60*1000,maxBuffer:256*1024,killSignal:'SIGKILL'});
+   }catch(error){
+    signal?.throwIfAborted();
+    throw Error(error?.code===20?'NPC_DESIGN_MATTE_EMPTY':'NPC_DESIGN_MATTE_INFERENCE_FAILED');
+   }
+   const stat=await lstat(output);
+   if(!stat.isFile()||stat.size>npcDirectFrameLimit)throw Error('NPC_DESIGN_MATTE_OUTPUT');
+   const png=await readFile(output),dims=npcDirectPngShape(png);
+   if(png[25]!==6||dims.width!==width||dims.height!==height)throw Error('NPC_DESIGN_CUTOUT_GEOMETRY');
+   return png;
+  }finally{await rm(root,{recursive:true,force:true});}
+ };
 }
 
 export function npcDesignAlphaPorts({transport=fixedMotionHttp}={}){

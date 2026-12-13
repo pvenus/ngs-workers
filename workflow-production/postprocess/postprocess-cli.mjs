@@ -1,7 +1,6 @@
 import {nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath,npcDesignAlphaOperation} from '../image/npc-direct-design-worker.mjs';
 import {detectLostPortraitReadsFromPath} from '../image/portrait-read-owner.mjs';
-import {cutoutNpcDesign,npcDesignAlphaPorts} from './npc-design-alpha.mjs';
-import {accessSync,constants} from 'node:fs';
+import {createNpcDesignCutout,npcDesignAlphaPorts} from './npc-design-alpha.mjs';
 import {runNpcSpritePrepare} from '../image/npc-spritesheet-worker.mjs';
 import {localPorts as spriteSourcePorts} from '../image/local-ports.mjs';
 import {nextSpritePostprocess,runSpritePostprocess,spritePostprocessPorts,nextSpriteEdit,runSpriteEdit,spriteEditPorts} from './npc-spritesheet-postprocess.mjs';
@@ -46,7 +45,10 @@ async function main(){
  const sequence=cinematicSequencePorts(local),checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints');
  const pds=postprocessPorts(),presetPds=presetPostprocessPorts(),spritePds=spritePostprocessPorts(),spriteSource=spriteSourcePorts(),spriteEditPds=spriteEditPorts();
  const propPds=propStagePorts(),npcAlphaPds=npcDesignAlphaPorts();
- let npcAlphaTool=false;try{accessSync('/opt/homebrew/bin/ffmpeg',constants.X_OK);npcAlphaTool=true;}catch{}
+ let cutoutNpcDesign;
+ void createNpcDesignCutout(options).then(value=>{cutoutNpcDesign=value;}).catch(()=>{
+  cutoutNpcDesign=async()=>{throw Error('NPC_DESIGN_MATTE_CONFIG');};
+ });
  const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts();
  const scalePds=npcAnimationScalePorts((path,{body,signal,maxJsonBytes,timeout})=>fixedMotionHttp(path,{
   body,signal,limit:maxJsonBytes,timeout,type:'application/json',
@@ -58,8 +60,7 @@ async function main(){
  }).catch(()=>{});
  void createNpcAnimationDownscaler(options.configPath).then(value=>{renderScale=value;}).catch(()=>{});
  void createCinematicCropRenderer(options).then(value=>{renderCrop=value;}).catch(()=>{});
- // Existing NPC alpha/pixel setup never blocks or becomes a dependency of the
- // new CPU-only lane. This promise validates paths only; no GPU is loaded.
+ // The animation pipeline is independent of single-image NPC matting.
  void createPostprocessRenderer({...options,pds}).then(value=>{render=value;}).catch(()=>{});
  void createPropDerivationRenderer(options).then(value=>{renderProp=value;}).catch(()=>{});
  const stop=new AbortController();
@@ -92,7 +93,7 @@ async function main(){
     const npcFinish=renderScale&&nextNpcStage(options.dbPath,'finish');
     const spriteEdit=nextSpriteEdit(options.dbPath);
     const spriteFinish=nextSpritePostprocess(options.dbPath,{scale:Boolean(renderScale)});
-    const npcAlpha=npcAlphaTool&&!stop.signal.aborted&&nextNpcDesignAlphaFromPath(options.dbPath);
+    const npcAlpha=cutoutNpcDesign&&!stop.signal.aborted&&nextNpcDesignAlphaFromPath(options.dbPath);
     const npcAlphaReady=Boolean(npcAlpha)&&await npcAlphaPds.ready(stop.signal);
     ready=npcAlphaReady||frames||portraits||motion||Boolean(props)||cropReady||effectReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
