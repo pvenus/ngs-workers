@@ -50,9 +50,8 @@ export function workflowTaskEligibleSql(db,alias=''){
  return `(${p}status='pending' OR (${p}status='failed' AND ${p}retry_count<${cap} AND ${p}updated_at<=CAST(unixepoch('subsec')*1000 AS INTEGER)-${wait})) AND ${workflowDependenciesCompletedSql(db,alias||'workflow_tasks')}`;
 }
 
-export const documentTaskEligibleSql=db=>`${workflowTaskEligibleSql(db,'t')} AND NOT
+export const documentTaskEligibleSql=db=>`${workflowTaskEligibleSql(db,'t')} AND r.request_type NOT IN ('npc.workflow','npc.planning.add','npc.planning.update') AND NOT
   (t.status='failed' AND ${hasRetryPolicy(db)?"t.retry_limit=3 AND ":""}(
-   (t.task_type='npc.planning.add' AND r.request_type='npc.planning.add') OR
    (t.task_type='concept.category-generate' AND r.request_type='concept.category.workflow'
     AND json_extract(r.payload,'$.operation') IS 'add' AND json_type(r.payload,'$.requiredSections') IS 'array')))`;
 

@@ -116,7 +116,7 @@ export function requestLocalJson({port,path,method,body,deadline,signal,response
 
 export function localPorts({transport=requestLocalJson}={}){
  return {
-  async capability(signal,operation='npc.preset'){
+  async capability(signal,operation='concept.category-generate'){
    try{
     if(!Object.hasOwn(routes,operation))return false;
     const {path,schema}=routes[operation];
