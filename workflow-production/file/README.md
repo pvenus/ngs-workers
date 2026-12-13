@@ -163,3 +163,12 @@ For published TTS results, `file.delete` maps the pinned directory
 `canonical-files/binari/tts/<officialRequestId>` to the same single-target
 execution. The worker requires the dedicated PDS `/tts` capability and
 does not run synthesis or decide whether the asset is still referenced.
+
+An NPC design variant uses the same official `file.delete` operation. Its exact
+logical destination is `canonical-files/binari/npcs/design-variants`, relative
+`<npc ID>/variant-<64 hex>`, with `expected.sha256` of the selected PNG. The file
+resident checks `/v1/storage/delete-target/npc-design-variant` and submits only the
+reconstructed official claim and exact target. Filex alone maps it to the
+owner's `design/variants/<variant ID>/` and commits its quarantine and manifest
+change together. The original, locked cutout, active inputs and parent variants
+are not deleted. Published portraits are independent files.
