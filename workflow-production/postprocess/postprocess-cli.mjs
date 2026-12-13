@@ -10,8 +10,7 @@ import {chooseCinematicSequence,executeCinematicSequence,cinematicSequencePorts}
 import {createReferencePaletteCorrection} from './reference-palette-correction.mjs';
 import {nextNpcAnimationScale,npcAnimationScalePorts,runNpcAnimationScale} from './npc-animation-scale.mjs';
 import {createNpcAnimationDownscaler} from './npc-animation-scale-render.mjs';
-import {productionPorts,nextProduction,runProduction,recoverProductionReads} from './portrait-production-runner.mjs';
-import {createProductionPostRenderer} from './portrait-production-render.mjs';
+import {recoverProductionReads} from './portrait-production-runner.mjs';
 import {effectTrimPorts,nextEffectTrim,runEffectTrim} from './effect-silence-worker.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
@@ -43,17 +42,16 @@ async function main(){
  const sequence=cinematicSequencePorts(local),checkpointRoot=join(homedir(),'Workspaces','Workers','runtime','sequence-checkpoints');
  const pds=postprocessPorts(),presetPds=presetPostprocessPorts(),spritePds=spritePostprocessPorts(),spriteSource=spriteSourcePorts(),spriteEditPds=spriteEditPorts();
  const propPds=propStagePorts();
- const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts(),productionPds=productionPorts();
+ const cropPds=cinematicCropPorts(),effectPds=effectTrimPorts();
  const scalePds=npcAnimationScalePorts((path,{body,signal,maxJsonBytes,timeout})=>fixedMotionHttp(path,{
   body,signal,limit:maxJsonBytes,timeout,type:'application/json',
  }).then(bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))));
- let render,renderProp,renderCrop,renderProduction,renderScale,renderSequencePixel;
+ let render,renderProp,renderCrop,renderScale,renderSequencePixel;
  void readFile(options.configPath,'utf8').then(raw=>{
   const python=JSON.parse(raw).FRAME_ALPHA_PYTHON;
   if(isAbsolute(python??''))renderSequencePixel=createReferencePaletteCorrection(python);
  }).catch(()=>{});
  void createNpcAnimationDownscaler(options.configPath).then(value=>{renderScale=value;}).catch(()=>{});
- void createProductionPostRenderer(options.configPath).then(value=>{renderProduction=value;}).catch(()=>{});
  void createCinematicCropRenderer(options).then(value=>{renderCrop=value;}).catch(()=>{});
  // Existing NPC alpha/pixel setup never blocks or becomes a dependency of the
  // new CPU-only lane. This promise validates paths only; no GPU is loaded.
@@ -70,6 +68,7 @@ async function main(){
    try{
     if(Date.now()-lastSweep>=60_000){
      lastSweep=Date.now();
+     recoverProductionReads(options.dbPath,'postprocess');
      await sweepNpcCheckpoints(db).catch(()=>console.error('NPC_CHECKPOINT_SWEEP_SKIPPED'));
     }
     const motionCheck=Promise.all([probePresetEncoder(),presetPds.ready(stop.signal)])
@@ -81,19 +80,16 @@ async function main(){
     const effectReady=await effectPds.ready(stop.signal);
     const scaleJob=renderScale&&!stop.signal.aborted?nextNpcAnimationScale(options.dbPath,'down'):null;
     const scaleReady=Boolean(scaleJob)&&await scalePds.ready(stop.signal);
-    const productionReady=Boolean(renderProduction)&&await productionPds.ready(stop.signal);
     const finish=renderSequencePixel&&chooseCinematicSequence(options.dbPath,{lane:'finish'});
     const finishReady=Boolean(finish)&&await sequence.ready(stop.signal);
     const npcFinish=renderScale&&nextNpcStage(options.dbPath,'finish');
     const spriteEdit=nextSpriteEdit(options.dbPath);
     const spriteFinish=nextSpritePostprocess(options.dbPath,{scale:Boolean(renderScale)});
-    ready=frames||portraits||motion||Boolean(props)||cropReady||effectReady||productionReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
+    ready=frames||portraits||motion||Boolean(props)||cropReady||effectReady||scaleReady||finishReady||Boolean(npcFinish)||Boolean(spriteFinish)||Boolean(spriteEdit);
     if(ready&&!heartbeatStarted){heartbeatStarted=true;void pulse();}
     if(!ready)heartbeatStarted=false;
     const available=!stop.signal.aborted;
     const effect=available&&effectReady&&nextEffectTrim(options.dbPath);
-    if(available&&productionReady)recoverProductionReads(options.dbPath,'postprocess');
-    const production=available&&productionReady&&nextProduction(options.dbPath,'postprocess');
     if(effect)result=await runEffectTrim({...options,...effect,pds:effectPds,signal:stop.signal});
     else if(available&&spriteEdit)result=await runSpriteEdit({...options,...spriteEdit,pds:spriteEditPds,signal:stop.signal});
     else if(available&&spriteFinish?.stage==='prepare')result=await runNpcSpritePrepare({...options,...spriteFinish,pds:spriteSource,signal:stop.signal});
@@ -101,7 +97,6 @@ async function main(){
     else if(available&&npcFinish)result=await runNpcStage({db,job:npcFinish,stage:'finish',local,signal:stop.signal,
      render:(out,presentation,signal)=>renderScale({...out,outputWidth:384,outputHeight:216,pixelPostprocess:presentation==='pixel',signal})});
     else if(available&&finishReady)result=await executeCinematicSequence(db,finish,stop.signal,{ports:sequence,checkpointRoot,lane:'finish',runPixelCorrection:renderSequencePixel});
-    else if(production)result=await runProduction({...options,...production,lane:'postprocess',pds:productionPds,render:renderProduction,signal:stop.signal});
     else{
      const target=available&&(frames||portraits)&&nextPostprocessFromPath(options.dbPath,{frames,portraits});
      const preset=available&&!target&&motion&&choosePresetPostprocess(options.dbPath);
