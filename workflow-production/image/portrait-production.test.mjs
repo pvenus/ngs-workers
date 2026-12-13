@@ -49,7 +49,7 @@ test('image and postprocess claim distinct v2 tasks through existing production 
  })).stage,'quarter');
 });
 
-for(const mismatch of [false,true])test(`direction repair validates JSON-roundtripped nested pins in both workers (mismatch=${mismatch})`,async t=>{
+test('retired direction repair has no selectable or direct claim in either image or postprocess worker',async t=>{
  const folder=mkdtempSync(join(realpathSync(tmpdir()),'ngs-portrait-repair-'));
  const dbPath=join(folder,'db.sqlite'),db=new DatabaseSync(dbPath);
  t.after(()=>{db.close();rmSync(folder,{recursive:true,force:true});});chmodSync(dbPath,0o600);
@@ -66,34 +66,18 @@ for(const mismatch of [false,true])test(`direction repair validates JSON-roundtr
   const id=k=>'workflow.task.'+hash(canonical([officialRequestId,k]));
   db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,?,?,'pending',NULL,1,0,NULL,NULL)").run(id(q.key),officialRequestId,q.key,productionType,q.workerType,q.depends&&id(q.depends),canonical(q.input));
  }
- let renders=0;
+ assert.equal(nextProduction(dbPath,'image'),null);
+ assert.equal(post.nextProduction(dbPath,'postprocess'),null);
  for(const q of graph){
-  const sprite=q.input.stage.startsWith('sprite-');
-  const resultBytes=Buffer.from(png);if(sprite){resultBytes.writeUInt32BE(1,16);resultBytes.writeUInt32BE(1,20);resultBytes[24]=8;resultBytes[25]=6;}
-  const lane=q.workerType,runner=lane==='image'?{nextProduction,runProduction}:post;
-  const resultRef=productionRef(q.input),target={officialRequestId,taskId:'workflow.task.'+hash(canonical([officialRequestId,q.key]))};
-  const pds={async read(claim){
-   assert.equal(claim.payloadSha256,hash(body));
-   const decoded=JSON.parse(JSON.stringify(q.input));
-   if(mismatch)decoded.repair.targetSha256='f'.repeat(64);
-   return {...decoded,basis:'e'.repeat(64),character:{},width:sprite?1:4,height:sprite?1:4,
-    reference:{sha256:hash(png),assetId:hash(png)+'.png',base64:png.toString('base64')}};
-  },async publish(claim,a){
-   assert.equal(a.sha256,hash(resultBytes));
-   db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(resultRef,claim.taskId);
-   return {ok:true,resultRef};
-  }};
-  const result=await runner.runProduction({...target,dbPath,lane,render:async b=>{
-   assert.equal(b.direction,'n');assert.equal(b.repair.targetSha256,payload.target.sha256);
-   renders++;return resultBytes;
-  },pds});
-  if(mismatch){assert.equal(result.state,'failed');assert.equal(result.phase,'read');assert.equal(renders,0);return;}
-  assert.equal(result.state,'completed',JSON.stringify({stage:q.input.stage,result}));assert.equal(result.resultRef,resultRef);
+  const lane=q.workerType,runner=lane==='image'?{runProduction}:post;
+  const result=await runner.runProduction({officialRequestId,taskId:'workflow.task.'+hash(canonical([officialRequestId,q.key])),
+   dbPath,lane,render:async()=>assert.fail('retired repair rendered'),
+   pds:{read:async()=>assert.fail('retired repair read')}});
+  assert.equal(result.state,'not_claimable');
  }
- assert.equal(renders,6);
 });
 
-test('only current six-way creates both postprocess sprite derivatives directly from each directional original',async t=>{
+test('historical six-way graph keeps exact derivatives for proof but workers never claim them',async t=>{
  const schemaVersion='ngs.npc-portrait-six-way.v1';
  const payload={npcId:'npc.fixture',projectId:'binari',schemaVersion,portraits:[{id:'standard-idle',sha256:hash(png)}]};
  const {productionGraph:postGraph}=await import('../postprocess/portrait-production-contract.mjs');
@@ -126,21 +110,12 @@ test('only current six-way creates both postprocess sprite derivatives directly 
   add.run(id(q.key),officialRequestId,q.key,productionType,q.workerType,q.depends&&id(q.depends),canonical(q.input),status,
    status==='completed'?productionRef(q.input):null);
  }
- const dimensions=Buffer.from(png);
- dimensions.writeUInt32BE(448,16);dimensions.writeUInt32BE(352,20);dimensions[24]=8;dimensions[25]=6;
+ assert.equal(post.nextProduction(dbPath,'postprocess'),null);
  for(const target of sprites.filter(x=>x.input.direction==='n')){
-  const resultRef=productionRef(target.input);
   const args={dbPath,taskId:id(target.key),officialRequestId,lane:'postprocess'};
-  const result=await post.runProduction({...args,render:async(b,source)=>{
-   assert.equal(b.stage,target.input.stage);assert.deepEqual(source,png);return dimensions;
-  },pds:{read:async()=>({...target.input,basis:'b'.repeat(64),character:{},
-    reference:{assetId:hash(png)+'.png',sha256:hash(png),base64:png.toString('base64')},width:448,height:352}),
-   publish:async(claim,artifact)=>{
-    assert.equal(artifact.sha256,hash(dimensions));
-    db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(resultRef,claim.taskId);
-    return {ok:true,resultRef};
-   }}});
-  assert.equal(result.state,'completed');assert.equal(result.resultRef,resultRef);
+  const result=await post.runProduction({...args,render:async()=>assert.fail('retired six-way rendered'),
+   pds:{read:async()=>assert.fail('retired six-way read')}});
+  assert.equal(result.state,'not_claimable');
  }
  assert.deepEqual(db.prepare("SELECT status FROM workflow_tasks WHERE task_key='portrait8p_0_quarter_n'").get().status,'pending');
 });
