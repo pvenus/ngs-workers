@@ -28,7 +28,7 @@ const chainV2Schema='ngs.background-pixel-workflow.v2';
 const chainV2Keys=['background_original','background_spiritual',chainKeys[1],chainKeys[2]];
 const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);
 const uiGen='ui.asset.generate';
-export const uiOperations=Object.freeze([uiGen,namedPortraitType,eightType]);
+export const uiOperations=Object.freeze([uiGen,eightType]);
 const uiDesignId='category.add.4573d0a2e2c659fc0bba561ba5774ac8';
 const uiInputKeys=['kind','title','prompt'];
 const uiInput=v=>exact(v,uiInputKeys)&&['logo','button'].includes(v.kind)&&validText(v.title,120,480)&&validText(v.prompt,2000,4000);
