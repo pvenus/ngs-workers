@@ -30,7 +30,7 @@ const revise={schemaVersion:'ngs.story-revise.v1',projectId:'binari',storyId:exi
 const update={schemaVersion:'ngs.story-update.v1',projectId:'binari',storyId:existing,expectedRevision:2,
  expectedOfficialRequestId:previous,script,bindings:{actors:[{roleId:'traveler',actorId:official('d')}],
  cinematics:[{beatId:'opening',cinematicId:official('e')}],tts:[{beatId:'ask',voiceId:official('f'),sha256:'a'.repeat(64)}]}};
-function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false,chapterRevision=false,propPatch=false,backgroundPatch=false}={}){
+function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false,chapterRevision=false,propPatch=false,backgroundPatch=false,requestedTitle}={}){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'story-worker-test-'))),dbPath=join(dir,'planner.sqlite');
  const db=new DatabaseSync(dbPath);chmodSync(dbPath,0o600);
  t.after(()=>{db.close();rmSync(dir,{force:true,recursive:true});});
@@ -44,7 +44,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  const {script:_script,bindings:_bindings,...baseUpdate}=update;
  const payload=backgroundPatch?{...baseUpdate,backgroundReferences:['background.layers.'+'1'.repeat(64),'background.layers.'+'2'.repeat(64)]}:propPatch?{...baseUpdate,propReferences:['ritual-jar','bell-tool']}:link?{schemaVersion:'ngs.character-design',projectId:'binari',title:generation.title,intent:generation.intent,action:'link-npc',source:{id:existing,revision:2,officialRequestId:previous},sourceNpcId:null,imageNpcIds:['npc.seojin2','npc.seojin1']}:chapter?{...generation,schemaVersion:'ngs.story-derive',title:'아이를 받던 새벽',intent:'태항아리의 역할을 분명히 한다.',
   design:{kind:'chapter',story:{id:official('e'),revision:1,officialRequestId:official('e')},chapter:null},
-  ...(chapterRevision?{storyId:existing,expectedRevision:2,expectedOfficialRequestId:previous}:{})}:generate?generation:revision?revise:update;
+  ...(chapterRevision?{storyId:existing,expectedRevision:2,expectedOfficialRequestId:previous}:{})}:generate?generation:revision?(requestedTitle?{...revise,title:requestedTitle}:revise):update;
  const wire=canonical(payload),digest=hash(wire);
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',NULL,'binari',?,?,?,?,1)").run(oid,operation,payload.schemaVersion,wire,digest);
  db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,'document',NULL,NULL,'pending',1,0,NULL)").run(taskId,oid,wrongLedger?wire+' ':wire,operation,storyStage);
@@ -67,7 +67,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
   if(path===storyPds+'/context'){
    assert.ok(revision||chapter);assert.deepEqual(body,{claim});
    if(chapter)return {mainStory:{title:'비나리',markdown:source},priorMarkdown:chapterRevision?'# 현재 챕터\n\n태항아리를 놓는다.\n':null};
-   return {title:'숲의 종소리',intent:'조용한 도입',priorMarkdown:source,
+   return {title:requestedTitle??'숲의 종소리',intent:'조용한 도입',priorMarkdown:source,
     npcs:[{npcId:'npc.seojin',profile:{name:'서진',voice:'짧고 무게 있는 말투'}}]};
   }
   assert.deepEqual(body,{claim,content:link||propPatch||backgroundPatch?{}:generate||revision||chapter?{markdown:source}:{script}});
@@ -102,6 +102,12 @@ test('formal revision reads the selected NPC and pinned script, then invokes the
  assert.equal(f.inputs[0].cast,undefined);
  assert.equal(f.inputs[0].npcs[0].profile.voice,'짧고 무게 있는 말투');
  assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath],['POST',storyPds+'/context'],['POST',storyPds]]);
+});
+test('revision keeps the title as request context but submits Markdown only to publication',async t=>{
+ const f=fixture(t,'story.revise',{requestedTitle:'직접 정한 이름'});
+ assert.equal((await documentTick(f)).state,'completed');
+ assert.equal(f.inputs[0].title,'직접 정한 이름');
+ assert.equal(f.inputs.length,1);
 });
 test('Story AI cannot supply resource bindings',async t=>{
  const f=fixture(t,'story.generate',{invalidModel:true});

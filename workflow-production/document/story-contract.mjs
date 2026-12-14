@@ -97,12 +97,12 @@ export function validStoryRequest(p,type){
  if(type===storyTypes[3])return derivedStory(p)&&Buffer.byteLength(canonical(p))<=44*1024;
  const i=storyTypes.indexOf(type),base=['schemaVersion','projectId'],pin=['storyId','expectedRevision','expectedOfficialRequestId'];
  const hasCast=p!==null&&typeof p==='object'&&Object.hasOwn(p,'cast');
- if(i<0||!exact(p,i===0?[...base,'title','intent',...(hasCast?['cast']:[])]:i===1?[...base,...pin,'script','bindings']:[...base,...pin,'instructions','cast'])||
+ if(i<0||!exact(p,i===0?[...base,'title','intent',...(hasCast?['cast']:[])]:i===1?[...base,...pin,'script','bindings']:[...base,...pin,'instructions','cast',...(p&&Object.hasOwn(p,'title')?['title']:[])])||
   p.schemaVersion!==storySchemas[i]||p.projectId!=='binari'||Buffer.byteLength(canonical(p))>44*1024)return false;
  return i===0?text(p.title,100)&&text(p.intent,4000)&&(!hasCast||validStoryCast(p.cast)):
   officialId(p.storyId)&&officialId(p.expectedOfficialRequestId)&&Number.isSafeInteger(p.expectedRevision)&&
   p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&
-  (i===1?validStoryScript(p.script)&&validBindings(p.bindings,p.script):text(p.instructions,4000)&&validStoryCast(p.cast));
+  (i===1?validStoryScript(p.script)&&validBindings(p.bindings,p.script):(!Object.hasOwn(p,'title')||text(p.title,100))&&text(p.instructions,4000)&&validStoryCast(p.cast));
 }
 
 const designId=officialId;
