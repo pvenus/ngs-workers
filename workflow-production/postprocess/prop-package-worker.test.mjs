@@ -13,7 +13,7 @@ import {nextPropDerivationFromPath,runPropDerivationFromPath} from './prop-deriv
 
 const officialRequestId='request.official.'+'3'.repeat(64);
 const dig=i=>String(i).repeat(64);
-function make(t,{regenerate=false,motion='still',spirit=false,original=false,keepStoredOriginalDesign=false,scale=false,splitScales=true}={}){
+function make(t,{regenerate=false,motion='still',spirit=false,original=false,keepStoredOriginalDesign=false,scale=false,splitScales=true,reference,familyProp}={}){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'prop-publish-')));
  const dbPath=join(root,'plan.sqlite');writeFileSync(dbPath,'',{mode:0o600});
  const db=new DatabaseSync(dbPath);t.after(()=>{db.close();rmSync(root,{recursive:true,force:true});});
@@ -21,7 +21,7 @@ function make(t,{regenerate=false,motion='still',spirit=false,original=false,kee
   CREATE TABLE workflow_tasks(task_id,official_request_id,task_key,task_type,worker_type,task_input,result_ref,updated_at,depends_on_task_id,status,retry_count,depends_on_task_id_2,depends_on_task_id_3);`);
  const type=scale?'prop.scale.generate':regenerate?'prop.regenerate':'prop.generate';
  const payload=scale?{schemaVersion:'ngs.prop-scale-generate.v1',projectId:'binari',propId:'test-bell',source:{revision:4,sha256:dig(9)},scalePercents:[5,100]}:{schemaVersion:regenerate?'ngs.prop-regenerate.v1':'ngs.prop-generate.v1',projectId:'binari',
-   propId:'test-bell',designContextSha256:dig(1),intent:'독립 프랍',motion,...(spirit?{presentationProfile:'spirit-v1'}:original?{presentationProfile:'original'}:{}),...(regenerate?{source:{revision:4,sha256:dig(9)}}:{})};
+   propId:'test-bell',designContextSha256:dig(1),intent:'독립 프랍',motion,...(spirit?{presentationProfile:'spirit-v1'}:original?{presentationProfile:'original'}:{}),...(regenerate?{source:{revision:4,sha256:dig(9)}}:{}),...(reference?{reference}:{})};
  const source=canonical(payload),requestSha256=sha(source);
  db.prepare("INSERT INTO workflow_runs VALUES(?,?,?,?,?,?,1,'planned',1,NULL)")
   .run(officialRequestId,'binari',type,payload.schemaVersion,source,requestSha256);
@@ -34,7 +34,7 @@ function make(t,{regenerate=false,motion='still',spirit=false,original=false,kee
    .run(x.id,officialRequestId,x.key,x.type,x.workerType,canonical(x.input),ref,x.dependsOn,ref?'completed':'pending',x.additionalDependencies?.[0]??null,x.additionalDependencies?.[1]??null);
  }
  const m=(hash,width)=>({assetId:hash+'.png',sha256:hash,width,height:width,bytes:80,mediaType:'image/png',frameDurationsMs:[]});
- const manifest={schemaVersion:'ngs.prop-package.v1',projectId:'binari',propId:payload.propId,
+ const manifest={...(reference?{sourceProp:reference}:{}),...(familyProp?{familyProp}:{}),schemaVersion:'ngs.prop-package.v1',projectId:'binari',propId:payload.propId,
   revision:scale||regenerate?5:1,parentSha256:scale||regenerate?dig(9):null,officialRequestId,requestSha256,
   designContextSha256:payload.designContextSha256??dig(1),title:'종',media:{detail:m(dig(3),original&&!keepStoredOriginalDesign?1024:512),...(original?{}:{pixel:m(dig(4),spirit?102:256)}),...(spirit?{spirit:m(dig(5),102)}:{})},
   ...(original&&!keepStoredOriginalDesign?{renderOriginal:m(hashes[propKeys.base],1536)}:{}),
@@ -199,4 +199,17 @@ test('retired full prop regeneration is not selected or directly claimed by the 
  assert.equal(nextPropPackageFromPath(f.dbPath),null);
  assert.equal((await f.run({preparePropPublication:()=>assert.fail('must not prepare')})).state,'not_claimable');
  assert.equal(f.state().status,'pending');
+});
+
+test('variant-of-variant keeps the requested image pin and persisted family in its verified receipt',async t=>{
+ const reference={propId:'published-variant',revision:1,sha256:dig(7)};
+ const familyProp={propId:'base-bell',revision:1,sha256:dig(8)};
+ const f=make(t,{original:true,reference,familyProp});
+ const resultRef=await propPackageReceipt(f.manifest);
+ let published=0;
+ const out=await f.run({preparePropPublication(){return {manifest:f.manifest};},
+  publishPropPackage(_claim,m){published++;assert.deepEqual(m.sourceProp,reference);
+   assert.deepEqual(m.familyProp,familyProp);return {ok:true,resultRef};}});
+ assert.equal(out.state,'completed');
+ assert.equal(published,1);
 });
