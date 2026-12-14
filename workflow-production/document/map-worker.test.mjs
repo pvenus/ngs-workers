@@ -57,7 +57,7 @@ test('map collision edits accept old graphs, enforce bounded exact shape and pre
 
 test('map.update publishes exact collider edits without running the model; validates result receipt',async t=>{
  const payload=update({...graph,colliders:[collider,{...collider,id:"round",shape:"ellipse",rotation:51}]}),f=fixture(t,'map.update',payload);
- const resultRef='binari/cinematics/maps/'+mapId+'/3.json';
+ const resultRef='binari/maps/'+mapId+'/3.json';
  const unexpected=()=>assert.fail('Map update must not run model or fetch images.');
  const run=await runMapFromPath({...f,render:unexpected,pds:{readMap:unexpected,readMapImage:unexpected,
   async publishMap(claim,value){
@@ -76,7 +76,7 @@ test('map.update publishes exact collider edits without running the model; valid
 
 test('a 3D map publishes the selected layer pins without reading art or invoking CLI',async t=>{
  const payload=generate(), f=fixture(t,'map.generate',payload);
- const resultRef='binari/cinematics/maps/'+officialRequestId+'/1.json';
+ const resultRef='binari/maps/'+officialRequestId+'/1.json';
  const unexpected=()=>assert.fail('New map cannot call a model or read PNG bytes');
  let saves=0;
  const result=await runMapFromPath({...f,render:unexpected,pds:{readMap:unexpected,readMapImage:unexpected,

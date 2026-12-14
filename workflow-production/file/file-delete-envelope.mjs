@@ -28,7 +28,7 @@ export const motionPresetDeleteId=id=>typeof id==='string'&&id===id.trim()&&moti
  !['meta','assets','presets'].includes(id.toLowerCase());
 export const assemblyPropDeleteRoot='canonical-files/binari/cinematics/assembly-props';
 export const backgroundLayerDeleteRoot='canonical-files/binari/background-layer';
-export const mapDeleteRoot='canonical-files/binari/cinematics/maps';
+export const mapDeleteRoot='canonical-files/binari/maps';
 export const backgroundDeleteRoot='canonical-files/binari/cinematics/backgrounds';
 const background=/^[a-f0-9]{64}\.(?:png|json)$/u;
 const source=/^request\.official\.[a-f0-9]{64}$/u;
