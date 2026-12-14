@@ -207,7 +207,7 @@ const uiDesign={categoryId:'category.add.4573d0a2e2c659fc0bba561ba5774ac8',markd
 test('UI generation uses only bound design and PDS alone completes',async t=>{
  const input={kind:'button',title:'들어가기',prompt:'wide 3:1'};
  const f=fixture(t,input,'generate'),events=[];
- const ref='binari/ui/assets/'+officialRequestId+'/manifest.json';
+ const ref='binari/ui-assets/'+officialRequestId+'/manifest.json';
  const pds={
   capability:async(_signal,type)=>{assert.equal(type,'ui.asset.generate');return true;},
   readUiAsset:async(op,claim)=>{events.push('read');assert.equal(claim.claimStamp,f.state().updated_at);assert.equal(op,'ui.asset.generate');return {...input,design:uiDesign};},

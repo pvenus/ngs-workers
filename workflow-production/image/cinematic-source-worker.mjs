@@ -559,7 +559,7 @@ export async function runUiAssetFromPath({dbPath,officialRequestId,taskId,pds,re
    signal?.throwIfAborted();
    stage='publish';
    sent=true;
-   const ref=eight?eightRef(input):named?namedPortraitRef({...input,key:folderKey}):projectId+'/ui/assets/'+officialRequestId+'/manifest.json';
+   const ref=eight?eightRef(input):named?namedPortraitRef({...input,key:folderKey}):projectId+'/ui-assets/'+officialRequestId+'/manifest.json';
    const response=await pds.publishUiAsset(operation,claim,artifact,folderKey);
    require(validAck(response,ref),'UI_ASSET_PUBLISH_UNCONFIRMED');
    return {state:'completed',taskId,resultRef:ref};
