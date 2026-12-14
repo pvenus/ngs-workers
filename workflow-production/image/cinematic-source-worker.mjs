@@ -179,12 +179,13 @@ const spiritualTitle='영적 시야 배경 디자인';
 const validSpiritualDesign=d=>exact(d,['categoryId','sha256','markdown'])&&d.categoryId===backgroundSpiritualDesignId&&
  typeof d.markdown==='string'&&d.markdown.startsWith('# '+spiritualTitle+'\n')&&validText(d.markdown.trim(),12000,24000)&&d.sha256===sha(d.markdown);
 export function selectSpiritualDesign(snapshot){
- const doc=snapshot?.document,groups=doc?.hierarchy?.groups,archived=doc?.hierarchy?.archivedCategoryIds,marker=backgroundSpiritualDesignId;
+ const flat=snapshot?.schemaVersion==='ngs.concept-reference.v1';
+ const doc=snapshot?.document,groups=doc?.hierarchy?.groups,archived=flat?[]:doc?.hierarchy?.archivedCategoryIds,marker=backgroundSpiritualDesignId;
  const sections=doc?.sections?.filter(s=>s?.id===marker);
  const group=groups?.filter(g=>g.id===cinematicDesignGroup);
  const heading=sections?.[0],md=heading?.fields?.[0]?.value;
  const result={categoryId:marker,markdown:md,sha256:typeof md==='string'?sha(md):null};
- require(doc?.projectId===masterConceptProjectId&&sections?.length===1&&group?.length===1&&group[0]?.categoryIds?.includes(marker)&&
+ require(doc?.projectId===masterConceptProjectId&&sections?.length===1&&(flat||(group?.length===1&&group[0]?.categoryIds?.includes(marker)))&&
   Array.isArray(archived)&&!archived.includes(marker)&&heading.title===spiritualTitle&&heading.fields.length===1&&
   heading.fields[0].id==='content'&&validSpiritualDesign(result),'BACKGROUND_SPIRITUAL_DESIGN_UNAVAILABLE');
  return result;
@@ -192,13 +193,14 @@ export function selectSpiritualDesign(snapshot){
 export {validSpiritualDesign};
 export function selectCinematicDesign(snapshot,background=false,forBackgroundSource=false){
  const id=background?backgroundDesignId:cinematicDesignId,title=background?backgroundDesignTitle:cinematicDesignTitle;
- const doc=snapshot?.document,groups=doc?.hierarchy?.groups,archived=doc?.hierarchy?.archivedCategoryIds;
- require(doc?.projectId===masterConceptProjectId&&Array.isArray(doc.sections)&&Array.isArray(groups)&&
+ const flat=snapshot?.schemaVersion==='ngs.concept-reference.v1';
+ const doc=snapshot?.document,groups=doc?.hierarchy?.groups,archived=flat?[]:doc?.hierarchy?.archivedCategoryIds;
+ require(doc?.projectId===masterConceptProjectId&&Array.isArray(doc.sections)&&(flat||Array.isArray(groups))&&
   Array.isArray(archived)&&!archived.includes(id)&&
-  groups.every(g=>Array.isArray(g?.categoryIds)),'CINEMATIC_DESIGN_UNAVAILABLE');
- const group=groups.filter(g=>g.id===cinematicDesignGroup);
- require(group.length===1&&group[0].categoryIds.includes(id)&&
-  groups.flatMap(g=>g.categoryIds).filter(v=>v===id).length===1,'CINEMATIC_DESIGN_UNAVAILABLE');
+  (flat||groups.every(g=>Array.isArray(g?.categoryIds))),'CINEMATIC_DESIGN_UNAVAILABLE');
+ const group=groups?.filter(g=>g.id===cinematicDesignGroup);
+ require(flat||(group.length===1&&group[0].categoryIds.includes(id)&&
+  groups.flatMap(g=>g.categoryIds).filter(v=>v===id).length===1),'CINEMATIC_DESIGN_UNAVAILABLE');
  const design=doc.sections.filter(x=>x?.id===id),section=design[0];
  require(design.length===1&&section.title===title&&Array.isArray(section.fields)&&
   section.fields.length===1&&section.fields[0]?.id==='content'&&typeof section.fields[0]?.value==='string',
@@ -440,7 +442,8 @@ export async function runCinematicSourceFromPath({dbPath,officialRequestId,taskI
     reference={assetId:sourceSha256+'.png',sha256:sourceSha256,base64};
    }else require(sourceSha256===undefined&&base64===undefined);
    stage='read-design';
-   const snapshot=await pds.readCinematicConcept(signal);
+   const scope=!background?'cinematic':profile.v2==='spiritual'?'background-spiritual':profile.chain===1?'background-chain':'background';
+   const snapshot=await pds.readCinematicConcept(signal,scope);
    const selected=background?selectCinematicDesign(snapshot,true):{design:selectCinematicDesign(snapshot)};
    signal?.throwIfAborted();verifyCurrent();
    stage='render';

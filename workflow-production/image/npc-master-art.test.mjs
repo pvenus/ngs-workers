@@ -20,3 +20,11 @@ test('archived or incomplete guides cannot override master art',()=>{
  const incomplete=doc();incomplete.document.sections[1].fields[0].value=content.replace('얇고 필요한 부분만 강조하는 먹선.','');
  assert.throws(()=>selectPublishedNpcMasterArt(incomplete),/MASTER_ART_UNAVAILABLE/);
 });
+test('new scoped NPC guide requires its exact role without a legacy group catalog',()=>{
+ const snapshot=doc();
+ snapshot.schemaVersion='ngs.concept-reference.v1';
+ delete snapshot.document.hierarchy;
+ assert.equal(selectPublishedNpcMasterArt(snapshot),content);
+ snapshot.document.sections[1].id='other';
+ assert.throws(()=>selectPublishedNpcMasterArt(snapshot),/MASTER_ART_UNAVAILABLE/);
+});

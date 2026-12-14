@@ -216,7 +216,7 @@ export function runNpcDirectDesignFromPath(options){
    if(input.kind==='representative'){
     reverify();return artifactImage(basis.source);
    }
-   const masterMarkdown=selectNpcDirectMaster(await pds.readCinematicConcept(signal));
+   const masterMarkdown=selectNpcDirectMaster(await pds.readCinematicConcept(signal,'npc'));
    reverify();
    const rendered=await renderNpcDirectDesign({kind:input.kind,intent:input.intent,masterMarkdown,
     ...(basis.source?{source:basis.source}:{})},{signal});

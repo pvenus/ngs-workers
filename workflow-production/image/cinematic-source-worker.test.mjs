@@ -735,3 +735,11 @@ test('variation uses fresh request path and never publishes the unchanged origin
   else {assert.equal(result.state,'completed',JSON.stringify(result));assert.equal(f.state().result_ref,path);}
  }
 });
+test('scoped cinematic authority needs only the intended guide, not a shared group',()=>{
+ const snapshot=concept();
+ snapshot.schemaVersion='ngs.concept-reference.v1';
+ delete snapshot.document.hierarchy;
+ assert.deepEqual(selectCinematicDesign(snapshot),design);
+ snapshot.document.sections.shift();
+ assert.throws(()=>selectCinematicDesign(snapshot),/CINEMATIC_DESIGN_UNAVAILABLE/);
+});

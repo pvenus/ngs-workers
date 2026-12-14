@@ -4,7 +4,7 @@ const heading='# NPC 이미지 공통 화풍';
 const expected=['캐릭터 고유 설정과 공통 화풍의 역할','먹선·색면·명암과 재질','일관성 검수와 금지 표현'];
 const fail=()=>{throw Error('NPC_DESIGN_MASTER_ART_UNAVAILABLE');};
 export function selectPublishedNpcMasterArt(snapshot){
- const doc=snapshot?.document,archived=doc?.hierarchy?.archivedCategoryIds,archivedItems=doc?.hierarchy?.archivedItems??[];
+ const doc=snapshot?.document,archived=snapshot?.schemaVersion==='ngs.concept-reference.v1'?[]:doc?.hierarchy?.archivedCategoryIds,archivedItems=doc?.hierarchy?.archivedItems??[];
  if(doc?.projectId!=='ProjectBS'||!Array.isArray(doc.sections)||!Array.isArray(archived)||
     !Array.isArray(archivedItems)||archived.includes(npcMasterArtCategory)||
     archivedItems.some(x=>x?.categoryId===npcMasterArtCategory&&x.itemId==='content'))return fail();
