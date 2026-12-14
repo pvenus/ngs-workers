@@ -82,6 +82,13 @@ export function validStoryRequest(p,type){
    Number.isSafeInteger(p.expectedRevision)&&p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&backgroundIds(p.backgroundReferences);
  }
  if(type===storyTypes[4])return characterRequest(p);
+ if(p&&Object.hasOwn(p,'storyReferences')){
+  const ids=p.storyReferences;
+  return type===storyTypes[1]&&exact(p,['schemaVersion','projectId','storyId','expectedRevision','expectedOfficialRequestId','storyReferences'])&&
+   p.schemaVersion===storySchemas[1]&&p.projectId==='binari'&&officialId(p.storyId)&&officialId(p.expectedOfficialRequestId)&&
+   Number.isSafeInteger(p.expectedRevision)&&p.expectedRevision>=1&&p.expectedRevision<Number.MAX_SAFE_INTEGER&&
+   Array.isArray(ids)&&ids.length<=16&&new Set(ids).size===ids.length&&ids.every(id=>officialId(id)&&id!==p.storyId);
+ }
  if(p&&Object.hasOwn(p,'characterReferences')){
   const {characterReferences}=p;
   return type===storyTypes[1]&&exact(p,['schemaVersion','projectId','storyId','expectedRevision','expectedOfficialRequestId','characterReferences'])&&
@@ -91,7 +98,7 @@ export function validStoryRequest(p,type){
  }
  if(p&&Object.hasOwn(p,'references')){
   const {references,...rest}=p;
-  return type!==storyTypes[1]&&validStoryReferences(references)&&references.every(x=>x.id!==rest.storyId&&(type!==storyTypes[0]||!x.kind.startsWith('character-'))&&rest.design?.kind!=='chapter')&&
+  return type!==storyTypes[1]&&(validStoryReferences(references)||type===storyTypes[2]&&Array.isArray(references)&&!references.length)&&references.every(x=>x.id!==rest.storyId&&(![storyTypes[0],storyTypes[2]].includes(type)||!['chapter','dialogue'].includes(x.kind))&&rest.design?.kind!=='chapter')&&
    Buffer.byteLength(canonical(p))<=44*1024&&validStoryRequest(rest,type);
  }
  if(type===storyTypes[3])return derivedStory(p)&&Buffer.byteLength(canonical(p))<=44*1024;

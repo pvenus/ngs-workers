@@ -17,6 +17,37 @@ const outputSchema=object({script:object({
 })});
 const outcomes=new Set(['cancelled','timeout','output_limit','invalid_output','invalid_event','start_failed','turn_failed','turn_interrupted','invalid_schema']);
 const proof=new Set(['STORY_REVISION_OR_PIN_CONFLICT','STORY_NPC_PLAN_UNAVAILABLE','DOCUMENT_PDS_CONNECT_REFUSED_BEFORE_SEND']);
+// Main-story generation and regeneration share one Markdown output contract.
+export function validMainStoryCastFormat(markdown){
+ if(!validMarkdown(markdown))return false;
+ const lines=markdown.split(/\r?\n/u);
+ const headings=lines.flatMap((line,i)=>/^##[ \t]+등장인물[ \t]*$/u.test(line)?[i]:[]);
+ if(headings.length!==1)return false;
+ const start=headings[0]+1,next=lines.findIndex((line,i)=>i>=start&&/^#{1,6}[ \t]+/u.test(line));
+ const roster=lines.slice(start,next<0?undefined:next).map(line=>line.trim()).filter(Boolean);
+ if(roster.length===1&&roster[0]==='- 없음')return true;
+ const names=new Set();
+ return roster.length>0&&roster.every(line=>{
+  const m=/^- ([^:]{1,40}): (.{1,100})$/u.exec(line);
+  if(!m||m[1]!==m[1].trim()||m[2]!==m[2].trim()||names.has(m[1]))return false;
+  names.add(m[1]);return true;
+ });
+}
+
+const narrativeChild=(item,kind)=>item&&officialId(item.id)&&typeof item.title==='string'&&
+ (kind!=='dialogue'||officialId(item.chapterId))&&
+ exact(item,['id','title',...(kind==='dialogue'?['chapterId']:[]),Object.hasOwn(item,'markdown')?'markdown':'script'])&&
+ (Object.hasOwn(item,'markdown')?validMarkdown(item.markdown):validStoryScript(item.script));
+const narrativeReference=(ref,kind)=>{
+ if(!ref||ref.kind!==kind||typeof ref.title!=='string')return false;
+ if(kind==='story')return exact(ref,['kind','title','markdown','chapters','dialogues'])&&validMarkdown(ref.markdown)&&
+  Array.isArray(ref.chapters)&&ref.chapters.every(item=>narrativeChild(item,'chapter'))&&
+  Array.isArray(ref.dialogues)&&ref.dialogues.every(item=>narrativeChild(item,'dialogue'));
+ if(kind.startsWith('character-')||kind==='chapter'&&Object.hasOwn(ref,'markdown'))
+  return exact(ref,['kind','title','markdown'])&&validMarkdown(ref.markdown);
+ return exact(ref,['kind','title','script'])&&validStoryScript(ref.script);
+};
+
 export const isStoryAuthoringOperation=operation=>operation!==storyTypes[1]&&storyTypes.includes(operation);
 
 export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath=REPRESENTATIVE_CODEX_PATH}={}){
@@ -25,7 +56,7 @@ export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath
   const guide=await readFile(new URL(mode==='chapter'?'./guides/story-chapter-markdown.md':mode==='main'?'./guides/story-main-markdown.md':mode?.startsWith('character-')?'./guides/character-markdown.md':mode==='prop-overview'?'./guides/prop-overview.md':'./guides/story-script.md',import.meta.url),'utf8');
   if(mode==='main'||mode==='chapter'||mode==='prop-overview'||mode?.startsWith('character-')){
    const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:object({markdown:string})});
-   if(!exact(result,['markdown'])||!validMarkdown(result.markdown))throw Error('STORY_CLI_OUTPUT_INVALID');
+   if(!exact(result,['markdown'])||!(mode==='main'?validMainStoryCastFormat(result.markdown):validMarkdown(result.markdown)))throw Error('STORY_CLI_OUTPUT_INVALID');
    return result;
   }
   const format=mode==='dialogue'?['dialogue','direction']:mode?.startsWith('character-')?['direction']:['direction','cinematic'];
@@ -75,7 +106,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
   let stage='render';
   try{
    signal?.throwIfAborted();
-   const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'backgroundReferences')||Object.hasOwn(p,'propReferences')||Object.hasOwn(p,'characterReferences')||Object.hasOwn(p,'propDocumentReferences')||isCharacter&&p.action==='link-npc'||isProp&&p.action==='link-images';
+   const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'backgroundReferences')||Object.hasOwn(p,'propReferences')||Object.hasOwn(p,'characterReferences')||Object.hasOwn(p,'storyReferences')||Object.hasOwn(p,'propDocumentReferences')||isCharacter&&p.action==='link-npc'||isProp&&p.action==='link-images';
    const chapterMd=operation===storyTypes[3]&&p.design.kind==='chapter';
    let content=referenceEdit?{}:{script:p.script};
   if(isProp&&!referenceEdit){
@@ -104,7 +135,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
        derived&&(!validMarkdown(context.mainStory?.markdown)||(p.design.kind==='dialogue'?!(validMarkdown(context.chapter?.markdown)||validStoryScript(context.chapter?.script)):context.chapter!==null))||
        revise&&!validMarkdown(context.priorMarkdown)||
        p.references&&(!Array.isArray(context.continuity)||context.continuity.length!==p.references.length||
-        !context.continuity.every((ref,i)=>ref?.kind===p.references[i].kind&&((ref.kind==='story'||ref.kind.startsWith('character-')||ref.kind==='chapter'&&Object.hasOwn(ref,'markdown'))?exact(ref,['kind','title','markdown'])&&validMarkdown(ref.markdown):exact(ref,['kind','title','script'])&&validStoryScript(ref.script)))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
+        !context.continuity.every((ref,i)=>narrativeReference(ref,p.references[i].kind))))throw Error('STORY_NPC_PLAN_UNAVAILABLE');
    }
    stage='render';
    const characterContext=isCharacter?await pds.readStoryContext(claim,signal):null;

@@ -7,14 +7,14 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {mapCanonical as canonical} from './map-contract.mjs';
 import {storyRef,storyStage,storyPds,storyCapability,validStoryScript,validStoryRequest} from './story-contract.mjs';
-import {createStoryRenderer,isStoryAuthoringOperation} from './story-worker.mjs';
+import {createStoryRenderer,isStoryAuthoringOperation,validMainStoryCastFormat} from './story-worker.mjs';
 import {documentTick,executeOnce,parseArgs} from './runner.mjs';
 import {localPorts} from './local-ports.mjs';
 
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const markdown='침묵은 무발화 지문으로 남긴다.',authoringGuide={markdown,sha256:hash(markdown)};
 const guidePath=storyPds+'/guide';
-const source='# 숲의 종소리\n\n## 도입\n서진이 문을 두드린다.\n';
+const source='# 숲의 종소리\n\n## 등장인물\n- 서진: 종소리를 따라가는 무당\n\n## 도입\n서진이 문을 두드린다.\n';
 const official=c=>'request.official.'+c.repeat(64);
 const oid=official('a'),existing=official('b'),previous=official('c');
 const taskId='workflow.task.'+hash(canonical([oid,storyStage]));
@@ -30,7 +30,7 @@ const revise={schemaVersion:'ngs.story-revise.v1',projectId:'binari',storyId:exi
 const update={schemaVersion:'ngs.story-update.v1',projectId:'binari',storyId:existing,expectedRevision:2,
  expectedOfficialRequestId:previous,script,bindings:{actors:[{roleId:'traveler',actorId:official('d')}],
  cinematics:[{beatId:'opening',cinematicId:official('e')}],tts:[{beatId:'ask',voiceId:official('f'),sha256:'a'.repeat(64)}]}};
-function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false,chapterRevision=false,propPatch=false,backgroundPatch=false,requestedTitle}={}){
+function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck=false,lostAck=false,disabled=false,conflict=false,badGuide=false,chapterRevision=false,propPatch=false,backgroundPatch=false,storyPatch=false,bundleReference=false,requestedTitle}={}){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'story-worker-test-'))),dbPath=join(dir,'planner.sqlite');
  const db=new DatabaseSync(dbPath);chmodSync(dbPath,0o600);
  t.after(()=>{db.close();rmSync(dir,{force:true,recursive:true});});
@@ -42,7 +42,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  const link=operation==='character.design';
  const chapter=operation==='story.derive';
  const {script:_script,bindings:_bindings,...baseUpdate}=update;
- const payload=backgroundPatch?{...baseUpdate,backgroundReferences:['background.layers.'+'1'.repeat(64),'background.layers.'+'2'.repeat(64)]}:propPatch?{...baseUpdate,propReferences:['ritual-jar','bell-tool']}:link?{schemaVersion:'ngs.character-design',projectId:'binari',title:generation.title,intent:generation.intent,action:'link-npc',source:{id:existing,revision:2,officialRequestId:previous},sourceNpcId:null,imageNpcIds:['npc.seojin2','npc.seojin1']}:chapter?{...generation,schemaVersion:'ngs.story-derive',title:'아이를 받던 새벽',intent:'태항아리의 역할을 분명히 한다.',
+ const payload=storyPatch?{...baseUpdate,storyReferences:[official('f')]}:bundleReference?{...generation,references:[{id:existing,kind:'story',revision:2,officialRequestId:previous}]}:backgroundPatch?{...baseUpdate,backgroundReferences:['background.layers.'+'1'.repeat(64),'background.layers.'+'2'.repeat(64)]}:propPatch?{...baseUpdate,propReferences:['ritual-jar','bell-tool']}:link?{schemaVersion:'ngs.character-design',projectId:'binari',title:generation.title,intent:generation.intent,action:'link-npc',source:{id:existing,revision:2,officialRequestId:previous},sourceNpcId:null,imageNpcIds:['npc.seojin2','npc.seojin1']}:chapter?{...generation,schemaVersion:'ngs.story-derive',title:'아이를 받던 새벽',intent:'태항아리의 역할을 분명히 한다.',
   design:{kind:'chapter',story:{id:official('e'),revision:1,officialRequestId:official('e')},chapter:null},
   ...(chapterRevision?{storyId:existing,expectedRevision:2,expectedOfficialRequestId:previous}:{})}:generate?generation:revision?(requestedTitle?{...revise,title:requestedTitle}:revise):update;
  const wire=canonical(payload),digest=hash(wire);
@@ -65,12 +65,15 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
    return badGuide?{...authoringGuide,sha256:'0'.repeat(64)}:authoringGuide;
   }
   if(path===storyPds+'/context'){
-   assert.ok(revision||chapter);assert.deepEqual(body,{claim});
+   assert.ok(revision||chapter||bundleReference);assert.deepEqual(body,{claim});
+   if(bundleReference)return {npcs:[],continuity:[{kind:'story',title:'선대 이야기',markdown:source,
+    chapters:[{id:official('e'),title:'첫 장',markdown:'# 챕터'}],
+    dialogues:[{id:official('f'),chapterId:official('e'),title:'첫 대사',markdown:'# 대사'}]}]};
    if(chapter)return {mainStory:{title:'비나리',markdown:source},priorMarkdown:chapterRevision?'# 현재 챕터\n\n태항아리를 놓는다.\n':null};
    return {title:requestedTitle??'숲의 종소리',intent:'조용한 도입',priorMarkdown:source,
     npcs:[{npcId:'npc.seojin',profile:{name:'서진',voice:'짧고 무게 있는 말투'}}]};
   }
-  assert.deepEqual(body,{claim,content:link||propPatch||backgroundPatch?{}:generate||revision||chapter?{markdown:source}:{script}});
+  assert.deepEqual(body,{claim,content:link||propPatch||backgroundPatch||storyPatch?{}:generate||revision||chapter?{markdown:source}:{script}});
   if(conflict)throw Error('STORY_REVISION_OR_PIN_CONFLICT');
   if(unverifiedAck)db.prepare("UPDATE workflow_tasks SET save_started_at=?").run(row().updated_at);
   else db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=?").run(resultRef);
@@ -241,4 +244,30 @@ test('batch background references are metadata only; no context, guide, or rende
  assert.equal((await documentTick(f)).state,'completed');
  assert.deepEqual(f.inputs,[]);
  assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
+});
+
+test('one main-story reference sends its full published scene and dialogue bundle to the renderer',async t=>{
+ const f=fixture(t,'story.generate',{bundleReference:true});
+ assert.equal((await documentTick(f)).state,'completed');
+ assert.equal(f.inputs[0].continuity.length,1);
+ assert.equal(f.inputs[0].continuity[0].chapters[0].markdown,'# 챕터');
+ assert.equal(f.inputs[0].continuity[0].dialogues[0].markdown,'# 대사');
+});
+test('story link edit sends no document-generation request',async t=>{
+ const f=fixture(t,'story.update',{storyPatch:true});
+ assert.equal((await documentTick(f)).state,'completed');
+ assert.deepEqual(f.inputs,[]);
+ assert.deepEqual(f.calls,[['GET',storyPds],['POST',storyPds]]);
+});
+
+test('all main-story render calls require one exact bullet per character',async()=>{
+ for(const text of [
+  '# 이야기\n\n## 도입\n문이 열린다.',
+  '# 이야기\n\n## 등장인물\n서진은 문을 연다. 명선은 보고 있다.\n\n## 도입',
+  '# 이야기\n\n## 등장인물\n- 서진: 역할\n- 서진: 다른 역할',
+ ])assert.equal(validMainStoryCastFormat(text),false);
+ assert.equal(validMainStoryCastFormat('# 이야기\n\n## 등장인물\n- 없음\n\n## 도입'),true);
+ const render=createStoryRenderer({execute:async()=>({markdown:'# 이야기\n\n## 등장인물\n서진은 문을 연다.'})});
+ for(const priorMarkdown of [undefined,source])
+  await assert.rejects(render({designMode:'main',priorMarkdown}),{message:'STORY_CLI_OUTPUT_INVALID'});
 });
