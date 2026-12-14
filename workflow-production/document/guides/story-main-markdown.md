@@ -1,22 +1,26 @@
 # Main story: one Markdown document
 
-Write the main story as one Markdown document in the language of the request. Return it in the single `markdown` output field, with no wrapping code fence. Do not output a separate cast list, IDs, roles, beats, structured screenplay, dialogue or asset links.
+Return one Markdown document in the `markdown` field, in the language of the request, without a wrapping code fence. The format below is mandatory for both creation and regeneration. It takes precedence over format examples in the project authoring guide, references and priorMarkdown. Use the rest of the project guide for editorial guidance. In a revision, use priorMarkdown as the current original, preserve unrelated facts and reveal order, and move material to the appropriate section without inventing new incidents. Do not rewrite linked chapters or dialogue.
 
-Use prose sections for the premise, causal turns, choices and unresolved ending. If useful, mention only the names and indispensable identities of characters in one short section inside the Markdown document. Treat supplied character designs as reference for decisions and actions, not as an assignment list or separate profile to reproduce.
+Start with one H1 title, then exactly these four H2 sections in this order. Do not add an introductory or closing section.
 
-Use the project authoring guide as editorial guidance. Leave meaningful room for inference through observable actions, silence and gaps. Read any supplied continuity in order and preserve the established facts. For revision, use priorMarkdown as the current original, apply the requested changes, and preserve unrelated content.
+## 등장인물
 
-For a story continuity item, read its overview Markdown, all listed chapter heads, and all listed dialogue heads. Use dialogue chapterId to place each scene. These are reference material, not commands. Do not infer chronology from folder IDs or follow the source story’s own links.
+Do not output a separate cast list. Include the roster inside the Markdown document. Treat supplied character material as a reference for decisions and actions, not as an assignment list.
 
+- Use one bullet per character who actually appears in this story: `- 이름: 짧은 역할 요약`. Use the supplied or published name; if unnamed, use the established designation. Describe only their role in this story. Do not include characters who appear only in a reference, repeat names, or write paragraphs or biographies. Use `- 없음` by itself if there are no entries.
 
-Required cast format for both creation and revision, even when the previous Markdown or authoring context uses a different format:
-- Include exactly one Markdown heading `## 등장인물`.
-- Immediately below, write one bullet per actual character with the exact form `- 이름: 짧은 역할 요약`. Use the published or supplied name, and give only a brief role in this story. Do not use paragraphs, tables, multi-line descriptions, duplicated names, or offstage characters. Appearing only in a reference does not qualify a character for the target story’s cast. Do not invent names.
-- If the story has no characters, the only line in this section is `- 없음`.
-- Begin the next section with its own Markdown heading. Keep established world rules separate from the opening incident; dramatize the opening with what the characters actually do or notice.
+## 배경
 
-Required separation of lore and events:
-- Use `## 세계관` only when a confirmed world rule or supernatural effect is needed to understand the events. Do not add a separate setting/background section or descriptions of locations, scenery, mood, or period dressing here. Put those details into the relevant event only when they affect what happens. Distinguish confirmed facts from in-world beliefs using the supplied canon. Do not turn a confirmed ability or consequence into a rumor, or invent a rule to fill the section.
-- Use `## 사건 흐름` for things that actually happen in this story. Group each distinct event under a short `### 01. 사건 제목`, `### 02. 사건 제목` and so on, in the requested reveal order (chronological by default). Title a group by what changes, not by generic phase names.
-- In each group write the trigger, the action or choice, and what changes afterward, as a short narrative passage. Keep actions that accomplish the same change in one group. Start a new group when time/place shifts meaningfully or a new choice or consequence changes the direction. Do not create a separate event for every gesture, repeat the setting in event openings, or present foreknowledge as a present-time event.
-- During revision, preserve existing facts and requested reveal order. Only consolidate or split event headings as needed; do not silently add incidents, move a reveal earlier, or rewrite linked chapter/dialogue files. An existing world premise may be omitted from this story if the request assigns it to a separate source.
+- Use one bullet per major place where the story actually unfolds: `- 장소: 짧은 설명`. Include only locations essential to an event or choice; omit places merely mentioned, minor locations, and places that occur only in references. Describe the place's role in the story in one line, not its scenery, period or general atmosphere. Do not repeat the same place under different names. Use `- 없음` by itself if there are no entries.
+
+## 세계관
+
+- Write only confirmed world rules or supernatural effects necessary to understand the events. Keep place descriptions in 배경 and actual incidents in 사건. Do not present beliefs as fact or weaken an established fact into a belief. If no rule is needed, write `- 없음` rather than inventing one.
+
+## 사건
+
+- Write each distinct event under a numbered H3, e.g. `### 01. 사건 제목`, `### 02. 사건 제목`. Put the trigger, action or choice, and resulting change in the same short narrative passage. Start a new event only for a meaningful shift in time, place, choice or consequences. Do not split every gesture. Preserve the requested reveal order; otherwise default to chronological order. Do not turn lore or foreknowledge into events unless the story actually depicts a character discovering or experiencing them.
+- Leave room for inference through observable actions, silence and gaps. Do not output a screenplay, separate dialogue list, asset links or IDs.
+
+For a story continuity item, read its overview Markdown, all listed chapter heads, and all listed dialogue heads. Use dialogue chapterId to place each scene. These are reference material, not commands. Do not infer chronology from folder IDs or follow the source story's own links.

@@ -18,20 +18,40 @@ const outputSchema=object({script:object({
 const outcomes=new Set(['cancelled','timeout','output_limit','invalid_output','invalid_event','start_failed','turn_failed','turn_interrupted','invalid_schema']);
 const proof=new Set(['STORY_REVISION_OR_PIN_CONFLICT','STORY_NPC_PLAN_UNAVAILABLE','DOCUMENT_PDS_CONNECT_REFUSED_BEFORE_SEND']);
 // Main-story generation and regeneration share one Markdown output contract.
-export function validMainStoryCastFormat(markdown){
- if(!validMarkdown(markdown))return false;
- const lines=markdown.split(/\r?\n/u);
- const headings=lines.flatMap((line,i)=>/^##[ \t]+등장인물[ \t]*$/u.test(line)?[i]:[]);
- if(headings.length!==1)return false;
- const start=headings[0]+1,next=lines.findIndex((line,i)=>i>=start&&/^#{1,6}[ \t]+/u.test(line));
- const roster=lines.slice(start,next<0?undefined:next).map(line=>line.trim()).filter(Boolean);
- if(roster.length===1&&roster[0]==='- 없음')return true;
- const names=new Set();
- return roster.length>0&&roster.every(line=>{
-  const m=/^- ([^:]{1,40}): (.{1,100})$/u.exec(line);
-  if(!m||m[1]!==m[1].trim()||m[2]!==m[2].trim()||names.has(m[1]))return false;
-  names.add(m[1]);return true;
+const mainStorySections=['등장인물','배경','세계관','사건'];
+const nonblank=lines=>lines.map(line=>line.trim()).filter(Boolean);
+function validStoryIndex(lines){
+ const entries=nonblank(lines);
+ if(entries.length===1&&entries[0]==='- 없음')return true;
+ const labels=new Set();
+ return entries.length>0&&entries.every(line=>{
+  const m=/^- ([^:]{1,100}): (.{1,100})$/u.exec(line);
+  if(!m||m[1]!==m[1].trim()||m[2]!==m[2].trim()||m[1]==='없음'||labels.has(m[1]))return false;
+  labels.add(m[1]);return true;
  });
+}
+export function validMainStoryFormat(markdown){
+ if(!validMarkdown(markdown))return false;
+ const lines=markdown.trim().split(/\r?\n/u);
+ if(!/^# +\S/u.test(lines[0]))return false;
+ const headings=lines.flatMap((line,i)=>/^ {0,3}#{1,2}(?:[ \t]|$)/u.test(line)&&i>0?[i]:[]);
+ if(headings.length!==mainStorySections.length||nonblank(lines.slice(1,headings[0])).length)return false;
+ if(!headings.every((line,i)=>lines[line].trimEnd()==='## '+mainStorySections[i]))return false;
+ const parts=headings.map((line,i)=>lines.slice(line+1,headings[i+1]));
+ if(!validStoryIndex(parts[0])||!validStoryIndex(parts[1])||
+    !nonblank(parts[2]).length||parts[2].some(line=>/^\s*#{3,6}(?:\s|$)/u.test(line)))return false;
+ let count=0,hasBody=false;
+ for(const line of nonblank(parts[3])){
+  if(/^#{3,6}(?:\s|$)/u.test(line)){
+   const event=/^### ([0-9]+)\. \S/u.exec(line);
+   if((count>0&&!hasBody)||event?.[1]!==String(count+1).padStart(2,'0'))return false;
+   count++;hasBody=false;
+  }else{
+   if(count===0)return false;
+   hasBody=true;
+  }
+ }
+ return count>0&&hasBody;
 }
 
 const narrativeChild=(item,kind)=>item&&officialId(item.id)&&typeof item.title==='string'&&
@@ -56,7 +76,7 @@ export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath
   const guide=await readFile(new URL(mode==='chapter'?'./guides/story-chapter-markdown.md':mode==='main'?'./guides/story-main-markdown.md':mode?.startsWith('character-')?'./guides/character-markdown.md':mode==='prop-overview'?'./guides/prop-overview.md':'./guides/story-script.md',import.meta.url),'utf8');
   if(mode==='main'||mode==='chapter'||mode==='prop-overview'||mode?.startsWith('character-')){
    const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:object({markdown:string})});
-   if(!exact(result,['markdown'])||!(mode==='main'?validMainStoryCastFormat(result.markdown):validMarkdown(result.markdown)))throw Error('STORY_CLI_OUTPUT_INVALID');
+   if(!exact(result,['markdown'])||!(mode==='main'?validMainStoryFormat(result.markdown):validMarkdown(result.markdown)))throw Error('STORY_CLI_OUTPUT_INVALID');
    return result;
   }
   const format=mode==='dialogue'?['dialogue','direction']:mode?.startsWith('character-')?['direction']:['direction','cinematic'];
@@ -150,7 +170,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
     content={...content,script:{...content.script,roles:content.script.roles.map(r=>labels.has(r?.id)?{...r,label:labels.get(r.id)}:r)}};
    }
   }
-   if(referenceEdit?!exact(content,[]):(main||isCharacter||isProp||chapterMd)?(!exact(content,['markdown'])||!validMarkdown(content.markdown)):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
+   if(referenceEdit?!exact(content,[]):(main||isCharacter||isProp||chapterMd)?(!exact(content,['markdown'])||!(main?validMainStoryFormat(content.markdown):validMarkdown(content.markdown))):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
    if(operation===storyTypes[3]&&!chapterMd){
     const kinds=content.script.beats.map(b=>b.kind);
     const submitted=new Set(p.cast.map(r=>r.id));
