@@ -11,12 +11,12 @@ import {canonical,sha} from './vendor/planner-concept-v1/envelope.mjs';
 
 const schema='ngs.concept-category-workflow.v1',operation='concept.category-generate';
 const title='한국풍 사운드',body='# '+title+'\n\n## 음색\n\n현악과 대금을 중심으로 잡는다.\n';
-function setup(t,mode,requiredSections){
+function setup(t,mode,requiredSections,flat=false){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'master-category-worker-'))),dbPath=join(root,'workflow.sqlite');
  const store=new PlannerStore(dbPath);chmodSync(dbPath,0o600);
  t.after(()=>{store.close();rmSync(root,{recursive:true,force:true});});
  const officialRequestId='request.official.'+sha(mode);
- const categoryId=mode==='add'?'category.add.'+'3'.repeat(32):'character';
+ const categoryId=flat?'request.official.'+'f'.repeat(64):mode==='add'?'category.add.'+'3'.repeat(32):'character';
  const payload={schemaVersion:schema,projectId:'binari',title,categoryId,operation:mode,
   groupId:mode==='add'?'group.sound':null,outline:['migrate','update'].includes(mode)?'':'한국풍 음색의 구성',
   requirements:mode==='migrate'?'':'현악과 대금 포함',...(requiredSections?{requiredSections}:{})};
@@ -138,6 +138,26 @@ for(const kind of ['authored','structured','wrong digest','wrong title','lost ac
  if(kind==='lost ack'){assert.equal((await executeOnce(opts)).state,'not_claimable');assert.equal(writes,1);}
 });
 
+test('flat copied concept binds original bytes/revision and strips only old prompt markers outside fences',async t=>{
+ const f=setup(t,'update',undefined,true);
+ const comment='<!-- ngs/category:'+JSON.stringify({id:'character',title,fieldIds:['tone']})+' -->\n';
+ const field='<!-- ngs/field:'+JSON.stringify({id:'tone',label:'음색'})+' -->\n';
+ const literal='```text\n'+field+'```\n';
+ const source=comment+body+field+literal;
+ let rendered=0;const newBody=body+literal;
+ const pds={capability:async()=>true,readConceptCategory:async()=>({categoryId:f.payload.categoryId,title,source,
+  sourceSha256:sha(source),sourceRevision:7}),async publishConceptCategory(command){
+   const artifact=JSON.parse(command.artifact);
+   assert.equal(artifact.content,newBody);
+   assert.equal(artifact.expectedSourceSha256,sha(source));
+   assert.equal(artifact.expectedSourceRevision,7);
+   return {ok:true,resultRef:'markdown.transient.'+'a'.repeat(64)};
+  }};
+ assert.equal((await executeOnce({...f,pds,operation,render:async input=>{
+  rendered++;assert.equal(input.source,body+literal);return newBody;
+ }})).state,'completed');
+ assert.equal(rendered,1);
+});
 for(const invalid of [false,true])test('add section bodies use fixed titles and order; malformed transport no publish: '+invalid,async t=>{
  const sectionTitles=['악기','음색'];
  const f=setup(t,'add',sectionTitles),written=[];

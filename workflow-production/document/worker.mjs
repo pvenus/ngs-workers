@@ -128,6 +128,26 @@ function validUpdateMarkdown(content,categoryId,title){
  return goodMarkdown(content,title)&&content.replaceAll('\r\n','\n').split('\n')
   .slice(1).some(line=>/^## [^#\s]/u.test(line));
 }
+function flatPromptMarkdown(source){
+ let fence=null;
+ return source.split(/(?<=\n)/u).filter(line=>{
+  const m=/^[ ]{0,3}(`{3,}|~{3,})([^\r\n]*)(?:\r?\n)?$/u.exec(line);
+  if(m){
+   const mark=m[1];
+   if(!fence)fence=mark;
+   else if(mark[0]===fence[0]&&mark.length>=fence.length&&!m[2].trim())fence=null;
+   return true;
+  }
+  if(fence)return true;
+  const marker=/^<!-- ngs\/(category|field):(\{[^\r\n]+\}) -->(?:\r?\n)?$/u.exec(line);
+  if(!marker)return true;
+  try{
+   const data=JSON.parse(marker[2]);
+   return !(data&&typeof data.id==='string'&&
+    (marker[1]==='category'?typeof data.title==='string'&&Array.isArray(data.fieldIds):typeof data.label==='string'));
+  }catch{return true;}
+ }).join('');
+}
 async function generateConceptCategory(selected,pds,render,signal){
  const {payload,command,stamp}=selected;
  if(payload.operation==='migrate'){
@@ -139,11 +159,19 @@ async function generateConceptCategory(selected,pds,render,signal){
  if(payload.operation==='update'){
   if(typeof render!=='function')throw Error('WORKFLOW_CONCEPT_RENDER_REQUIRED');
   const {categoryId,title,requirements}=payload;
+  const flat=/^request[.]official[.][a-f0-9]{64}$/.test(categoryId);
   const value=await pds.readConceptCategory(command,stamp,signal);
-  if(!exact(value,['categoryId','title','source','sourceSha256'])||value.categoryId!==categoryId||value.title!==title||
-   !validUpdateMarkdown(value.source,categoryId,title)||typeof value.sourceSha256!=='string'||!/^[a-f0-9]{64}$/.test(value.sourceSha256)||
+  if(!exact(value,['categoryId','title','source','sourceSha256',...(flat?['sourceRevision']:[])])||value.categoryId!==categoryId||value.title!==title||
+   typeof value.source!=='string'||!value.source.isWellFormed()||!value.source.trim()||Buffer.byteLength(value.source)>1024*1024||
+   !(flat?Number.isSafeInteger(value.sourceRevision)&&value.sourceRevision>0:validUpdateMarkdown(value.source,categoryId,title))||
+   typeof value.sourceSha256!=='string'||!/^[a-f0-9]{64}$/.test(value.sourceSha256)||
    sha(value.source)!==value.sourceSha256)throw Error('WORKFLOW_CONCEPT_UPDATE_SOURCE_INVALID');
-  const content=await render({categoryId,title,requirements,source:value.source},{signal});
+  const content=await render({categoryId,title,requirements,source:flat?flatPromptMarkdown(value.source):value.source},{signal});
+  if(flat){
+   checkAuthoredMarkdown(content,title);
+   if(flatPromptMarkdown(content)!==content)throw Error('WORKFLOW_CONCEPT_MARKDOWN_INVALID');
+   return {content,expectedSourceSha256:value.sourceSha256,expectedSourceRevision:value.sourceRevision};
+  }
   if(!validUpdateMarkdown(content,categoryId,title)||
    (!content.startsWith('<!-- ngs/category:')&&content.length>12000)||
    content.startsWith('<!-- ngs/category:')!==value.source.startsWith('<!-- ngs/category:'))
