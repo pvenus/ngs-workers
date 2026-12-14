@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
-import {layerCreateType,isRetiredLayerCreation,layerUpdateType,layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,layerHash,isGroundPropPipeline,replacementIndices,visionLayerGroup,visionLayerMasterConceptId,layerMasterConceptId,validateLayer} from './background-layer-envelope.mjs';
+import {layerCreateType,isRetiredLayerCreation,layerUpdateType,layerImageType,layerImageSchema,layerImageKey,layerOfficialChildId,layerChildKey,layerOfficial,layerManifest,matchesLayerPath,layerHash,isGroundPropPipeline,replacementIndices,visionLayerGroup,visionLayerMasterConceptId,layerMasterConceptId,validateLayer} from './background-layer-envelope.mjs';
 import {backgroundPngShape} from './background-qhd.mjs';
 import {isLayerCanvas,isNativeFarCanvas} from './background-layer-aspect.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
@@ -117,7 +117,7 @@ function publicationMatches(receipt,p,expectedHash,nativeFar,flexAlpha,draft=fal
  return keyset(receipt,['schemaVersion','status','childKey','parentId','bundleId','index','path','sha256','originalSha256','masterSha256','width','height','alpha'])&&
   receipt.schemaVersion==='ngs.background-layer-published.v1'&&receipt.status==='published'&&
   receipt.childKey===layerChildKey(p.parentId,p.index)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>receipt[k]===p[k])&&
-  receipt.path===path&&layerHash(receipt.sha256)&&receipt.sha256===expectedHash&&
+  matchesLayerPath(receipt.path,path)&&layerHash(receipt.sha256)&&receipt.sha256===expectedHash&&
   acceptedGeometry(receipt.width,receipt.height,p,nativeFar)&&
   (flexAlpha?['opaque','transparency'].includes(receipt.alpha):receipt.alpha===(['original','far'].includes(p.role)?'opaque':'transparency'));
 }
@@ -247,7 +247,7 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    const flexAlpha=claimed.splitRole==='middle-props'&&!claimed.vision;
    const verified=r=>skipped?keyset(r,['schemaVersion','status','childKey','parentId','bundleId','index','path','originalSha256','masterSha256','reason'])&&
     r.schemaVersion==='ngs.background-layer-published.v1'&&r.status==='skipped'&&r.reason===absentReason&&r.childKey===layerChildKey(p.parentId,p.index)&&
-    r.path===layerManifest(p.bundleId,p.parentId,p.index,p.id)&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>r[k]===p[k]):
+    matchesLayerPath(r.path,layerManifest(p.bundleId,p.parentId,p.index,p.id))&&['parentId','bundleId','index','originalSha256','masterSha256'].every(k=>r[k]===p[k]):
     publicationMatches(r,p,encoded.sha256,false,flexAlpha,draft);
    let proof;
    for(let i=0;i<2&&!proof;i++){

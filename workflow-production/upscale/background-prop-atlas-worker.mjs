@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from '../image/vendor/planner-f24d23a/envelope.mjs';
-import {layerChildKey,layerCreateType,layerHash,layerImageKey,layerImageType,layerManifest,layerMasterConceptId,layerOfficial,layerSetId,layerUpdateType,validateLayer} from '../image/background-layer-envelope.mjs';
+import {layerChildKey,layerCreateType,layerHash,layerImageKey,layerImageType,layerManifest,matchesLayerPath,layerMasterConceptId,layerOfficial,layerSetId,layerUpdateType,validateLayer} from '../image/background-layer-envelope.mjs';
 import {assertDatabasePath,protectSchema,nextWorkflowTaskFromPath,markWorkflowTaskFailed,workflowTaskEligibleSql,workflowTaskRetrySetSql} from '../animation/workflow-ready.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from '../image/sqlite-busy-retry.mjs';
 import {atlasMaxBytes,propAtlasShape} from './background-prop-atlas-render.mjs';
@@ -45,7 +45,7 @@ export async function runBackgroundPropAtlas({dbPath,officialRequestId,taskId,si
    const bundleId=parent.targetId??layerSetId(officialRequestId);
    need(canonical(parent)===r.payload&&sha(r.payload)===r.payload_sha256&&r.schema_version===parent.schemaVersion&&
     r.task_input===canonical(slot)&&parent.depthGroup==='detail-prop-sheet'&&(r.request_type===layerCreateType||parent.replaceSection==='props')&&
-    r.sourceRef===draftRef(bundleId,officialRequestId)&&Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
+    matchesLayerPath(r.sourceRef,draftRef(bundleId,officialRequestId))&&Object.keys(r).filter(k=>k.startsWith('depends_on_task_id_')).every(k=>r[k]===null));
    const stamp=Math.max(Date.now(),r.updated_at+1);
    need(db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?,${workflowTaskRetrySetSql}
      WHERE task_id=? AND official_request_id=? AND updated_at=? AND result_ref IS NULL AND ${workflowTaskEligibleSql(db)}`)
@@ -69,7 +69,7 @@ export async function runBackgroundPropAtlas({dbPath,officialRequestId,taskId,si
   const artifact={sha256:sha(scaled),base64:scaled.toString('base64')};
   const resultRef=layerManifest(bundleId,officialRequestId,slot.index,slot.id);
   const verified=r=>r?.schemaVersion==='ngs.background-layer-published.v1'&&r.status==='published'&&
-   r.childKey===layerChildKey(officialRequestId,slot.index)&&r.path===resultRef&&r.parentId===officialRequestId&&r.bundleId===bundleId&&
+   r.childKey===layerChildKey(officialRequestId,slot.index)&&matchesLayerPath(r.path,resultRef)&&r.parentId===officialRequestId&&r.bundleId===bundleId&&
    r.index===slot.index&&r.sha256===artifact.sha256&&r.width===5120&&r.height===2880&&r.alpha==='transparency'&&
    r.originalSha256===p.originalSha256&&r.masterSha256===p.masterSha256;
   signal.throwIfAborted();
