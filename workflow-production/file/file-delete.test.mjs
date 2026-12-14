@@ -73,9 +73,9 @@ test('motion preset delete sends only the exact pinned directory and rejects uns
  assert.throws(()=>deleteCommandFromPlannedTask({...planned,input:{target:{...target,kind:'file'},expected}}),/NGS_FILE_DELETE_PAYLOAD_INVALID/);
 });
 
-for(const [section,scope] of [['assets','ui'],['titles','title']])
+for(const [section,scope] of [['ui-assets','ui'],['titles','title']])
  test(scope+' deletion accepts only the exact pinned official directory',async()=>{
- const target={root:'canonical-files/binari/ui/'+section,kind:'directory',path:'request.official.'+'b'.repeat(64)};
+ const target={root:'canonical-files/binari/'+section,kind:'directory',path:'request.official.'+'b'.repeat(64)};
  const expected={sha256:'a'.repeat(64)};
  const planned={type:'file.delete',key:'file_delete',workerType:'file',input:{target,expected}};
  const command=deleteCommandFromPlannedTask(planned);
