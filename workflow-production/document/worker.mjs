@@ -173,10 +173,11 @@ export async function runSelectedDocument({db,taskId,officialRequestId,pds,opera
   const artifact=canonical({schemaVersion:spec.artifact,categoryId:selected.command.categoryId,
    title:selected.payload.title,...await generateConceptCategory(selected,pds,render,signal)});
   signal?.throwIfAborted();
-  const resultRef=null,command=Object.freeze({...selected.command,artifact});
+  const staged=selected.payload.operation==='update',command=Object.freeze({...selected.command,artifact});
   publicationStarted=true;planningFailureStage='publish-request';
   const response=await pds.publishConceptCategory(command,selected.stamp,signal);
-  if(!exact(response,['ok'])||response.ok!==true)return {...unresolved,failureStage:'verify-publish-ack'};
+  const resultRef=staged?response?.resultRef:null;
+  if(!(staged?exact(response,['ok','resultRef'])&&typeof resultRef==='string'&&/^concept[.]transient[.][a-f0-9]{64}$/.test(resultRef):exact(response,['ok']))||response.ok!==true)return {...unresolved,failureStage:'verify-publish-ack'};
   planningFailureStage='record-completion';
   await retrySqliteBusy(()=>finish(db,selected,resultRef),taskId);
   return {state:'completed',taskId,resultRef,...(operation===CONCEPT&&selected.payload.operation==='migrate'?

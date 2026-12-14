@@ -13,19 +13,26 @@ const fits=(text,min,max)=>{
  const length=[...text].length;
  return length>=min&&length<=max;
 };
+export function validRequiredSections(value){
+ return Array.isArray(value)&&value.length>=1&&value.length<=16&&new Set(value).size===value.length&&
+  [...value].every(label=>fits(label,1,80)&&!/[\t\r\n\u0085\u2028\u2029]/u.test(label));
+}
 export function validateConceptCategory(value,projectId){
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==fields.length||
+ const hasSections=value!=null&&Object.hasOwn(value,'requiredSections');
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==fields.length+Number(hasSections)||
+  (hasSections&&(value.operation!=='add'||!validRequiredSections(value.requiredSections)))||
   !fields.every(k=>Object.hasOwn(value,k))||projectId!=='binari'||value.projectId!==projectId||
-  value.schemaVersion!==conceptCategorySchema||!['add','replace','migrate','remove'].includes(value.operation)||
+  value.schemaVersion!==conceptCategorySchema||!['add','replace','update','migrate','remove'].includes(value.operation)||
   typeof value.categoryId!=='string'||value.categoryId!==value.categoryId.trim()||
   !(value.operation==='add'?conceptCategoryAddId:conceptCategoryId).test(value.categoryId)||
   (value.operation==='add'?(typeof value.groupId!=='string'||value.groupId!==value.groupId.trim()||!conceptCategoryGroupId.test(value.groupId)):
    value.groupId!==null)||
   !fits(value.title,1,120)||/[\t\r\n\u2028\u2029]/u.test(value.title)||
   (['add','replace'].includes(value.operation)?(!fits(value.outline,1,4000)||!fits(value.requirements,0,4000)):
-   value.outline!==''||value.requirements!==''))
+   value.operation==='update'?value.outline!==''||!fits(value.requirements,1,4000):value.outline!==''||value.requirements!==''))
   throw Error('NGS_CONCEPT_CATEGORY_PAYLOAD_INVALID');
- // All validated fields are scalar. Sorted-key canonical JSON is hashed on
- // registration and validated again before workflow handoff.
- return JSON.stringify(Object.fromEntries([...fields].sort().map(k=>[k,value[k]])));
+ // Sorted keys and ordered required sections are part of the canonical request hash.
+ // Historical add did not carry requiredSections; retain its exact hash.
+ const selected=hasSections?[...fields,'requiredSections']:fields;
+ return JSON.stringify(Object.fromEntries([...selected].sort().map(k=>[k,value[k]])));
 }

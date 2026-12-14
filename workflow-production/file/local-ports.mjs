@@ -57,7 +57,15 @@ export function requestLocalJson({port,path,method,body,deadline,signal,maxReply
 export function localPorts({transport=requestLocalJson,singleTarget=false}={}){
  return {
   ...(singleTarget?{deleteContract:singleTargetDeleteSchema}:{}),
+  async publishConceptCategory({categoryId},binding){
+   return await transport({port:8030,path:conceptCategoryPath,method:'POST',body:{claim:{...binding,categoryId}},deadline:120000});
+  },
   async capability(signal,operation,targetRoot){
+   if(operation==='concept.category-publish'){
+    try{const data=await transport({port:8030,path:conceptCategoryPath,method:'GET',deadline:5000,signal});
+     return data.enabled===true&&data.schemaVersion==='workflow.concept-category-write.v1';}
+    catch{return false;}
+   }
    if(singleTarget){
     if(operation!==undefined&&operation!==fileDeleteType&&!roots.has(operation))return false;
     try{

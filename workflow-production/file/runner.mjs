@@ -2,7 +2,7 @@ import {motionFbxType,motionFbxScope,motionFbxRuntimeReady,runMotionFbx} from '.
 import {fileUpdateType} from './file-update-envelope.mjs';
 import {fileDeleteTaskKey,fileDeleteType,fileDeleteRoots} from './file-delete-envelope.mjs';
 import {nextWorkflowTaskFromPath,fileDeleteTargetRootFromPath} from './workflow-ready.mjs';
-import {conceptDelete,probeDeleteDatabase,runDeleteFromPath} from './worker.mjs';
+import {conceptDelete,conceptPublish,probeDeleteDatabase,runDeleteFromPath} from './worker.mjs';
 import {npcDelete,audioDelete,audioDeleteKey,singleTargetDeleteSchema} from './file-delete.mjs';
 import {playbackType,manifestMutationScopes,runPlaybackFromPath} from './cinematic-playback-worker.mjs';
 
@@ -13,7 +13,7 @@ export function parseArgs(args){
  const singleTarget=args[0]==='--single-target';
  if(singleTarget)args=args.slice(1);
  const config=singleTarget?{singleTarget:true}:{};
- const operation=args.at(-2)==='--operation'&&[conceptDelete,audioDelete,fileDeleteType,motionFbxType,...manifestTypes].includes(args.at(-1))?args.at(-1):undefined;
+ const operation=args.at(-2)==='--operation'&&[conceptDelete,conceptPublish,audioDelete,fileDeleteType,motionFbxType,...manifestTypes].includes(args.at(-1))?args.at(-1):undefined;
  if(operation){
   if(args[0]!=='--execute')throw Error('FILE_WORKER_EXPLICIT_MODE_REQUIRED');
   args=args.slice(0,-2);
@@ -55,6 +55,7 @@ export async function executeOnce({dbPath,officialRequestId,taskId,pds,operation
 
 const scopes=Object.freeze([
  {workerType:'file',taskType:'npc.delete-folder',taskKey:'delete',predecessorKey:null},
+ {workerType:'file',taskType:conceptPublish,taskKey:'category_publish',predecessorKey:'category_generate'},
  {workerType:'file',taskType:conceptDelete,taskKey:'category_delete',predecessorKey:null},
  {workerType:'file',taskType:audioDelete,taskKey:audioDeleteKey,predecessorKey:null},
  ...fileDeleteRoots.map(targetRoot=>({workerType:'file',taskType:fileDeleteType,taskKey:fileDeleteTaskKey,predecessorKey:null,targetRoot})),

@@ -16,7 +16,7 @@ function setup(t,mode){
  t.after(()=>{store.close();rmSync(root,{recursive:true,force:true});});
  const officialRequestId='request.official.'+sha(mode),categoryId='category.add.'+'c'.repeat(24);
  const payload={schemaVersion:schema,projectId:'binari',title:'테스트 카테고리',categoryId,operation:mode,
-  groupId:null,outline:mode==='replace'?'새 개요':'',requirements:mode==='replace'?'새 조건':''};
+  groupId:null,outline:mode==='replace'?'새 개요':'',requirements:['replace','update'].includes(mode)?'새 조건':''};
  const payloadSha256=sha(canonical(payload)),db=store.db;
  store.stage({officialRequestId,requestType:'concept.category.workflow',projectId:'binari',schemaVersion:schema,
   payload,payloadSha256,status:'registered',registeredAt:1});store.acknowledge(officialRequestId);
@@ -68,4 +68,18 @@ test('add/migrate never selected for file delete and explicit wrong binding send
  assert.equal((await pollOnce({...g,pds})).state,'blocked');
  assert.equal(g.get('category_delete').status,'pending');
  assert.equal(parseArgs(['--execute','--db',g.dbPath,'--official-request-id',g.officialRequestId,'--task-id',g.taskId,'--operation',operation]).operation,operation);
+});
+
+test('file publication waits for the Markdown stage and sends only its own claim',async t=>{
+ const f=setup(t,'update');let calls=0;
+ const pds={capability:async()=>true,deleteTargets:()=>assert.fail('not deletion'),
+  async publishConceptCategory(command,claim){
+   calls++;assert.deepEqual(command,{categoryId:f.payload.categoryId});
+   assert.equal(claim.taskId,f.get('category_publish').task_id);return {ok:true};
+  }};
+ assert.equal((await pollOnce({...f,pds})).state,'idle');
+ f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_key='category_generate'").run('concept.transient.'+'a'.repeat(64));
+ assert.equal((await pollOnce({...f,pds})).state,'completed');
+ assert.equal((await pollOnce({...f,pds})).state,'idle');
+ assert.equal(calls,1);
 });

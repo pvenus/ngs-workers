@@ -118,7 +118,7 @@ for(const kind of ['authored','structured','wrong digest','wrong title','lost ac
    assert.deepEqual(others,{artifact:{schemaVersion:'workflow.concept-category-markdown.v1',categoryId:f.payload.categoryId,
     title,content:changed,expectedSourceSha256:sha(source)}});
    if(kind==='lost ack'){res.destroy();return;}
-   response={ok:true};
+   response={ok:true,resultRef:'concept.transient.'+'a'.repeat(64)};
   }
   res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(response));
  });
