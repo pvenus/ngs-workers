@@ -7,6 +7,7 @@ import {exact} from './vendor/planner-f24d23a/planner.mjs';
 
 export const deletePath='/v1/npcs/ownership/workflow-delete';
 export const conceptCategoryPath='/v1/concept/category-workflow';
+const markdownStoryPath='/v1/stories/ownership/workflow-story';
 export const storageDeletePath='/v1/storage/delete-target';
 export const cinematicPlaybackPath='/v1/cinematics/ownership/workflow-playback';
 export const cinematicPlaybackCapability='workflow.cinematic-playback-write.v1';
@@ -57,14 +58,19 @@ export function requestLocalJson({port,path,method,body,deadline,signal,maxReply
 export function localPorts({transport=requestLocalJson,singleTarget=false}={}){
  return {
   ...(singleTarget?{deleteContract:singleTargetDeleteSchema}:{}),
-  async publishConceptCategory({categoryId},binding){
+  async publishMarkdown({categoryId,kind},binding){
+   if(kind==='story')return transport({port:8030,path:markdownStoryPath,
+    method:'POST',body:{claim:binding},deadline:120000});
    return await transport({port:8030,path:conceptCategoryPath,method:'POST',body:{claim:{...binding,categoryId}},deadline:120000});
   },
   async capability(signal,operation,targetRoot){
-   if(operation==='concept.category-publish'){
-    try{const data=await transport({port:8030,path:conceptCategoryPath,method:'GET',deadline:5000,signal});
-     return data.enabled===true&&data.schemaVersion==='workflow.concept-category-write.v1';}
-    catch{return false;}
+   if(operation==='markdown.revise.publish'){
+    const probes=[[conceptCategoryPath,'workflow.concept-category-write.v1'],[markdownStoryPath,'workflow.story.v1']];
+    return (await Promise.all(probes.map(async ([path,schemaVersion])=>{
+     try{const data=await transport({port:8030,path,method:'GET',deadline:5000,signal});
+      return data.enabled===true&&data.schemaVersion===schemaVersion;}
+     catch{return false;}
+    }))).some(Boolean);
    }
    if(singleTarget){
     if(operation!==undefined&&operation!==fileDeleteType&&!roots.has(operation))return false;

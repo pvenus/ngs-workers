@@ -14,7 +14,7 @@ import {buildPlan as buildSelectionPlan,isSelectionSchema} from './vendor/planne
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
 
 const validId=(v)=>typeof v==='string'&&/^workflow\.task\.[a-f0-9]{64}$/.test(v);
-export const conceptPublish='concept.category-publish';
+export const conceptPublish='markdown.revise.publish';
 const operations=Object.freeze([npcDelete,conceptDelete,conceptPublish,audioDelete,fileDeleteType]);
 const ready=db=>`SELECT t.task_id,t.task_key,t.task_input,t.depends_on_task_id,
   t.updated_at AS task_updated_at,r.*
@@ -56,15 +56,26 @@ function claim(db,taskId,officialRequestId,operation){
  try{
   const row=db.prepare(ready(db)).get(taskId,officialRequestId,operation);
   if(!row){db.exec('COMMIT');return null;}
-  const publish=operation===conceptPublish,concept=operation===conceptDelete||publish;
-  const plan=operation===fileDeleteType?buildFileDeletePlan(row):operation===audioDelete?buildAudioDeletePlan(row):(concept?buildConceptPlan:isSelectionSchema(row.schema_version)?buildSelectionPlan:buildPlan)({officialRequestId:row.official_request_id,projectId:row.project_id,
+  const publish=operation===conceptPublish,concept=operation===conceptDelete||publish&&row.request_type==='concept.category.workflow';
+  const payload=JSON.parse(row.payload);
+  const storyPublish=publish&&!concept;
+  const storyPlan=()=> {
+   if(canonical(payload)!==row.payload||sha(row.payload)!==row.payload_sha256||payload.projectId!=='binari'||
+      row.project_id!=='binari'||row.schema_version!==payload.schemaVersion||
+      !(row.request_type==='story.revise'||row.request_type==='character.design'&&['regenerate','regenerate-plan'].includes(payload.action)||
+        row.request_type==='prop.document'&&payload.action==='regenerate'))throw Error('WORKFLOW_MARKDOWN_BINDING_INVALID');
+   const id=key=>'workflow.task.'+sha(canonical([officialRequestId,key]));
+   return {payload:row.payload,tasks:[{id:id('markdown_publish'),key:'markdown_publish',type:operation,workerType:'file',
+    dependsOn:id('markdown_revise'),input:payload}]};
+  };
+  const plan=storyPublish?storyPlan():operation===fileDeleteType?buildFileDeletePlan(row):operation===audioDelete?buildAudioDeletePlan(row):(concept?buildConceptPlan:isSelectionSchema(row.schema_version)?buildSelectionPlan:buildPlan)({officialRequestId:row.official_request_id,projectId:row.project_id,
    requestType:row.request_type,schemaVersion:row.schema_version,payload:JSON.parse(row.payload),
    payloadSha256:row.payload_sha256,status:'registered',registeredAt:row.registered_at});
-  const expected=plan.tasks.find(t=>t.key===(publish?'category_publish':concept?'category_delete':operation===fileDeleteType?fileDeleteTaskKey:operation===audioDelete?audioDeleteKey:'delete')&&t.type===operation&&t.workerType==='file');
+  const expected=plan.tasks.find(t=>t.key===(publish?'markdown_publish':concept?'category_delete':operation===fileDeleteType?fileDeleteTaskKey:operation===audioDelete?audioDeleteKey:'delete')&&t.type===operation&&t.workerType==='file');
   if(!expected||expected.id!==taskId||row.task_key!==expected.key||row.payload!==plan.payload||
       row.task_input!==canonical(expected.input)||row.depends_on_task_id!==expected.dependsOn||
       !Number.isSafeInteger(row.task_updated_at)||row.task_updated_at<0)throw Error('WORKFLOW_DELETE_BINDING_INVALID');
-  const command=publish?expected.input:deleteCommandFromPlannedTask(expected);
+  const command=publish?(concept?{...expected.input,kind:'concept'}:{kind:'story'}):deleteCommandFromPlannedTask(expected);
   const stamp=Math.max(Date.now(),row.task_updated_at+1);
   if(!Number.isSafeInteger(stamp))throw Error('WORKFLOW_DELETE_CLAIM_CLOCK');
   const changed=db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?, ${workflowTaskRetrySetSql}
@@ -124,12 +135,22 @@ export async function runSelectedDelete({db,taskId,officialRequestId,pds,operati
  if(!selected)return {state:'not_claimable',taskId};
  const unresolved={state:'requires_reconciliation',taskId,code:'WORKFLOW_DELETE_RECONCILIATION_REQUIRED'};
  try{
-  const receipt=publish?await pds.publishConceptCategory(selected.command,selected.binding):await pds.deleteTargets(selected.command,selected.binding,operation);
+  const receipt=publish?await pds.publishMarkdown(selected.command,selected.binding):await pds.deleteTargets(selected.command,selected.binding,operation);
+  if(publish&&selected.command.kind==='story'){
+   const current=db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(taskId,officialRequestId);
+   return exact(receipt,['ok','resultRef'])&&receipt.ok===true&&current?.status==='completed'&&current.result_ref===receipt.resultRef?
+    {state:'completed',taskId,resultRef:receipt.resultRef}:unresolved;
+  }
   if(singleTarget&&!publish?!verifiedSingleTargetDelete(receipt,taskId):concept?(!exact(receipt,['ok'])||receipt.ok!==true):!verified(receipt,selected))return unresolved;
   const resultRef=concept||[audioDelete,fileDeleteType].includes(operation)?null:singleTarget?receipt.operationId:receipt.receiptId;
   await retrySqliteBusy(()=>finish(db,selected,resultRef),taskId);
   return {state:'completed',taskId,resultRef};
  }catch(e){
+  if(publish&&selected.command.kind==='story'){
+   const current=db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(taskId,officialRequestId);
+   if(current?.status==='completed'&&typeof current.result_ref==='string')return {state:'completed',taskId,resultRef:current.result_ref};
+   if(current?.status==='failed')return {state:'failed',taskId,code:'WORKFLOW_MARKDOWN_PUBLICATION_REJECTED'};
+  }
   if(e instanceof DeleteDefinitelyRejected){
    try{if(markWorkflowTaskFailed(db,{taskId,officialRequestId,claimStamp:selected.binding.claimStamp,workerType:'file'}))
     return {state:'failed',taskId,code:'WORKFLOW_DELETE_DEFINITIVELY_REJECTED'};}catch{/* stale or unavailable */}

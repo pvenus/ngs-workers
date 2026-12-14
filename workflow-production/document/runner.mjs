@@ -18,6 +18,7 @@ const supported=Object.freeze([
  {workerType:'document',taskType:CONCEPT,taskKey:'category_generate',predecessorKey:null},
  {workerType:'document',taskType:CONCEPT,taskKey:'category_generate',predecessorKey:'category_delete'},
  {workerType:'document',taskType:titleType,taskKey:titleTask,predecessorKey:null},
+ ...[CONCEPT,...storyTypes].map(taskType=>({workerType:'document',taskType,taskKey:'markdown_revise',predecessorKey:null})),
  ...storyTypes.map(taskType=>({workerType:'document',taskType,taskKey:storyStage,predecessorKey:null})),
  ...actorTypes.map(taskType=>({workerType:'document',taskType,taskKey:actorStage,predecessorKey:null})),
  ...assemblyTypes.map(taskType=>({workerType:'document',taskType,taskKey:assemblyStage,predecessorKey:null})),

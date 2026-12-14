@@ -88,14 +88,15 @@ export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath
 }
 
 export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,operation,render,signal}){
+ const reviseKey='markdown_revise',staged=taskId==='workflow.task.'+sha(canonical([officialRequestId,reviseKey]));
  if(!storyTypes.includes(operation)||!officialId(officialRequestId)||
-    taskId!=='workflow.task.'+sha(canonical([officialRequestId,storyStage])))throw Error('STORY_TASK_INVALID');
+    !staged&&taskId!=='workflow.task.'+sha(canonical([officialRequestId,storyStage])))throw Error('STORY_TASK_INVALID');
  if(signal?.aborted)return {state:'stopping'};
  assertDatabasePath(dbPath);
  const db=new DatabaseSync(dbPath);
  try{
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON');protectSchema(db);
-  const scope=[taskId,officialRequestId,storyStage,operation];
+  const scope=[taskId,officialRequestId,staged?reviseKey:storyStage,operation];
   const columns=new Set(db.prepare('PRAGMA table_info(workflow_tasks)').all().map(c=>c.name));
   const dependencies=[2,3,4,5].filter(n=>columns.has('depends_on_task_id_'+n));
   const extra=dependencies.map(n=>' AND t.depends_on_task_id_'+n+' IS NULL').join('');
@@ -111,6 +112,8 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    p=JSON.parse(row.payload);
    if(row.schema_version!==p?.schemaVersion||row.task_input!==row.payload||!validStoryRequest(p,operation)||
       canonical(p)!==row.payload||sha(row.payload)!==row.payload_sha256)throw Error('STORY_TASK_BINDING_INVALID');
+   const revise=operation==='story.revise'||operation==='character.design'&&['regenerate','regenerate-plan'].includes(p.action)||operation==='prop.document'&&p.action==='regenerate';
+   if(revise!==staged)throw Error('STORY_TASK_BINDING_INVALID');
    const claimStamp=Math.max(Date.now(),row.updated_at+1,row.registered_at);
    if(!Number.isSafeInteger(claimStamp)||claimStamp>=Number.MAX_SAFE_INTEGER)throw Error('STORY_TASK_BINDING_INVALID');
    if(db.prepare(`UPDATE workflow_tasks SET status='running',updated_at=?,${workflowTaskRetrySetSql}
@@ -122,7 +125,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
   const isProp=operation===storyTypes[5];
   const resultRef=storyRef(storyRequestId(p,officialRequestId),isCharacter,storyCharacterParent(p),p.design,isProp);
   const current=()=>db.prepare('SELECT status,result_ref FROM workflow_tasks WHERE task_id=? AND official_request_id=?').get(taskId,officialRequestId);
-  const complete=v=>v?.status==='completed'&&v.result_ref===resultRef;
+  const complete=v=>v?.status==='completed'&&(staged?/^markdown[.]transient[.][a-f0-9]{64}$/.test(v.result_ref):v.result_ref===resultRef);
   let stage='render';
   try{
    signal?.throwIfAborted();
@@ -179,11 +182,11 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    signal?.throwIfAborted();
    stage='publish';
    const ack=await pds.publishStory(claim,content,signal);
-   if(!exact(ack,['ok','resultRef'])||ack.ok!==true||ack.resultRef!==resultRef||!complete(current()))throw Error('STORY_SAVE_NOT_CONFIRMED');
-   return {state:'completed',taskId,resultRef};
+   if(!exact(ack,['ok','resultRef'])||ack.ok!==true||!complete(current())||ack.resultRef!==current().result_ref)throw Error('STORY_SAVE_NOT_CONFIRMED');
+   return {state:'completed',taskId,resultRef:current().result_ref};
   }catch(e){
    const row=current();
-   if(complete(row))return {state:'completed',taskId,resultRef};
+   if(complete(row))return {state:'completed',taskId,resultRef:current().result_ref};
    const failureCode=proof.has(e?.message)?e.message:e?.message==='STORY_CLI_OUTPUT_INVALID'?e.message:
     stage==='guide'?'STORY_AUTHORING_GUIDE_UNAVAILABLE':stage==='context'?'STORY_NPC_PLAN_UNAVAILABLE':stage==='render'?'STORY_CLI_FAILED':'STORY_SAVE_NOT_CONFIRMED';
    // Missing/invalid ack does not authorize overwriting a live PDS reservation or retrying a publication.

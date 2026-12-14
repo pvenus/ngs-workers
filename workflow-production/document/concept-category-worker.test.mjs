@@ -25,7 +25,7 @@ function setup(t,mode,requiredSections){
   payload,payloadSha256,status:'registered',registeredAt:1});
  store.acknowledge(officialRequestId);
  const get=key=>db.prepare('SELECT * FROM workflow_tasks WHERE task_key=?').get(key);
- return {dbPath,db,payload,taskId:get('category_generate').task_id,officialRequestId,payloadSha256,get};
+ return {dbPath,db,payload,taskId:get(mode==='update'?'markdown_revise':'category_generate').task_id,officialRequestId,payloadSha256,get};
 }
 
 for(const mode of ['add','replace','migrate'])test('exact canonical single category '+mode+' uses matching claim and one Markdown',async t=>{
@@ -104,7 +104,7 @@ for(const kind of ['authored','structured','wrong digest','wrong title','lost ac
  const srv=createServer(async(req,res)=>{
   let input='';for await(const chunk of req)input+=chunk;
   calls.push(req.url);
-  const {claim,...others}=JSON.parse(input),current=f.get('category_generate');
+  const {claim,...others}=JSON.parse(input),current=f.get('markdown_revise');
   assert.equal(current.status,'running');
   assert.deepEqual(claim,{officialRequestId:f.officialRequestId,taskId:f.taskId,projectId:'binari',
    categoryId:f.payload.categoryId,payloadSha256:f.payloadSha256,claimStamp:current.updated_at});
@@ -118,7 +118,7 @@ for(const kind of ['authored','structured','wrong digest','wrong title','lost ac
    assert.deepEqual(others,{artifact:{schemaVersion:'workflow.concept-category-markdown.v1',categoryId:f.payload.categoryId,
     title,content:changed,expectedSourceSha256:sha(source)}});
    if(kind==='lost ack'){res.destroy();return;}
-   response={ok:true,resultRef:'concept.transient.'+'a'.repeat(64)};
+   response={ok:true,resultRef:'markdown.transient.'+'a'.repeat(64)};
   }
   res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(response));
  });

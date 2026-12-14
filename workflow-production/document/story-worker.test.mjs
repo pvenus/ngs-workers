@@ -39,6 +39,7 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
  CREATE TABLE workflow_tasks(task_id TEXT PRIMARY KEY,official_request_id TEXT,task_input TEXT,task_type TEXT,
  task_key TEXT,worker_type TEXT,depends_on_task_id TEXT,result_ref TEXT,status TEXT,updated_at INTEGER,retry_count INTEGER,save_started_at INTEGER)`);
  const generate=operation==='story.generate',revision=operation==='story.revise';
+ const key=revision?'markdown_revise':storyStage,taskId='workflow.task.'+hash(canonical([oid,key]));
  const link=operation==='character.design';
  const chapter=operation==='story.derive';
  const {script:_script,bindings:_bindings,...baseUpdate}=update;
@@ -47,8 +48,8 @@ function fixture(t,operation,{invalidModel=false,wrongLedger=false,unverifiedAck
   ...(chapterRevision?{storyId:existing,expectedRevision:2,expectedOfficialRequestId:previous}:{})}:generate?generation:revision?(requestedTitle?{...revise,title:requestedTitle}:revise):update;
  const wire=canonical(payload),digest=hash(wire);
  db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',NULL,'binari',?,?,?,?,1)").run(oid,operation,payload.schemaVersion,wire,digest);
- db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,'document',NULL,NULL,'pending',1,0,NULL)").run(taskId,oid,wrongLedger?wire+' ':wire,operation,storyStage);
- const resultRef=storyRef(generate||chapter&&!chapterRevision?oid:existing,link,null,payload.design);
+ db.prepare("INSERT INTO workflow_tasks VALUES(?,?,?,?,?,'document',NULL,NULL,'pending',1,0,NULL)").run(taskId,oid,wrongLedger?wire+' ':wire,operation,key);
+ const resultRef=revision?'markdown.transient.'+hash(source):storyRef(generate||chapter&&!chapterRevision?oid:existing,link,null,payload.design);
  const inputs=[],calls=[];
  const render=async input=>{
   inputs.push(input);
@@ -106,7 +107,7 @@ test('formal revision reads the selected NPC and pinned script, then invokes the
  assert.equal(f.inputs[0].npcs[0].profile.voice,'짧고 무게 있는 말투');
  assert.deepEqual(f.calls,[['GET',storyPds],['POST',guidePath],['POST',storyPds+'/context'],['POST',storyPds]]);
 });
-test('revision keeps the title as request context but submits Markdown only to publication',async t=>{
+test('revision keeps the title as request context but submits Markdown only to staging',async t=>{
  const f=fixture(t,'story.revise',{requestedTitle:'직접 정한 이름'});
  assert.equal((await documentTick(f)).state,'completed');
  assert.equal(f.inputs[0].title,'직접 정한 이름');

@@ -73,12 +73,12 @@ test('add/migrate never selected for file delete and explicit wrong binding send
 test('file publication waits for the Markdown stage and sends only its own claim',async t=>{
  const f=setup(t,'update');let calls=0;
  const pds={capability:async()=>true,deleteTargets:()=>assert.fail('not deletion'),
-  async publishConceptCategory(command,claim){
-   calls++;assert.deepEqual(command,{categoryId:f.payload.categoryId});
-   assert.equal(claim.taskId,f.get('category_publish').task_id);return {ok:true};
+  async publishMarkdown(command,claim){
+   calls++;assert.deepEqual(command,{kind:'concept',categoryId:f.payload.categoryId});
+   assert.equal(claim.taskId,f.get('markdown_publish').task_id);return {ok:true};
   }};
  assert.equal((await pollOnce({...f,pds})).state,'idle');
- f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_key='category_generate'").run('concept.transient.'+'a'.repeat(64));
+ f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_key='markdown_revise'").run('markdown.transient.'+'a'.repeat(64));
  assert.equal((await pollOnce({...f,pds})).state,'completed');
  assert.equal((await pollOnce({...f,pds})).state,'idle');
  assert.equal(calls,1);

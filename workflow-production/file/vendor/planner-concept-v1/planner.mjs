@@ -31,9 +31,9 @@ function materializePlan(row,payload,pixelPortraits=true){
   const tasks=[];
   if(operation==='replace'||operation==='remove')tasks.push({id:id('category_delete'),key:'category_delete',
    type:'concept.category-delete',workerType:'file',dependsOn:null,input:{categoryId}});
-  if(operation!=='remove')tasks.push({id:id('category_generate'),key:'category_generate',
+  if(operation!=='remove')tasks.push({id:id(operation==='update'?'markdown_revise':'category_generate'),key:operation==='update'?'markdown_revise':'category_generate',
    type:'concept.category-generate',workerType:'document',dependsOn:operation==='replace'?id('category_delete'):null,input:{categoryId}});
-  if(operation==='update')tasks.push({id:id('category_publish'),key:'category_publish',type:'concept.category-publish',workerType:'file',dependsOn:id('category_generate'),input:{categoryId}});
+  if(operation==='update')tasks.push({id:id('markdown_publish'),key:'markdown_publish',type:'markdown.revise.publish',workerType:'file',dependsOn:id('markdown_revise'),input:{categoryId}});
   return {payload,tasks};
  }
  // The currently approved DAG covers only the noncombat workflow.

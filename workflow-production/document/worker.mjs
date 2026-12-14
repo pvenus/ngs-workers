@@ -67,7 +67,7 @@ function claim(db,taskId,officialRequestId,operation){
   const plan=buildConceptPlan({officialRequestId:row.official_request_id,projectId:row.project_id,requestType:row.request_type,
    schemaVersion:row.schema_version,payload:JSON.parse(row.payload),payloadSha256:row.payload_sha256,
    status:'registered',registeredAt:row.registered_at});
-  const expected=plan.tasks.find(t=>t.key===spec.key);
+  const expected=plan.tasks.find(t=>t.key===spec.key||t.key==='markdown_revise');
   if(!expected||expected.id!==taskId||row.task_key!==expected.key||row.payload!==plan.payload||
       row.task_input!==canonical(expected.input)||row.depends_on_task_id!==expected.dependsOn||
       !Number.isSafeInteger(row.task_updated_at)||row.task_updated_at<0)throw Error('WORKFLOW_PRESET_BINDING_INVALID');
@@ -177,7 +177,7 @@ export async function runSelectedDocument({db,taskId,officialRequestId,pds,opera
   publicationStarted=true;planningFailureStage='publish-request';
   const response=await pds.publishConceptCategory(command,selected.stamp,signal);
   const resultRef=staged?response?.resultRef:null;
-  if(!(staged?exact(response,['ok','resultRef'])&&typeof resultRef==='string'&&/^concept[.]transient[.][a-f0-9]{64}$/.test(resultRef):exact(response,['ok']))||response.ok!==true)return {...unresolved,failureStage:'verify-publish-ack'};
+  if(!(staged?exact(response,['ok','resultRef'])&&typeof resultRef==='string'&&/^markdown[.]transient[.][a-f0-9]{64}$/.test(resultRef):exact(response,['ok']))||response.ok!==true)return {...unresolved,failureStage:'verify-publish-ack'};
   planningFailureStage='record-completion';
   await retrySqliteBusy(()=>finish(db,selected,resultRef),taskId);
   return {state:'completed',taskId,resultRef,...(operation===CONCEPT&&selected.payload.operation==='migrate'?

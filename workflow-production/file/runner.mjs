@@ -55,7 +55,7 @@ export async function executeOnce({dbPath,officialRequestId,taskId,pds,operation
 
 const scopes=Object.freeze([
  {workerType:'file',taskType:'npc.delete-folder',taskKey:'delete',predecessorKey:null},
- {workerType:'file',taskType:conceptPublish,taskKey:'category_publish',predecessorKey:'category_generate'},
+ {workerType:'file',taskType:conceptPublish,taskKey:'markdown_publish',predecessorKey:'markdown_revise'},
  {workerType:'file',taskType:conceptDelete,taskKey:'category_delete',predecessorKey:null},
  {workerType:'file',taskType:audioDelete,taskKey:audioDeleteKey,predecessorKey:null},
  ...fileDeleteRoots.map(targetRoot=>({workerType:'file',taskType:fileDeleteType,taskKey:fileDeleteTaskKey,predecessorKey:null,targetRoot})),
