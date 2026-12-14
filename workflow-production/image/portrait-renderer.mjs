@@ -57,7 +57,7 @@ async function call({hostConfig,hostConfigSha256,pythonPath},mode,payload,signal
  let result;
  try{
   result=await bridge.call({mode,data:mode==='probe'?null:JSON.parse(payload)},
-    {signal,timeoutMs:mode==='probe'?15000:920000,maxReply:['render-background-source','render-background-layer'].includes(mode)?24*1024*1024:12*1024*1024});
+    {signal,timeoutMs:mode==='probe'?15000:1_220_000,maxReply:['render-background-source','render-background-layer'].includes(mode)?24*1024*1024:12*1024*1024});
  }catch(error){
   throw fail(error.message==='cancelled'?'WORKFLOW_IMAGE_CANCELLED':error.message==='timeout'
    ?'WORKFLOW_IMAGE_NATIVE_TIMEOUT':'WORKFLOW_IMAGE_NATIVE_UNCONFIRMED');

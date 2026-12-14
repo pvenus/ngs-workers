@@ -341,3 +341,17 @@ that replacement frame is uniformly fitted to the existing canvas, with nearest
 neighbor for pixel art. The original atlas and other frame files are not inputs
 to that normalization. Publication evidence is checked before any worker retry
 can send another render.
+
+### Generation deadline and uncertain background saves
+
+A claimed image task gets a 20-minute generation deadline from its first
+render call. Additional model calls in that task share the deadline.
+Queue wait, input reads before rendering, and the final publication call do
+not share its cancellation signal. A timeout follows the existing failed
+attempt and retry policy rather than cancelling the parent request.
+
+When a background layer's save cannot be confirmed, the image worker asks
+the authenticated save recovery route to verify the exact claim. Only a
+confirmed missing receipt can release it as failed for retry. A still-active
+save, a published receipt, and an unavailable or inconclusive recovery do
+not authorize another render or removal of any completed layer.

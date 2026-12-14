@@ -433,7 +433,7 @@ class SessionImageCall:
         self.folder.mkdir(mode=0o700)
         self.settled = False
 
-    def run(self, prompt, schema, name, timeout=900, mcp_args=None, minimal=False):
+    def run(self, prompt, schema, name, timeout=1200, mcp_args=None, minimal=False):
         if (mcp_args or not minimal or not isinstance(name, str) or
             not name.startswith("node.image.") or '/' in name or '..' in name):
             raise ValueError("IMAGE_CLI_CALL_INVALID")
@@ -445,7 +445,7 @@ class SessionImageCall:
                    "Do not guess or expose request content, traces, paths or provider internals. "
                    "If you cannot determine the reason, use IMAGE_BLOCK_REASON_UNSPECIFIED. "
                    "Do not retry or change the requested operation.")
-        value, thread_id, receipts = self.session.run(str(self.binary), self.root, prompt, schema, min(timeout, 900), 60000)
+        value, thread_id, receipts = self.session.run(str(self.binary), self.root, prompt, schema, min(timeout, 1200), 60000)
         events = folder / "events.jsonl"
         # The verifier consumes a normalized start marker plus the actual
         # thread-scoped CLI tool receipts. Report no process-exit evidence.

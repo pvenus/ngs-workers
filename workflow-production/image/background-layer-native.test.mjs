@@ -208,6 +208,29 @@ test('split-six ledger adopts only the original, then renders and verifies each 
  assert.deepEqual(indexReads,[0,1,2,3,4,5,6]);assert.deepEqual(published,indexReads);
  assert.deepEqual(rendered,layers.map(x=>x.id));assert.equal(nextBackgroundLayerImage(dbPath),null);
 
+ // Lost ACK is not proof of failure. Only PDS may confirm the exact row was
+ // not published and release it; an inconclusive recovery keeps it protected.
+ selected=6;
+ const reopen=()=>db.prepare("UPDATE workflow_tasks SET status='pending',result_ref=NULL WHERE task_id=?").run(tid(selected));
+ const oldPublish=pds.publishBackgroundLayer;
+ pds.publishBackgroundLayer=async()=>{throw Error('fixture save connection lost');};
+ pds.recoverBackgroundLayer=async claim=>{assert.equal(claim.taskId,tid(selected));throw Error('fixture PDS unavailable');};
+ reopen();
+ assert.equal((await run(selected)).state,'save_unconfirmed');
+ assert.equal(db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(tid(selected)).status,'running');
+ pds.recoverBackgroundLayer=async claim=>{
+  assert.equal(claim.taskId,tid(selected));
+  assert.equal(db.prepare("UPDATE workflow_tasks SET status='failed' WHERE task_id=? AND updated_at=? AND result_ref IS NULL").run(claim.taskId,claim.claimStamp).changes,1);
+  return {state:'failed',taskId:claim.taskId};
+ };
+ reopen();
+ assert.deepEqual(await run(selected),{state:'failed',taskId:tid(selected),code:'BACKGROUND_LAYER_SAVE_NOT_PUBLISHED'});
+ assert.equal(db.prepare('SELECT status FROM workflow_tasks WHERE task_id=?').get(tid(selected)).status,'failed');
+ pds.publishBackgroundLayer=oldPublish;
+ reopen();
+ assert.equal((await run(selected)).state,'completed');
+
+
  // Runtime discovery, not a direct call to the renderer, must see both
  // independent far replacement tasks and the independent prop replacement.
  const createRun=db.prepare("INSERT INTO workflow_runs VALUES(?,'planned',?,?,'binari',?,?,?,null)");

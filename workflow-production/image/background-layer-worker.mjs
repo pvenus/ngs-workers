@@ -269,7 +269,16 @@ export async function runBackgroundLayerImage({dbPath,officialRequestId,taskId,p
    }),taskId);
    return {state:'completed',taskId,resultRef:proof.path};
   }catch(error){
-   if(sent)return {state:'save_unconfirmed',taskId,code:'BACKGROUND_LAYER_SAVE_UNCONFIRMED'};
+   if(sent){
+    // Only the writer's claim-bound receipt check can safely return an
+    // unconfirmed save to the retry queue. An outage alone proves nothing.
+    try{
+     const recovered=await pds.recoverBackgroundLayer?.(claim,signal);
+     if(recovered?.state==='failed'&&recovered.taskId===taskId)
+      return {state:'failed',taskId,code:'BACKGROUND_LAYER_SAVE_NOT_PUBLISHED'};
+    }catch{/* Keep an ambiguous or published result protected from retry. */}
+    return {state:'save_unconfirmed',taskId,code:'BACKGROUND_LAYER_SAVE_UNCONFIRMED'};
+   }
    const failed=await settleFailure(()=>owner?finishPortraitRead(db,claim,{failed:true,error}):markWorkflowTaskFailed(db,{...claim,workerType,error}));
    return {state:failed?'failed':'not_claimable',taskId,code:'BACKGROUND_LAYER_IMAGE_FAILED'};
   }

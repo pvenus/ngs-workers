@@ -1,3 +1,4 @@
+import {imageGenerationDeadline,buildImageGenerationPorts,imageGenerationTimeoutCode} from './generation-deadline.mjs';
 import {npcDirectDesignOperation,nextNpcDirectDesignFromPath,runNpcDirectDesignFromPath} from './npc-direct-design-worker.mjs';
 import {adaptiveBackgroundOperations,nextAdaptiveBackgroundImage,runAdaptiveBackgroundImage} from './adaptive-background-runner.mjs';
 import {backgroundLayerOperation,nextBackgroundLayerImage,runBackgroundLayerImage} from './background-layer-worker.mjs';
@@ -49,7 +50,13 @@ export function selectImageTasks(dbPath){
   redraw&&{...redraw,operation:spriteRedrawOperation},npcSpritesheet&&{...npcSpritesheet,operation:npcSpritesheetOperation},npcSpriteSheet&&{...npcSpriteSheet,operation:npcSpriteSheetOperation},motion&&{...motion,operation:motionImageOperation},prop&&{...prop,operation:propImageOperation},
   directNpc&&{...directNpc,operation:npcDirectDesignOperation},nextPropBaseFromPath(dbPath),...chain,adaptive,layer&&{...layer,operation:backgroundLayerOperation},source&&{...source,operation:sourceType}]);
 }
-const executeImage=options=>options.operation===npcDirectDesignOperation?runNpcDirectDesignFromPath(options):adaptiveBackgroundOperations.includes(options.operation)?runAdaptiveBackgroundImage(options):options.operation===backgroundLayerOperation?runBackgroundLayerImage(options):options.operation===spriteRedrawOperation?runSpriteRedraw(options):options.operation===npcSpritesheetOperation?runNpcSpritesheetFromPath(options):options.operation===npcSpriteSheetOperation?runNpcSpriteSheet(options):options.operation===productionType?runProduction({...options,lane:'image',pds:options.productionPds,render:options.renderProduction}):uiOperations.includes(options.operation)?runUiAssetFromPath(options):[sourceType,backgroundVisionOriginalOperation,backgroundVisionSpiritualOperation].includes(options.operation)?runCinematicSourceFromPath(options):Object.hasOwn(propBaseOperations,options.operation)?runPropBaseFromPath(options):options.operation===propImageOperation?runPropImageFromPath(options):options.operation===motionImageOperation?runMotionImageFromPath(options):runPortraitFromPath(options);
+const dispatchImage=options=>options.operation===npcDirectDesignOperation?runNpcDirectDesignFromPath(options):adaptiveBackgroundOperations.includes(options.operation)?runAdaptiveBackgroundImage(options):options.operation===backgroundLayerOperation?runBackgroundLayerImage(options):options.operation===spriteRedrawOperation?runSpriteRedraw(options):options.operation===npcSpritesheetOperation?runNpcSpritesheetFromPath(options):options.operation===npcSpriteSheetOperation?runNpcSpriteSheet(options):options.operation===productionType?runProduction({...options,lane:'image',pds:options.productionPds,render:options.renderProduction}):uiOperations.includes(options.operation)?runUiAssetFromPath(options):[sourceType,backgroundVisionOriginalOperation,backgroundVisionSpiritualOperation].includes(options.operation)?runCinematicSourceFromPath(options):Object.hasOwn(propBaseOperations,options.operation)?runPropBaseFromPath(options):options.operation===propImageOperation?runPropImageFromPath(options):options.operation===motionImageOperation?runMotionImageFromPath(options):runPortraitFromPath(options);
+
+async function executeImage(options){
+ const budget=imageGenerationDeadline();
+ const result=await dispatchImage(buildImageGenerationPorts(options,budget));
+ return budget.expired()&&result?.state==='failed'?{...result,code:imageGenerationTimeoutCode}:result;
+}
 
 /** At most one claimed image task per tick; bypasses lost claims, never reclaims running rows. */
 export async function imageTick(options,{select=selectImageTasks,execute=executeImage,check=imageHealth}={}){

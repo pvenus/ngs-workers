@@ -144,6 +144,9 @@ export function localPorts({transport=requestLocalJson}={}){
   reconcileBackgroundLayer(claim,signal){
    return transport({port:8030,path:layerPath+'/reconcile',method:'POST',body:{claim},deadline:20000,signal});
   },
+  recoverBackgroundLayer(claim,signal){
+   return transport({port:8030,path:layerPath+'/recover',method:'POST',body:{claim},deadline:20000,signal});
+  },
   readBackgroundChain(operation,claim,signal){
    return transport({port:8030,path:chainPath[operation]+'/read',method:'POST',body:{claim},deadline:20000,signal,responseLimit:24*1024*1024});
   },
