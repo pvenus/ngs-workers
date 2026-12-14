@@ -95,7 +95,7 @@ for(const [section,scope] of [['assets','ui'],['titles','title']])
 });
 
 test('layer folder deletion requests the shared exact-target PDS capability and transport',async()=>{
- const target={root:'canonical-files/binari/background-layer',path:'background.layers.'+'a'.repeat(64),kind:'directory'};
+ const target={root:'canonical-files/binari/background-layers',path:'background.layers.'+'a'.repeat(64),kind:'directory'};
  const expected={revision:2,officialRequestId:'request.official.'+'b'.repeat(64)};
  const command=deleteCommandFromPlannedTask({type:'file.delete',key:'file_delete',workerType:'file',input:{target,expected}});
  const calls=[];
