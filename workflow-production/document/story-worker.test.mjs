@@ -112,6 +112,19 @@ test('revision keeps the title as request context but submits Markdown only to p
  assert.equal(f.inputs[0].title,'직접 정한 이름');
  assert.equal(f.inputs.length,1);
 });
+test('main story prompt uses the requested title, without rejecting a valid document for title mismatch',async()=>{
+ const renamed='바람이 멎은 곳';
+ const render=createStoryRenderer({execute:async({prompt})=>{
+  assert.match(prompt,/input `title` verbatim/);
+  assert.match(prompt,/old heading in `priorMarkdown` is context only/);
+  const values=JSON.parse(prompt.split('\n\n').at(-1));
+  assert.equal(values.title,renamed);
+  if(values.priorMarkdown)assert.equal(values.priorMarkdown,source);
+  return {markdown:source};
+ }});
+ for(const priorMarkdown of [undefined,source])
+  assert.deepEqual(await render({designMode:'main',title:renamed,priorMarkdown}),{markdown:source});
+});
 test('Story AI cannot supply resource bindings',async t=>{
  const f=fixture(t,'story.generate',{invalidModel:true});
  assert.deepEqual(await executeOnce(f),{state:'failed',taskId,code:'STORY_CLI_OUTPUT_INVALID',stage:'render'});

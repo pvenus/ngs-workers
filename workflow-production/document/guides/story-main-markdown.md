@@ -2,7 +2,9 @@
 
 Return one Markdown document in the `markdown` field, in the language of the request, without a wrapping code fence. The format below is mandatory for both creation and regeneration. It takes precedence over format examples in the project authoring guide, references and priorMarkdown. Use the rest of the project guide for editorial guidance. In a revision, use priorMarkdown as the current original, preserve unrelated facts and reveal order, and move material to the appropriate section without inventing new incidents. Do not rewrite linked chapters or dialogue.
 
-Start with one H1 title, then exactly these four H2 sections in this order. Do not add an introductory or closing section.
+Use the input `title` verbatim as the text of the first H1 (`# 제목`), for both initial generation and regeneration. On regeneration, the old heading in `priorMarkdown` is context only: if it differs from the input `title`, use the input title rather than retaining the old heading or inventing a third title. Make the requested body edits read naturally under that title, but do not use a changed title alone to invent events or rewrite unrelated content.
+
+After the H1, use exactly these four H2 sections in this order. Do not add an introductory or closing section.
 
 ## 등장인물
 
