@@ -13,15 +13,27 @@ import {localPorts,propBasePath} from './local-ports.mjs';
 
 const u32=n=>{const bytes=Buffer.alloc(4);bytes.writeUInt32BE(n);return bytes;};
 const chunk=(type,data)=>{const block=Buffer.concat([Buffer.from(type),data]);return Buffer.concat([u32(data.length),block,u32(crc32(block))]);};
-function basePng({width=1536,height=1024,alpha=false,transparentChunk=false}={}){
+function basePng({width=1536,height=1024,alpha=false,transparentChunk=false,matte='empty'}={}){
  const channels=alpha?4:3;
  const row=Buffer.alloc(1+width*channels);for(let x=0;x<width;x++)row[1+x*channels+1]=255;
+ const rows=Array(height).fill(row);
+ if(alpha&&matte!=='empty'){
+  for(let y=0;y<height;y++){
+   const sample=Buffer.from(row);
+   for(let x=0;x<width;x++){
+    const center=x>=width/4&&x<width*3/4&&y>=height/4&&y<height*3/4;
+    const onBorder=x===0||x===width-1||y===0||y===height-1;
+    if(center||matte==='opaque'||matte==='border'&&onBorder||matte==='corner'&&x===0&&y===0)sample[4+x*4]=255;
+   }
+   rows[y]=sample;
+  }
+ }
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
   chunk('IHDR',Buffer.concat([u32(width),u32(height),Buffer.from([8,alpha?6:2,0,0,0])])),
   ...(transparentChunk?[chunk('tRNS',Buffer.alloc(6))]:[]),
-  chunk('IDAT',deflateSync(Buffer.concat(Array(height).fill(row)))),chunk('IEND',Buffer.alloc(0))]);
+  chunk('IDAT',deflateSync(Buffer.concat(rows))),chunk('IEND',Buffer.alloc(0))]);
 }
-const png=basePng(),squareSource=basePng({width:1536,height:1024,alpha:true});
+const png=basePng(),squareSource=basePng({width:1536,height:1024,alpha:true,matte:'cutout'});
 const masterFields=[
  {id:'visualStyle',text:JSON.stringify({schemaVersion:'ngs.character-style-contract.v1',styleBlock:'sealed style'})},
  {id:'visualProhibitions',text:JSON.stringify({schemaVersion:'ngs.character-style-constraints.v1',renderingExclusions:['frame']})},
@@ -276,4 +288,36 @@ test('direct original rejects a short axis without upscaling or writing an asset
  assert.equal(outcome.state,'failed');
  assert.equal(outcome.reasonCode,'WORKFLOW_PROP_BASE_PNG_TOO_SMALL');
  assert(!f.calls.some(([key])=>key==='publish'));
+});
+
+test('static prop rejects opaque, empty, and non-transparent margins before writing',async t=>{
+ for(const invalid of [png,...['opaque','empty','border','corner'].map(matte=>basePng({alpha:true,matte}))]){
+  const f=fixture(t,'prop.generate','original');
+  f.options.renderProp=async()=>invalid;
+  const result=await imageTick(f.options);
+  assert.equal(result.state,'failed');
+  assert.equal(result.failureStage,'png-validation');
+  assert.equal(result.code,'WORKFLOW_PROP_BASE_TRANSPARENCY_REJECTED');
+  assert.equal(f.state().result_ref,null);
+  assert(!f.calls.some(c=>c[0]==='http'&&c[1]==='POST'&&c[2]===propBasePath));
+ }
+});
+
+test('static prop transparency failure retries by rendering fresh bytes, then unlocks derivation',async t=>{
+ const f=fixture(t,'prop.generate','original');
+ let renders=0;
+ f.options.renderProp=async()=>++renders===1?basePng({alpha:true,matte:'opaque'}):squareSource;
+ const first=await imageTick(f.options);
+ assert.equal(first.state,'failed');
+ assert.equal(f.state().retry_count,0);
+ assert.equal((await runPropBaseFromPath(f.options)).state,'not_claimable');
+ const detail=()=>f.db.prepare("SELECT status,result_ref FROM workflow_tasks WHERE task_key='prop_detail'").get();
+ assert.deepEqual({...detail()},{status:'pending',result_ref:null});
+ f.db.prepare('UPDATE workflow_tasks SET updated_at=? WHERE task_id=?').run(Date.now()-601000,f.base.id);
+ const second=await imageTick(f.options);
+ assert.equal(second.state,'completed');
+ assert.equal(renders,2);
+ assert.equal(f.state().retry_count,1);
+ assert.equal(f.state().result_ref,propRef(propKeys.base,sha(squareSource)));
+ assert.equal(f.calls.filter(c=>c[0]==='http'&&c[1]==='POST'&&c[2]===propBasePath).length,1);
 });

@@ -34,3 +34,16 @@ BUSY. On exhaustion, the DB row is left unchanged and the worker logs
 The runtime copies of `shared/sqlite-busy-retry.mjs` keep the existing immutable
 per-worker packaging scopes. Update each byte-identical copy when editing the
 shared source; the test suite verifies parity.
+
+### Static prop original and variation PNGs
+
+The image worker's `prop_base` stage validates the generated non-animated
+RGBA PNG before staging it. The transparent exterior (including all four
+corners), sufficient foreground, and border coverage must meet the static
+prop alpha gate. A result that fails it reports
+`WORKFLOW_PROP_BASE_TRANSPARENCY_REJECTED` in `png-validation` and uses the
+same image task's existing retry policy to render a new PNG, not to rerun
+derivation on a rejected PNG. Only a verified source unlocks `prop_detail`.
+Derivation keeps its readback integrity guard and scales the valid source to
+the 1024 square without removing the background or modifying the original.
+Motion and green-screen profiles are unchanged.

@@ -1,5 +1,5 @@
 import {retrySqliteBusy,isSqliteBusyExhausted,saveReservationClearSql} from './sqlite-busy-retry.mjs';
-/** Formal static prop image stage: one exact approved design in, one durable RGB/RGBA PNG receipt out. */
+/** Formal static prop image stage: one exact approved design in, one validated PNG receipt out. */
 import {DatabaseSync} from 'node:sqlite';
 import {canonical,sha} from './vendor/prop-composite-v1/envelope.mjs';
 import {exactProp as exact,propGenerateType,propGenerateSchema,validatePropGenerate} from './vendor/prop-composite-v1/prop-generate-envelope.mjs';
@@ -8,6 +8,7 @@ import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRet
 import {settleFailure} from './failure-state.mjs';
 import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
 import {validatePropDesign} from './prop-image-design.mjs';
+import {scanRgbaAlpha} from './png-alpha-scan.mjs';
 
 export const propBaseOperations=Object.freeze({
  'prop.generate.base':Object.freeze({type:propGenerateType,schema:propGenerateSchema,validate:validatePropGenerate,key:propKeys.base}),
@@ -165,10 +166,27 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
   'WORKFLOW_PROP_BASE_DESIGN_INVALID');
  return {...input,intent:a.appearancePrompt};
 }
+// Match the static derivation gate before the source can be staged. A rejected
+// attempt stays on the image task and uses its existing retry budget for a fresh render.
+function requireStaticPropTransparency(buffer,width,height){
+ const rejected='WORKFLOW_PROP_BASE_TRANSPARENCY_REJECTED';
+ need(buffer[25]===6,rejected);
+ let clear=0,solid=0,clearBorder=0,opaqueCorner=false;
+ const right=width-1,bottom=height-1;
+ scanRgbaAlpha(buffer,width,height,(alpha,x,y)=>{
+  if(alpha===0)clear++;
+  if(alpha>=250)solid++;
+  const side=x===0||x===right, cap=y===0||y===bottom;
+  if(alpha===0&&(side||cap))clearBorder++;
+  if(alpha!==0&&side&&cap)opaqueCorner=true;
+ },()=>{throw Error('WORKFLOW_PROP_BASE_PNG_INVALID');});
+ need(100*clear>=width*height&&100*solid>=width*height&&!opaqueCorner&&
+  10*clearBorder>=9*(2*width+2*height-4),rejected);
+}
 function mediaArtifact(buffer,square=false){
  need(Buffer.isBuffer(buffer)&&buffer.length>=57&&buffer.length<=16*1024*1024&&buffer.subarray(0,8).equals(signature)&&
   buffer.readUInt32BE(8)===13&&buffer.toString('ascii',12,16)==='IHDR'&&buffer[24]===8&&
-  buffer[25]===(square?6:2)&&buffer[26]===0&&buffer[27]===0&&buffer[28]===0,'WORKFLOW_PROP_BASE_PNG_INVALID');
+  (square?[2,6].includes(buffer[25]):buffer[25]===2)&&buffer[26]===0&&buffer[27]===0&&buffer[28]===0,'WORKFLOW_PROP_BASE_PNG_INVALID');
  const width=buffer.readUInt32BE(16),height=buffer.readUInt32BE(20);
  need(width>=12&&width<=2048&&height>=12&&height<=2048,'WORKFLOW_PROP_BASE_PNG_INVALID');
  if(square)need(Math.min(width,height)>=1024,'WORKFLOW_PROP_BASE_PNG_TOO_SMALL');
@@ -182,6 +200,7 @@ function mediaArtifact(buffer,square=false){
   if(kind==='IEND'){end=size===0&&pos===buffer.length;break;}
  }
  need(data&&end,'WORKFLOW_PROP_BASE_PNG_INVALID');
+ if(square)requireStaticPropTransparency(buffer,width,height);
  return {media:{sha256:sha(buffer),bytes:buffer.length,width,height,mediaType:'image/png'},base64:buffer.toString('base64')};
 }
 // Only fixed diagnostic tokens are logged; never forward provider/transport messages.
@@ -194,7 +213,7 @@ const reasons=new Set([
  'WORKFLOW_IMAGE_NATIVE_UNCONFIRMED','WORKFLOW_IMAGE_CANCELLED',
  'WORKFLOW_IMAGE_TRANSPARENCY_REJECTED','WORKFLOW_IMAGE_CLI_OUTCOME_UNCONFIRMED','WORKFLOW_IMAGE_CLI_PROCESS_FAILED',
  'WORKFLOW_IMAGE_CLI_RESPONSE_INVALID','WORKFLOW_IMAGE_CLI_REPORTED_BLOCKED','WORKFLOW_IMAGE_CLI_RESULT_REJECTED',
- 'WORKFLOW_IMAGE_OUTPUT_INVALID','WORKFLOW_PROP_BASE_PNG_INVALID','WORKFLOW_PROP_BASE_PNG_SIGNATURE',
+ 'WORKFLOW_IMAGE_OUTPUT_INVALID','WORKFLOW_PROP_BASE_TRANSPARENCY_REJECTED','WORKFLOW_PROP_BASE_PNG_INVALID','WORKFLOW_PROP_BASE_PNG_SIGNATURE',
  'WORKFLOW_PROP_BASE_PNG_TOO_SMALL','WORKFLOW_PROP_BASE_PNG_CANVAS','WORKFLOW_PROP_BASE_PNG_COLOR','WORKFLOW_PROP_BASE_PUBLICATION_UNCONFIRMED',
 ]);
 const safe=e=>reasons.has(e?.message)&&/^(?:WORKFLOW_PROP_BASE_|PROP_IMAGE_DESIGN_)/u.test(e.message)?
