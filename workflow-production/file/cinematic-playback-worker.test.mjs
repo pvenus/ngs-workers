@@ -200,7 +200,7 @@ test('generic file.update pins a mixed assembly revision including portal condit
  });
  assert.equal((await pollOnce({...f,pds})).state,'completed');
  assert.deepEqual(calls,['GET','POST']);
- assert.equal(f.state().result_ref,'binari/cinematics/assemblies/'+sequenceId+'/3.json');
+ assert.equal(f.state().result_ref,'binari/assemblies/'+sequenceId+'/3.json');
 });
 
 test('file.update claims title metadata with an optional click effect and hands off the exact digest',async t=>{

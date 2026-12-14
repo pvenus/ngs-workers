@@ -5,7 +5,7 @@ export const actorSchemas=['ngs.actor-generate.v1','ngs.actor-update.v1'];
 export const actorStage='actor_metadata';
 export const actorPds='/v1/actors/ownership/workflow-actor';
 export const actorCapability='workflow.actor.v1';
-export const actorRef=id=>'binari/cinematics/actors/'+id+'/metadata.json';
+export const actorRef=id=>'binari/actors/'+id+'/metadata.json';
 const directions=['nw','n','ne','w','e','sw','s','se'];
 const id=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,159}$/u.test(v);
 const pin=v=>exact(v,['id','sha256'])&&id(v.id)&&typeof v.sha256==='string'&&/^[a-f0-9]{64}$/u.test(v.sha256);

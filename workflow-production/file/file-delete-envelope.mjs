@@ -17,9 +17,7 @@ export const validStoryDirectionDeletePath=path=>typeof path==='string'&&path===
 export const characterPlanDeleteRoot='canonical-files/binari/character-plans';
 export const characterPlanDeletePath=path=>typeof path==='string'&&/^request[.]official[.][a-f0-9]{64}\/plans\/request[.]official[.][a-f0-9]{64}$/u.test(path)&&path.split('/')[0]!==path.split('/')[2];
 export const actorDeleteRoot='canonical-files/binari/cinematics/actors';
-export const assemblyDeleteRoot='canonical-files/binari/cinematics/assemblies';
-export const uiDeleteRoot='canonical-files/binari/ui-assets';
-export const titleDeleteRoot='canonical-files/binari/ui/titles';
+export const assemblyDeleteRoot='canonical-files/binari/assemblies';
 export const ttsDeleteRoot='canonical-files/binari/tts';
 export const effectDeleteRoot='canonical-files/binari/effect';
 export const motionPresetDeleteRoot='canonical-files/binari/motion-presets';

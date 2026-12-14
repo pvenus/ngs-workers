@@ -62,7 +62,7 @@ function fixture(t,operation,{wrongReceipt=false,wrongMap=false,replay=false,inv
   if(defined&&invalidModel)return {puzzles:[{id:puzzle.id,...generated}]};
   if(batch)return {puzzles:invalidModel?[batchOutput[0],batchOutput[0]]:[...batchOutput].reverse()};
   return modelScale?{...generated,scale:modelScale}:invalidModel?{...generated,bindings:{}}:generated;};
- const resultRef=`binari/cinematics/assemblies/${assemblyId}/${revision}.json`;
+ const resultRef=`binari/assemblies/${assemblyId}/${revision}.json`;
  let prepared,activeClaim;
  const calls=[],pds=localPorts({async transport({method,path,body,port}){
   assert.equal(port,8030);calls.push(path);
