@@ -16,7 +16,8 @@ function setup(t,mode){
  t.after(()=>{store.close();rmSync(root,{recursive:true,force:true});});
  const officialRequestId='request.official.'+sha(mode),categoryId='category.add.'+'c'.repeat(24);
  const payload={schemaVersion:schema,projectId:'binari',title:'테스트 카테고리',categoryId,operation:mode,
-  groupId:null,outline:mode==='replace'?'새 개요':'',requirements:['replace','update'].includes(mode)?'새 조건':''};
+  groupId:null,outline:mode==='replace'?'새 개요':'',requirements:['replace','update'].includes(mode)?'새 조건':'',
+  ...(mode==='copy'?{sourceRevision:2,sourceMarkdownSha256:'a'.repeat(64)}:{})};
  const payloadSha256=sha(canonical(payload)),db=store.db;
  store.stage({officialRequestId,requestType:'concept.category.workflow',projectId:'binari',schemaVersion:schema,
   payload,payloadSha256,status:'registered',registeredAt:1});store.acknowledge(officialRequestId);
@@ -82,4 +83,22 @@ test('file publication waits for the Markdown stage and sends only its own claim
  assert.equal((await pollOnce({...f,pds})).state,'completed');
  assert.equal((await pollOnce({...f,pds})).state,'idle');
  assert.equal(calls,1);
+});
+
+test('Master Concept exact copy claims only file lane and needs an exact official-ID receipt',async t=>{
+ const f=setup(t,'copy'),calls=[];
+ const ref='binari/concept/'+f.officialRequestId+'/metadata.json';
+ const pds={capability:async(_signal,type)=>type==='concept.category-copy',deleteTargets:()=>assert.fail('copy cannot delete'),
+  async copyConceptCategory(input,binding){
+   assert.deepEqual(input,{categoryId:f.payload.categoryId});
+   assert.equal(binding.officialRequestId,f.officialRequestId);
+   assert.equal(binding.taskId,f.get('category_copy').task_id);
+   calls.push(binding.taskId);
+   return {ok:true,resultRef:ref};
+  }};
+ assert.equal(f.get('category_generate'),undefined);
+ assert.equal((await pollOnce({...f,pds})).resultRef,ref);
+ assert.equal(f.get('category_copy').status,'completed');
+ assert.equal((await pollOnce({...f,pds})).state,'idle');
+ assert.equal(calls.length,1);
 });

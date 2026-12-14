@@ -28,6 +28,10 @@ function materializePlan(row,payload,pixelPortraits=true){
  if(row.requestType===conceptCategoryRequestType){
   const {categoryId,operation}=row.payload;
   const id=key=>'workflow.task.'+sha(canonical([row.officialRequestId,key]));
+  if(operation==='copy'){
+   if(categoryId===row.officialRequestId)throw Error('NGS_CONCEPT_CATEGORY_PAYLOAD_INVALID');
+   return {payload,tasks:[{id:id('category_copy'),key:'category_copy',type:'concept.category-copy',workerType:'file',dependsOn:null,input:{categoryId}}]};
+  }
   const tasks=[];
   if(operation==='replace'||operation==='remove')tasks.push({id:id('category_delete'),key:'category_delete',
    type:'concept.category-delete',workerType:'file',dependsOn:null,input:{categoryId}});

@@ -58,12 +58,20 @@ export function requestLocalJson({port,path,method,body,deadline,signal,maxReply
 export function localPorts({transport=requestLocalJson,singleTarget=false}={}){
  return {
   ...(singleTarget?{deleteContract:singleTargetDeleteSchema}:{}),
+  async copyConceptCategory({categoryId},binding){
+   return transport({port:8030,path:conceptCategoryPath,method:'POST',body:{claim:{...binding,categoryId}},deadline:120000});
+  },
   async publishMarkdown({categoryId,kind},binding){
    if(kind==='story')return transport({port:8030,path:markdownStoryPath,
     method:'POST',body:{claim:binding},deadline:120000});
    return await transport({port:8030,path:conceptCategoryPath,method:'POST',body:{claim:{...binding,categoryId}},deadline:120000});
   },
   async capability(signal,operation,targetRoot){
+   if(operation==='concept.category-copy'){
+    try{const data=await transport({port:8030,path:conceptCategoryPath,method:'GET',deadline:5000,signal});
+     return data.enabled===true&&data.schemaVersion==='workflow.concept-category-write.v1';}
+    catch{return false;}
+   }
    if(operation==='markdown.revise.publish'){
     const probes=[[conceptCategoryPath,'workflow.concept-category-write.v1'],[markdownStoryPath,'workflow.story.v1']];
     return (await Promise.all(probes.map(async ([path,schemaVersion])=>{
