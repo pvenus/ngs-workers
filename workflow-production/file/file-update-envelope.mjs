@@ -1,5 +1,4 @@
 import {isSpatialPuzzleTarget,spatialPuzzleRef,validSpatialPuzzles} from './spatial-puzzle-contract.mjs';
-import {puzzleRecipeTarget,puzzleRecipeRef,validPuzzleRecipes} from './puzzle-production-contract.mjs';
 import {ritualAssemblyTarget,ritualAssemblyRef,validRitualAssembly} from './ritual-assembly-contract.mjs';
 import {mapStartRoot,mapStartRef,mapStartTarget,mapStartExpected,validMapStartContent,mapPortalTarget,mapPortalRef,validMapPortalContent,mapPresentationTarget,mapPresentationRef,validMapPresentation} from './map-start-contract.mjs';
 import {titleUpdateRoot,titleRef,validTitleMeta} from './title-contract.mjs';
@@ -68,7 +67,7 @@ export const backgroundPlacementRef=(id,revision)=>'binari/background-layer/'+id
 // Adapters own content validation. Never accept arbitrary filesystem paths or partial patches.
 const targets=Object.freeze({
  [mapStartRoot]:{id:id=>[mapStartTarget,mapPortalTarget,mapPresentationTarget].includes(id),content:(v,id)=>id===mapPresentationTarget?validMapPresentation(v):id===mapPortalTarget?validMapPortalContent(v):validMapStartContent(v),ref:id=>id===mapPresentationTarget?mapPresentationRef:id===mapPortalTarget?mapPortalRef:mapStartRef},
- ['canonical-files/binari/cinematics/map-start']:{id:id=>id===ritualAssemblyTarget||id===puzzleRecipeTarget||isSpatialPuzzleTarget(id),content:(v,id)=>isSpatialPuzzleTarget(id)?validSpatialPuzzles(v,id):id===ritualAssemblyTarget?Boolean(v?.production&&validRitualAssembly(v)):validPuzzleRecipes(v),ref:id=>isSpatialPuzzleTarget(id)?spatialPuzzleRef(id):id===ritualAssemblyTarget?ritualAssemblyRef:puzzleRecipeRef},
+ ['canonical-files/binari/cinematics/map-start']:{id:id=>id===ritualAssemblyTarget||isSpatialPuzzleTarget(id),content:(v,id)=>isSpatialPuzzleTarget(id)?validSpatialPuzzles(v,id):Boolean(v?.production&&validRitualAssembly(v)),ref:id=>isSpatialPuzzleTarget(id)?spatialPuzzleRef(id):ritualAssemblyRef},
  [backgroundPlacementRoot]:{id:placementBundle,content:validBackgroundPlacement,ref:backgroundPlacementRef},
  [spriteUpdateRoot]:{id:spriteTargetId,content:spriteUpdateContent,ref:id=>'binari/npcs/'+id},
  [titleUpdateRoot]:{id:officialId,content:validTitleMeta,ref:titleRef},
