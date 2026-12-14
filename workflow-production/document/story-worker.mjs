@@ -18,7 +18,7 @@ const outputSchema=object({script:object({
 const outcomes=new Set(['cancelled','timeout','output_limit','invalid_output','invalid_event','start_failed','turn_failed','turn_interrupted','invalid_schema']);
 const proof=new Set(['STORY_REVISION_OR_PIN_CONFLICT','STORY_NPC_PLAN_UNAVAILABLE','DOCUMENT_PDS_CONNECT_REFUSED_BEFORE_SEND']);
 // Main-story generation and regeneration share one Markdown output contract.
-const mainStorySections=['등장인물','배경','세계관','사건'];
+const mainStorySections=['등장인물','배경','핵심 프랍','세계관','이해도 핵심 행동','사건'];
 const nonblank=lines=>lines.map(line=>line.trim()).filter(Boolean);
 function validStoryIndex(lines){
  const entries=nonblank(lines);
@@ -38,10 +38,11 @@ export function validMainStoryFormat(markdown){
  if(headings.length!==mainStorySections.length||nonblank(lines.slice(1,headings[0])).length)return false;
  if(!headings.every((line,i)=>lines[line].trimEnd()==='## '+mainStorySections[i]))return false;
  const parts=headings.map((line,i)=>lines.slice(line+1,headings[i+1]));
- if(!validStoryIndex(parts[0])||!validStoryIndex(parts[1])||
-    !nonblank(parts[2]).length||parts[2].some(line=>/^\s*#{3,6}(?:\s|$)/u.test(line)))return false;
+ const [cast,locations,props,world,actions,events]=parts;
+ if(![cast,locations,props,actions].every(validStoryIndex)||
+    !nonblank(world).length||world.some(line=>/^\s*#{3,6}(?:\s|$)/u.test(line)))return false;
  let count=0,hasBody=false;
- for(const line of nonblank(parts[3])){
+ for(const line of nonblank(events)){
   if(/^#{3,6}(?:\s|$)/u.test(line)){
    const event=/^### ([0-9]+)\. \S/u.exec(line);
    if((count>0&&!hasBody)||event?.[1]!==String(count+1).padStart(2,'0'))return false;

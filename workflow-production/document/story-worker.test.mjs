@@ -14,7 +14,7 @@ import {localPorts} from './local-ports.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const markdown='침묵은 무발화 지문으로 남긴다.',authoringGuide={markdown,sha256:hash(markdown)};
 const guidePath=storyPds+'/guide';
-const source='# 숲의 종소리\n\n## 등장인물\n- 서진: 종소리를 따라가는 무당\n\n## 배경\n- 숲속 집: 방울 소리가 멎은 곳\n\n## 세계관\n- 없음\n\n## 사건\n### 01. 문을 두드리는 서진\n서진이 문을 두드린다.\n';
+const source='# 숲의 종소리\n\n## 등장인물\n- 서진: 종소리를 따라가는 무당\n\n## 배경\n- 숲속 집: 방울 소리가 멎은 곳\n\n## 핵심 프랍\n- 방울: 무겸을 떠올리게 하는 소리를 남긴 물건\n\n## 세계관\n- 없음\n\n## 이해도 핵심 행동\n- 방울 소리 듣기: 무겸이 남긴 소리를 알아본다\n\n## 사건\n### 01. 문을 두드리는 서진\n서진이 문을 두드린다.\n';
 const official=c=>'request.official.'+c.repeat(64);
 const oid=official('a'),existing=official('b'),previous=official('c');
 const taskId='workflow.task.'+hash(canonical([oid,storyStage]));
@@ -278,11 +278,17 @@ test('creation and regeneration share the same ordered main-story format',async(
  const legacy='# 이야기\n\n## 시대 배경\n오래된 마을.';
  assert.equal(validMainStoryFormat(source),true);
  assert.equal(validMainStoryFormat(source.replace('- 서진: 종소리를 따라가는 무당','- 없음').replace('- 숲속 집: 방울 소리가 멎은 곳','- 없음')),true);
+ assert.equal(validMainStoryFormat(source.replace(/- 방울: [^\n]+/u,'- 없음').replace(/- 방울 소리 듣기: [^\n]+/u,'- 없음')),true);
  const invalids=[
   legacy,
   source.replace('## 배경','## 배경과 세계관'),
   source.replace('## 세계관','## 배경'),
   source.replace('## 사건','## 스토리'),
+  source.replace(/## 핵심 프랍[\s\S]*?(?=## 세계관)/u,''),
+  source.replace(/## 이해도 핵심 행동[\s\S]*?(?=## 사건)/u,''),
+  source.replace('- 방울: 무겸을 떠올리게 하는 소리를 남긴 물건','- 방울만 나열'),
+  source.replace('- 방울 소리 듣기: 무겸이 남긴 소리를 알아본다','- 방울 소리 듣기'),
+  source.replace('- 방울: 무겸을 떠올리게 하는 소리를 남긴 물건','- 방울: 설명\n- 방울: 중복 설명'),
   source.replace('## 사건','## 사건 흐름'),
   source.replace('- 서진: 종소리를 따라가는 무당','서진은 문을 연다.'),
   source.replace('- 서진: 종소리를 따라가는 무당','- 서진: 역할\n- 서진: 다른 역할'),
@@ -295,7 +301,8 @@ test('creation and regeneration share the same ordered main-story format',async(
  for(const invalid of invalids)assert.equal(validMainStoryFormat(invalid),false,invalid);
  for(const input of [{designMode:'main',intent:'숲의 이야기'},{designMode:'main',priorMarkdown:legacy}]){
   const render=createStoryRenderer({execute:async ({prompt})=>{
-   for(const label of ['등장인물','배경','세계관','사건'])assert.ok(prompt.includes('## '+label+'\n'));
+   for(const label of ['등장인물','배경','핵심 프랍','세계관','이해도 핵심 행동','사건'])assert.ok(prompt.includes('## '+label+'\n'));
+   for(const rule of ['80%','100% 숙명','이름: 내용','관찰'])assert.ok(prompt.includes(rule),rule);
    return {markdown:source};
   }});
   assert.deepEqual(await render(input),{markdown:source});
