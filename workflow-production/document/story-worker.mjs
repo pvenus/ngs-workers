@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {mapFields as exact,mapCanonical as canonical,officialId} from './map-contract.mjs';
 import {assertDatabasePath,protectSchema,documentTaskEligibleSql,workflowTaskRetrySetSql,markWorkflowTaskFailed} from './workflow-ready.mjs';
 import {executeTypedCodexDocument,REPRESENTATIVE_CODEX_PATH} from './representative-renderer.mjs';
-import {storyTypes,storyStage,storyRef,storyRequestId,storyCharacterParent,validStoryScript,validStoryRequest} from './story-contract.mjs';
+import {storyTypes,storyStage,storyRef,storyRequestId,storyCharacterParent,validStoryScript,validStoryRequest,validDialogueMarkdown} from './story-contract.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const string={type:'string'};
@@ -74,6 +74,13 @@ export const isStoryAuthoringOperation=operation=>operation!==storyTypes[1]&&sto
 export function createStoryRenderer({execute=executeTypedCodexDocument,codexPath=REPRESENTATIVE_CODEX_PATH}={}){
  return async (input,{signal}={})=>{
   const mode=input.designMode;
+  if(mode==='dialogue'){
+   const guide=await readFile(new URL('./guides/story-dialogue-markdown.md',import.meta.url),'utf8');
+   const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:object({markdown:string})});
+   if(!exact(result,['markdown'])||!validMarkdown(result.markdown)||!validDialogueMarkdown(result.markdown))
+    throw Error('STORY_CLI_OUTPUT_INVALID');
+   return result;
+  }
   const guide=await readFile(new URL(mode==='chapter'?'./guides/story-chapter-markdown.md':mode==='main'?'./guides/story-main-markdown.md':mode?.startsWith('character-')?'./guides/character-markdown.md':mode==='prop-overview'?'./guides/prop-overview.md':'./guides/story-script.md',import.meta.url),'utf8');
   if(mode==='main'||mode==='chapter'||mode==='prop-overview'||mode?.startsWith('character-')){
    const result=await execute({codexPath,signal,prompt:guide+'\n\n'+JSON.stringify(input),outputSchema:object({markdown:string})});
@@ -132,6 +139,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
    signal?.throwIfAborted();
    const main=operation===storyTypes[0]||operation===storyTypes[2],referenceEdit=Object.hasOwn(p,'backgroundReferences')||Object.hasOwn(p,'propReferences')||Object.hasOwn(p,'characterReferences')||Object.hasOwn(p,'storyReferences')||Object.hasOwn(p,'propDocumentReferences')||isCharacter&&p.action==='link-npc'||isProp&&p.action==='link-images';
    const chapterMd=operation===storyTypes[3]&&p.design.kind==='chapter';
+   const dialogueMd=operation===storyTypes[3]&&p.design.kind==='dialogue';
    let content=referenceEdit?{}:{script:p.script};
   if(isProp&&!referenceEdit){
    stage='context';
@@ -140,6 +148,13 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
     throw Error('STORY_CLI_OUTPUT_INVALID');
    stage='render';
    content=await render({designMode:'prop-overview',title:p.title,intent:p.intent,priorMarkdown:context.priorMarkdown},{signal});
+  }else if(dialogueMd){
+   stage='context';
+   const context=await pds.readStoryContext(claim,signal);
+   if(!exact(context,['mainStory','chapter'])||!validMarkdown(context.mainStory?.markdown)||!validMarkdown(context.chapter?.markdown))
+    throw Error('STORY_CLI_OUTPUT_INVALID');
+   stage='render';
+   content=await render({designMode:'dialogue',title:p.title,intent:p.intent,...context},{signal});
   }else if(operation!==storyTypes[1]&&!referenceEdit){
    stage='guide';
    const guide=await pds.readStoryGuide(claim,signal);
@@ -174,12 +189,7 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
     content={...content,script:{...content.script,roles:content.script.roles.map(r=>labels.has(r?.id)?{...r,label:labels.get(r.id)}:r)}};
    }
   }
-   if(referenceEdit?!exact(content,[]):(main||isCharacter||isProp||chapterMd)?(!exact(content,['markdown'])||!(main?validMainStoryFormat(content.markdown):validMarkdown(content.markdown))):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
-   if(operation===storyTypes[3]&&!chapterMd){
-    const kinds=content.script.beats.map(b=>b.kind);
-    const submitted=new Set(p.cast.map(r=>r.id));
-    if(!kinds.includes('dialogue')||kinds.includes('cinematic')||content.script.roles.some(r=>!submitted.has(r.id)))throw Error('STORY_CLI_OUTPUT_INVALID');
-   }
+   if(referenceEdit?!exact(content,[]):(main||isCharacter||isProp||chapterMd||dialogueMd)?(!exact(content,['markdown'])||!(main?validMainStoryFormat(content.markdown):dialogueMd?validMarkdown(content.markdown)&&validDialogueMarkdown(content.markdown):validMarkdown(content.markdown))):(!exact(content,['script'])||!validStoryScript(content.script)))throw Error('STORY_CLI_OUTPUT_INVALID');
    signal?.throwIfAborted();
    stage='publish';
    const ack=await pds.publishStory(claim,content,signal);

@@ -98,7 +98,7 @@ export function validStoryRequest(p,type){
  }
  if(p&&Object.hasOwn(p,'references')){
   const {references,...rest}=p;
-  return type!==storyTypes[1]&&(validStoryReferences(references)||type===storyTypes[2]&&Array.isArray(references)&&!references.length)&&references.every(x=>x.id!==rest.storyId&&(![storyTypes[0],storyTypes[2]].includes(type)||!['chapter','dialogue'].includes(x.kind))&&rest.design?.kind!=='chapter')&&
+  return type!==storyTypes[1]&&(validStoryReferences(references)||type===storyTypes[2]&&Array.isArray(references)&&!references.length)&&references.every(x=>x.id!==rest.storyId&&(![storyTypes[0],storyTypes[2]].includes(type)||!['chapter','dialogue'].includes(x.kind))&&!rest.design)&&
    Buffer.byteLength(canonical(p))<=44*1024&&validStoryRequest(rest,type);
  }
  if(type===storyTypes[3])return derivedStory(p)&&Buffer.byteLength(canonical(p))<=44*1024;
@@ -122,9 +122,8 @@ const derivedStory=v=>v?.design?.kind==='chapter'?
  exact(v,['schemaVersion','projectId','title','intent','design',...(Object.hasOwn(v,'storyId')?['storyId','expectedRevision','expectedOfficialRequestId']:[])])&&
  v.schemaVersion===storySchemas[3]&&v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&validStoryDesign(v.design)&&
  (!Object.hasOwn(v,'storyId')||v.storyId!==v.design.story.id&&designPin({id:v.storyId,revision:v.expectedRevision,officialRequestId:v.expectedOfficialRequestId})&&v.expectedRevision<Number.MAX_SAFE_INTEGER):
- exact(v,['schemaVersion','projectId','title','intent','design','cast'])&&v.schemaVersion===storySchemas[3]&&
- v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&validStoryDesign(v.design)&&validStoryCast(v.cast)&&
- v.cast.length>0&&new Set(v.cast.map(x=>x.npcId).filter(Boolean)).size===v.cast.filter(x=>x.npcId!==null).length;
+ exact(v,['schemaVersion','projectId','title','intent','design'])&&v.schemaVersion===storySchemas[3]&&
+ v.projectId==='binari'&&text(v.title,100)&&text(v.intent,4000)&&validStoryDesign(v.design);
 
 export const validStoryReferences=refs=>Array.isArray(refs)&&refs.length>=1&&refs.length<=16&&
  new Set(refs.map(r=>r?.id)).size===refs.length&&refs.every(r=>exact(r,['id','revision','officialRequestId','kind'])&&
@@ -145,3 +144,7 @@ function characterRequest(v){
   ['plan','regenerate-plan'].includes(mode)&&designPin(v.source)&&v.sourceNpcId===null&&
   (mode==='plan'||designId(v.parentId)&&v.parentId!==v.source.id));
 }
+
+export const validDialogueMarkdown=value=>typeof value==='string'&&value.trim().length>0&&
+ value.trim().split(/\r?\n/u).filter(line=>line.trim()).every(line=>
+  /^- \*\*(?=\S)[^*|\[\]<>\r\n]{1,60}\*\* \[감정: (?=\S)[^*|\[\]<>\r\n]{1,80}\]: \S[^\r\n]*$/u.test(line));

@@ -310,3 +310,19 @@ test('creation and regeneration share the same ordered main-story format',async(
   await assert.rejects(invalid(input),{message:'STORY_CLI_OUTPUT_INVALID'});
  }
 });
+
+test('dialogue authors one strict Markdown source from main and selected chapter only',async()=>{
+ const clean='- **명선** [감정: 갈등]: 불은 아직 옮기지 마라.';
+ const input={designMode:'dialogue',mainStory:{markdown:'# 스토리'},chapter:{markdown:'# 챕터'},title:'태항아리 앞',intent:'지켜주고 싶은 마음'};
+ const render=createStoryRenderer({execute:async request=>{
+  assert.deepEqual(request.outputSchema.required,['markdown']);
+  assert.ok(request.prompt.includes('기존 문장을 복사'));
+  assert.deepEqual(JSON.parse(request.prompt.split('\n\n').at(-1)),input);
+  return {markdown:clean};
+ }});
+ assert.deepEqual(await render(input),{markdown:clean});
+ for(const output of [{script},{markdown:'- **명선**: 대사'}, {markdown:'### 굿\n'+clean},{markdown:clean+'\n\n지문'}]){
+  const rejected=createStoryRenderer({execute:async()=>output});
+  await assert.rejects(rejected(input),/STORY_CLI_OUTPUT_INVALID/);
+ }
+});
