@@ -312,16 +312,18 @@ test('creation and regeneration share the same ordered main-story format',async(
 });
 
 test('dialogue receives the linked character overview and detail plans but writes only line Markdown',async()=>{
- const clean='- **명선** [감정: 갈등]: 불은 아직 옮기지 마라.';
- const input={designMode:'dialogue',mainStory:{markdown:'# 스토리'},chapter:{markdown:'# 챕터'},title:'태항아리 앞',intent:'지켜주고 싶은 마음',
+ const clean=['- **명선** [감정: 경계]: 불은 아직 옮기지 마라.', '- **온이 어머니** [감정: 불안]: 날이 밝을 때까지만 기다려 주세요.', '- **명선** [감정: 결심]: 이제 가거라.'].join('\n');
+ const input={designMode:'dialogue',mainStory:{markdown:'# 스토리'},chapter:{markdown:'# 챕터\n마당에서 불을 지킨다. 집 안에서 어머니와 대화한다. 새벽에 문 앞에서 인사한다.'},title:'챕터 전체 대사',intent:'집 안의 대사 한 줄을 짧게',
   characters:[{overview:{title:'명선',markdown:'조용히 결심하는 사람'},plans:[
    {title:'노년의 명선',markdown:'감정을 숨기려 할수록 말이 짧아진다.'},
    {title:'어린 명선',markdown:'낯선 사람에게 호칭을 먼저 묻는다.'}
-  ]}]};;
+  ]}]};
  const render=createStoryRenderer({execute:async request=>{
   assert.deepEqual(request.outputSchema.required,['markdown']);
   assert.ok(request.prompt.includes('기존 문장을 복사'));
   assert.match(request.prompt,/말투·호칭·관계/);
+  assert.match(request.prompt,/처음부터 끝까지.*사건 순서대로.*단일 대본 한 편/);
+  assert.match(request.prompt,/그 장면만 출력하지 않는다/);
   assert.deepEqual(JSON.parse(request.prompt.split('\n\n').at(-1)),input);
   return {markdown:clean};
  }});
