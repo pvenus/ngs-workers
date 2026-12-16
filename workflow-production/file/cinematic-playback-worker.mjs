@@ -32,7 +32,7 @@ const mutations=Object.freeze({
  [fileUpdateType]:{
   schema:fileUpdateSchema,key:fileUpdateTaskKey,keys:['target','expected','content'],
   valid:(p,ownId)=>validFileUpdate(p)&&p.target.path!==ownId,
-  ref:(v,p)=>v===fileUpdateRef(p),
+  ref:(v,p,id)=>v===fileUpdateRef(p,id),
  },
  [playbackType]:{
   schema:playbackSchema,key:playbackKey,keys:['sequenceId','expectedRevision','playback'],
@@ -145,7 +145,7 @@ export async function runManifestMutationFromPath({dbPath,officialRequestId,task
     signal?.throwIfAborted();verifyCurrent();
     ack=await write(claim,input);
    }
-   require(exact(ack,['ok','resultRef'])&&ack.ok===true&&m.ref(ack.resultRef,input),'FILE_WORKER_MANIFEST_ACK_UNCONFIRMED');
+   require(exact(ack,['ok','resultRef'])&&ack.ok===true&&m.ref(ack.resultRef,input,officialRequestId),'FILE_WORKER_MANIFEST_ACK_UNCONFIRMED');
    const {resultRef}=ack;
    if(titleUpdate){
     require(pdsCompleted(),'FILE_WORKER_MANIFEST_ACK_UNCONFIRMED');
