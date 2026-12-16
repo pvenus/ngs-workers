@@ -8,7 +8,7 @@ const laneType=workerType=>{if(!['image','postprocess'].includes(workerType))thr
 const official=/^request\.official\.[a-f0-9]{64}$/;
 export const hasPortraitReadOwner=db=>db.prepare('PRAGMA table_info(workflow_tasks)').all()
  .some(field=>field.name===column);
-function exited(pid){
+export function portraitOwnerExited(pid){
  if(!Number.isSafeInteger(pid)||pid<1||pid>2147483647||pid===process.pid)return false;
  try{process.kill(pid,0);return false;}catch(e){return e?.code==='ESRCH';}
 }
@@ -20,7 +20,7 @@ export function finishPortraitRead(db,{taskId,officialRequestId,claimStamp},{fai
   AND status='running' AND updated_at=? AND result_ref IS NULL AND portrait_read_owner_pid=?`)
   .run(...args,taskId,officialRequestId,laneType(workerType),claimStamp,process.pid).changes===1;
 }
-export function detectLostPortraitReads(db,{knownTypes,ownerExited=exited,workerType='image'}){
+export function detectLostPortraitReads(db,{knownTypes,ownerExited=portraitOwnerExited,workerType='image'}){
  if(!hasPortraitReadOwner(db))return [];
  const noUiHandoff=db.prepare('PRAGMA table_info(workflow_tasks)').all().some(c=>c.name==='save_started_at')
   ? "AND (t.task_type<>'ui.asset.generate' OR t.save_started_at IS NULL)" : '';

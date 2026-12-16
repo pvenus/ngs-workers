@@ -1,4 +1,4 @@
-import {npcDirectDesignOperation} from './npc-direct-design-worker.mjs';
+import {recoverNpcDesignPublications} from './npc-direct-design-worker.mjs';
 import {createAdaptiveBackgroundImageStages} from './adaptive-background-stages.mjs';
 import {adaptiveBackgroundPorts,configureAdaptiveSeparation} from './adaptive-background-ports.mjs';
 import {startBackgroundLayerRuntimeProof,startAdaptiveBackgroundRuntimeProof} from './background-layer-runtime-proof.mjs';
@@ -20,7 +20,7 @@ import {imageTick,parseImageArgs,startImageHeartbeat,imageHealth} from './image-
 import {withPlanningSnapshot} from './planning-folders.mjs';
 import {closeImageCodexSession,createPortraitRenderer,createNpcDirectDesignRenderer,createNeutralReferenceRenderer,createPropImageRenderer,createCinematicSourceRenderer,createBackgroundLayerRenderer,createUiAssetRenderer,createNpcSpritesheetRenderer,createNpcSpriteFrameRenderer,probePortraitRenderer} from './portrait-renderer.mjs';
 
-let workspace,spriteReady,layerProof;
+let workspace,spriteReady,layerProof,lastNpcPublicationSweep=0;
 try{
  const settings=parseImageArgs(process.argv.slice(2));
  const {slot,serverName}=imageSlotIdentity(process.env.WORKFLOW_IMAGE_WORKER_SLOT);
@@ -68,7 +68,12 @@ try{
     result={state:health.ready?'draining':'not_ready',...(health.code?{code:health.code}:{})};
    }else{
    if(settings.mode==='run'&&!admissionSignal.aborted)recoverProductionReads(settings.dbPath,'image');
-   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcDirectDesignOperation,npcSpritesheetOperation,spriteRedrawOperation,sourceType,backgroundLayerOperation,...Object.keys(propBaseOperations),...uiOperations]))
+   if(settings.mode==='run'&&!admissionSignal.aborted&&Date.now()-lastNpcPublicationSweep>=60_000){
+    lastNpcPublicationSweep=Date.now();
+    for(const recovery of await recoverNpcDesignPublications({dbPath:settings.dbPath,pds,signal:admissionSignal}))
+     console.log(JSON.stringify({service:serverName,...recovery}));
+   }
+   if(settings.mode==='run'&&!admissionSignal.aborted)for(const failure of detectLostPortraitReadsFromPath(settings.dbPath,[...imageOperations,npcSpritesheetOperation,spriteRedrawOperation,sourceType,backgroundLayerOperation,...Object.keys(propBaseOperations),...uiOperations]))
     console.log(JSON.stringify({service:serverName,...failure}));
    result=await imageTick({...settings,pds,adaptivePorts,adaptiveStages,productionPds,renderProduction,providerReady,render,renderNpcDirectDesign,renderNeutral,renderProp,renderCinematicSource,renderBackgroundLayer,renderUiAsset,renderSpriteSheet,renderSpriteFrame,withPlanningSnapshot,signal,admissionSignal,onPhase,onHealth});
    }

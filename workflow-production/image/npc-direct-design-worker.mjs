@@ -5,7 +5,8 @@ import {exact} from './vendor/planner-f24d23a/planner.mjs';
 import {retrySqliteBusy,saveReservationClearSql} from './sqlite-busy-retry.mjs';
 import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRetrySetSql,
  markWorkflowTaskFailed} from './workflow-ready.mjs';
-import {finishPortraitRead,hasPortraitReadOwner} from './portrait-read-owner.mjs';
+import {finishPortraitRead,hasPortraitReadOwner,portraitOwnerExited} from './portrait-read-owner.mjs';
+import {imageGenerationTimeoutMs} from './generation-deadline.mjs';
 import {settleFailure} from './failure-state.mjs';
 import {npcDirectFrameLimit,npcDirectPngAlpha,npcDirectPngShape} from './npc-direct-image.mjs';
 
@@ -113,10 +114,62 @@ function exactCompleted(db,claim,resultRef){
  return existing?.status==='completed'&&existing.result_ref===resultRef;
 }
 function complete(db,selected,resultRef){
- const {claim}=selected;
- if(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}
+ const {claim}=selected,tracked=hasPortraitReadOwner(db);
+ if(db.prepare(`UPDATE workflow_tasks SET status='completed',result_ref=?,updated_at=?${saveReservationClearSql(db)}${tracked?',portrait_read_owner_pid=NULL':''}
   WHERE ${currentWhere}`).run(resultRef,Math.max(Date.now(),claim.claimStamp+1),...currentArgs(selected)).changes===1)return;
  assert(exactCompleted(db,claim,resultRef),'NPC_DESIGN_WORKFLOW_COMPLETION_CHANGED');
+ if(tracked)db.prepare(`UPDATE workflow_tasks SET portrait_read_owner_pid=NULL WHERE task_id=? AND official_request_id=?
+  AND status='completed' AND result_ref=? AND portrait_read_owner_pid=?`).run(claim.taskId,claim.officialRequestId,resultRef,process.pid);
+}
+
+// An ownerless row can come from a pre-upgrade worker that dropped its owner
+// immediately before publication. Allow the full render and transport window
+// before fencing it. A recorded owner is never touched while that PID lives.
+const ownerlessRecoveryAgeMs=imageGenerationTimeoutMs+180_000;
+export async function recoverNpcDesignPublications({dbPath,pds,signal,only=null,now=Date.now,ownerExited=portraitOwnerExited}){
+ assert(typeof pds?.reconcileNpcDirectDesign==='function');
+ assert(only===null||Array.isArray(only)&&only.length>0&&only.length<=8&&only.every(x=>idPattern.test(x)));
+ assertDatabasePath(dbPath);
+ const db=new DatabaseSync(dbPath,{timeout:1500});
+ const outcomes=[];
+ try{
+  protectSchema(db);
+  if(!hasPortraitReadOwner(db))return outcomes;
+  const rows=db.prepare(`SELECT r.*,t.task_id,t.task_input,t.updated_at AS task_stamp,t.portrait_read_owner_pid AS owner
+   FROM workflow_tasks t JOIN workflow_runs r USING(official_request_id)
+   WHERE ${exactGraphWhere} AND json_valid(r.payload) AND t.status='running' AND
+    (t.portrait_read_owner_pid IS NOT NULL OR t.updated_at<=?)
+    ${only?'AND t.official_request_id IN ('+only.map(()=>'?').join(',')+')':''}
+   ORDER BY t.updated_at,t.task_id`).all(...stageArgs(imageStage),now()-ownerlessRecoveryAgeMs,...(only??[]));
+  let attempted=0;
+  for(const row of rows){
+   if(signal?.aborted||attempted>=8)break;
+   if(row.owner!==null&&!ownerExited(row.owner))continue;
+   const oid=row.official_request_id,taskId=row.task_id,claimStamp=row.task_stamp;
+   if(!idPattern.test(oid)||taskId!==taskFor(oid)||!Number.isSafeInteger(claimStamp)||claimStamp<1)continue;
+   const {schemaVersion,projectId,...input}=JSON.parse(row.payload);
+   if(schemaVersion!==npcDirectDesignSchema||projectId!=='binari'||!validNpcDirectDesignInput(input)||
+      canonical(input)!==row.task_input||sha(row.payload)!==row.payload_sha256)continue;
+   const claim={officialRequestId:oid,taskId,claimStamp,projectId,payloadSha256:row.payload_sha256};
+   const selected={row,claim,stage:imageStage};
+   try{verifyCurrent(db,selected);}catch{continue;}
+   const ref=directPortrait(input.kind)?finalRef(input,oid):npcRawRef(oid);
+   attempted++;
+   try{
+    const proof=await pds.reconcileNpcDirectDesign(claim,signal);
+    if(published(proof,ref)){
+     await retrySqliteBusy(()=>complete(db,selected,ref),taskId);
+     outcomes.push({state:'completed',taskId,resultRef:ref});
+    }else if(exact(proof,['state'])&&proof.state==='absent_fenced'){
+     const changed=await settleFailure(()=>db.prepare(`UPDATE workflow_tasks SET status='failed',updated_at=?,
+      portrait_read_owner_pid=NULL${saveReservationClearSql(db)} WHERE ${currentWhere} AND portrait_read_owner_pid IS ?`)
+      .run(Math.max(now(),claimStamp+1),...currentArgs(selected),row.owner).changes===1);
+     if(changed)outcomes.push({state:'failed',taskId,code:'NPC_DESIGN_WORKFLOW_PUBLICATION_ABSENT_FENCED'});
+    }
+   }catch{/* Busy or unavailable storage is not evidence of failure. Revisit next sweep. */}
+  }
+  return outcomes;
+ }finally{db.close();}
 }
 function readBasis(input,bound,officialRequestId){
  const npcId=input.npcId??'npc.design-'+officialRequestId.slice(17);
@@ -163,7 +216,7 @@ async function execute({dbPath,officialRequestId,taskId,pds,signal},stage,work){
    const reverify=()=>{signal?.throwIfAborted();verifyCurrent(db,selected);};
    const artifact=await work.render(input,claim,reverify,resultRef);
    reverify();
-   if(ownerTracked){
+   if(ownerTracked&&stage!==imageStage){
     assert(await settleFailure(()=>finishPortraitRead(db,claim,{workerType:stage.lane})),'NPC_DESIGN_WORKFLOW_CLAIM_CHANGED');
     ownerTracked=false;
    }
@@ -195,6 +248,9 @@ async function execute({dbPath,officialRequestId,taskId,pds,signal},stage,work){
      }
     }catch{/* never report failure while the exact ledger transition remains unverified */}
    }
+   // Publication was attempted, but the storage authority could not confirm
+   // it yet. Release this owner so an idle worker can reconcile without rendering.
+   if(ownerTracked)try{await settleFailure(()=>finishPortraitRead(db,selected.claim,{workerType:stage.lane}));}catch{}
    return {state:'requires_reconciliation',taskId,code:'NPC_DESIGN_WORKFLOW_PUBLICATION_UNCONFIRMED'};
   }
  }finally{db.close();}

@@ -355,3 +355,11 @@ the authenticated save recovery route to verify the exact claim. Only a
 confirmed missing receipt can release it as failed for retry. A still-active
 save, a published receipt, and an unavailable or inconclusive recovery do
 not authorize another render or removal of any completed layer.
+
+
+NPC design has two independent milestones: image generation and Filex publication.
+If the publisher cannot confirm the write, a resident image worker rechecks the exact
+claim without re-rendering. A verified receipt completes it; confirmed absence with a
+Filex fence fails it under the ordinary retry policy. A busy or unreachable store is
+left unchanged. Live owners are not interrupted. For rows without an owner, the sweep
+allows the full render window and an additional publication grace period.

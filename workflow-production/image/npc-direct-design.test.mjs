@@ -12,7 +12,7 @@ import {createNpcDesignCutout,npcDesignAlphaPorts} from '../postprocess/npc-desi
 import {imageTick,parseImageArgs} from './image-runner.mjs';
 import {localPorts,npcDirectDesignPath} from './local-ports.mjs';
 import {npcDirectPngAlpha} from './npc-direct-image.mjs';
-import {npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath,validNpcDirectDesignInput,npcDesignAlphaOperation,npcDesignAlphaKey,npcRawRef,nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath} from './npc-direct-design-worker.mjs';
+import {recoverNpcDesignPublications,npcDirectDesignKey,npcDirectDesignOperation,npcDirectDesignSchema,nextNpcDirectDesignFromPath,validNpcDirectDesignInput,npcDesignAlphaOperation,npcDesignAlphaKey,npcRawRef,nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath} from './npc-direct-design-worker.mjs';
 
 const u32=n=>{const out=Buffer.alloc(4);out.writeUInt32BE(n);return out;};
 const chunk=(type,data)=>{
@@ -306,3 +306,33 @@ test('center portrait is a valid pin only for portrait generation and keeps exac
  assert.equal(validNpcDirectDesignInput({...portrait,kind:'variant'}),false);
  assert.equal(validNpcDirectDesignInput({...portrait,source:{...source,id:'portrait/idle/pixel'}}),false);
 });
+
+for(const mode of ['absent','saved','unavailable','fresh','live','exited'])
+ test('publication sweep: '+mode,async t=>{
+  const f=dbFixture(t,{kind:'original',intent:'저장 정확히 복구'});
+  const now=Date.now(),stamp=mode==='fresh'?now-10:now-24*60_000,owner=mode==='live'||mode==='exited'?765432:null;
+  f.db.exec('ALTER TABLE workflow_tasks ADD COLUMN save_started_at INTEGER');
+  f.db.prepare("UPDATE workflow_tasks SET status='running',updated_at=?,portrait_read_owner_pid=?,save_started_at=?,retry_count=2 WHERE task_id=?")
+   .run(stamp,owner,stamp,taskId);
+  let calls=0;
+  const outcomes=await recoverNpcDesignPublications({dbPath:f.dbPath,now:()=>now,ownerExited:()=>mode==='exited',
+   pds:{reconcileNpcDirectDesign:async claim=>{
+    calls++;assert.equal(claim.claimStamp,stamp);assert.equal(claim.taskId,taskId);
+    if(mode==='unavailable')throw Error('service unavailable');
+    return mode==='saved'?{state:'published',resultRef:npcRawRef(id)}:{state:'absent_fenced'};
+   }}});
+  const r=f.db.prepare('SELECT status,result_ref,save_started_at,retry_count,portrait_read_owner_pid FROM workflow_tasks WHERE task_id=?').get(taskId);
+  assert.equal(calls,['fresh','live'].includes(mode)?0:1);
+  assert.equal(r.retry_count,2);
+  if(mode==='saved'){
+   assert.deepEqual(outcomes,[{state:'completed',taskId,resultRef:npcRawRef(id)}]);
+   assert.equal(r.result_ref,npcRawRef(id));assert.equal(r.save_started_at,null);
+   assert.equal(nextNpcDesignAlphaFromPath(f.dbPath)?.taskId,alphaTaskId);
+  }else if(mode==='absent'||mode==='exited'){
+   assert.deepEqual(outcomes,[{state:'failed',taskId,code:'NPC_DESIGN_WORKFLOW_PUBLICATION_ABSENT_FENCED'}]);
+   assert.equal(r.status,'failed');assert.equal(r.save_started_at,null);assert.equal(r.portrait_read_owner_pid,null);
+   assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
+  }else{
+   assert.deepEqual(outcomes,[]);assert.equal(r.status,'running');assert.equal(r.save_started_at,stamp);
+  }
+ });
