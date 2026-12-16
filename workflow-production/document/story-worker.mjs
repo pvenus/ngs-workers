@@ -55,6 +55,10 @@ export function validMainStoryFormat(markdown){
  return count>0&&hasBody;
 }
 
+const dialogueCharacterDoc=doc=>exact(doc,['title','markdown'])&&
+ typeof doc.title==='string'&&Boolean(doc.title.trim())&&validMarkdown(doc.markdown);
+const dialogueCharacters=rows=>Array.isArray(rows)&&rows.every(row=>exact(row,['overview','plans'])&&
+ dialogueCharacterDoc(row.overview)&&Array.isArray(row.plans)&&row.plans.every(dialogueCharacterDoc));
 const narrativeChild=(item,kind)=>item&&officialId(item.id)&&typeof item.title==='string'&&
  (kind!=='dialogue'||officialId(item.chapterId))&&
  exact(item,['id','title',...(kind==='dialogue'?['chapterId']:[]),Object.hasOwn(item,'markdown')?'markdown':'script'])&&
@@ -151,7 +155,8 @@ export async function runStoryFromPath({dbPath,officialRequestId,taskId,pds,oper
   }else if(dialogueMd){
    stage='context';
    const context=await pds.readStoryContext(claim,signal);
-   if(!exact(context,['mainStory','chapter'])||!validMarkdown(context.mainStory?.markdown)||!validMarkdown(context.chapter?.markdown))
+   if(!exact(context,['mainStory','chapter','characters'])||!validMarkdown(context.mainStory?.markdown)||
+      !validMarkdown(context.chapter?.markdown)||!dialogueCharacters(context.characters))
     throw Error('STORY_CLI_OUTPUT_INVALID');
    stage='render';
    content=await render({designMode:'dialogue',title:p.title,intent:p.intent,...context},{signal});
