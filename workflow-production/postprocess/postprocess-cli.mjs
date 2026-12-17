@@ -1,4 +1,4 @@
-import {nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath,npcDesignAlphaOperation} from '../image/npc-direct-design-worker.mjs';
+import {nextNpcDesignAlphaFromPath,runNpcDesignAlphaFromPath,npcDesignAlphaOperation,validNpcDirectDesignInput} from '../image/npc-direct-design-worker.mjs';
 import {detectLostPortraitReadsFromPath} from '../image/portrait-read-owner.mjs';
 import {createNpcOriginalFrame,npcDesignAlphaPorts} from './npc-design-alpha.mjs';
 import {runNpcSpritePrepare} from '../image/npc-spritesheet-worker.mjs';
@@ -37,7 +37,15 @@ export function parseArgs(args){
   throw Error('POSTPROCESS_EXPLICIT_CONFIG_REQUIRED');
  return Object.fromEntries(['dbPath','configPath','modelPinsPath','workerSource','samSource'].map((k,i)=>[k,args[2+2*i]]));
 }
+// The standalone entry owns the contract check so its release refreshes when the
+// shared image task signature changes. Audio and other lanes are not involved.
+export function npcAlphaPropReferenceContract(){
+ return validNpcDirectDesignInput({kind:'variant',intent:'Validate the NPC alpha handoff',
+  npcId:'npc.design-alpha-contract',source:{id:'cutout-'+'a'.repeat(64),sha256:'b'.repeat(64)},
+  propReference:{propId:'alpha-contract',revision:1,sha256:'c'.repeat(64),imageSha256:'d'.repeat(64)}});
+}
 async function main(){
+ if(!npcAlphaPropReferenceContract())throw Error('NPC_DESIGN_ALPHA_PROP_REFERENCE_CONTRACT_OLD');
  const options=parseArgs(process.argv.slice(2));
  assertDatabasePath(options.dbPath);
  const db=new DatabaseSync(options.dbPath);
@@ -126,7 +134,10 @@ async function main(){
       pack?await runPropPackageFromPath({...options,...pack,pds:propPds,signal:stop.signal,...propMode}):
       {state:ready?'idle':'not_ready'};
     }
-   }catch{result={state:'blocked',code:'POSTPROCESS_EXACT_TASK_REJECTED'};}
+   }catch(e){
+    const known=typeof e?.message==='string'&&/^NPC_DESIGN_(?:WORKFLOW_BINDING_INVALID|ALPHA_PREDECESSOR_CHANGED)$/.test(e.message);
+    result={state:'blocked',code:known?e.message:'POSTPROCESS_EXACT_TASK_REJECTED'};
+   }
    const {state,code,taskId,phase,httpStatus,cause,firstHttpStatus,firstCause,reconciled}=result;
    const line=JSON.stringify({service:'postprocess-worker',state,code,taskId,phase,httpStatus,cause,firstHttpStatus,firstCause,reconciled});
    if(last!==line){console.log(line);last=line;}

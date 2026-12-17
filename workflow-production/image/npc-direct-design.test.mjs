@@ -404,3 +404,24 @@ for(const mode of ['absent','saved','unavailable','fresh','live','exited'])
    assert.deepEqual(outcomes,[]);assert.equal(r.status,'running');assert.equal(r.save_started_at,stamp);
   }
  });
+
+test('standalone postprocess resumes the same completed raw prop-referenced NPC rendering',async t=>{
+ const cli=await import('../postprocess/postprocess-cli.mjs');
+ assert.equal(cli.npcAlphaPropReferenceContract(),true);
+ const input={kind:'variant',intent:'reuse the same transparent render',npcId:owner,source:{id:sourceId,sha256:sha(reference)},propReference};
+ const f=dbFixture(t,input);
+ f.db.prepare("UPDATE workflow_tasks SET status='completed',result_ref=? WHERE task_id=?").run(npcRawRef(id),taskId);
+ const next=nextNpcDesignAlphaFromPath(f.dbPath);
+ assert.equal(next?.taskId,alphaTaskId);
+ assert.equal(nextNpcDirectDesignFromPath(f.dbPath),null);
+ const resultRef='binari/npcs/'+owner+'/design/metadata.json';
+ let reuse=0;
+ const outcome=await runNpcDesignAlphaFromPath({dbPath:f.dbPath,...next,
+  cutout:async()=>assert.fail('native alpha needs no repeat rendering or cutout'),
+  pds:{read:async()=>{reuse++;return {sha256:sha(transparent),base64:transparent.toString('base64')};},
+   publish:async(_claim,{image})=>{assert.equal(image.sha256,sha(transparent));return {ok:true,resultRef};},
+   reconcile:async()=>({state:'published',resultRef})}});
+ assert.equal(outcome.state,'completed');
+ assert.equal(reuse,1);
+ assert.equal(f.db.prepare('SELECT result_ref FROM workflow_tasks WHERE task_id=?').get(taskId).result_ref,npcRawRef(id));
+});
