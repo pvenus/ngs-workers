@@ -208,3 +208,12 @@ test('every registered delete root is polled; layer and assembly deletes reach e
  assert.ok(observed.includes(backgroundLayerDeleteRoot));
  assert.ok(observed.includes(assemblyPropDeleteRoot));
 });
+
+
+test('file heartbeat retries quickly until the real OPS heartbeat is acknowledged',async()=>{
+ const {fileWorkerHeartbeatDelay}=await import('./runner.mjs');
+ assert.equal(fileWorkerHeartbeatDelay({ready:false,code:'FILE_WORKER_PDS_UNAVAILABLE'}),5_000);
+ assert.equal(fileWorkerHeartbeatDelay({ready:false,code:'FILE_WORKER_DATABASE_UNAVAILABLE'}),5_000);
+ assert.equal(fileWorkerHeartbeatDelay({ready:true,heartbeat:false}),5_000);
+ assert.equal(fileWorkerHeartbeatDelay({ready:true,heartbeat:true}),60_000);
+});

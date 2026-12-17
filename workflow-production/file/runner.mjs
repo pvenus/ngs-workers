@@ -26,6 +26,10 @@ export function parseArgs(args){
  throw Error('FILE_WORKER_EXPLICIT_MODE_REQUIRED');
 }
 
+// Do not wait a full steady-state heartbeat period while Planner or PDS
+// is coming back during an OPS rollout. Never report ready before the probe.
+export const fileWorkerHeartbeatDelay=result=>result?.ready===true&&result.heartbeat===true?60_000:5_000;
+
 export async function watchOnce({dbPath,pds,signal,probe=probeDeleteDatabase}){
  try{if(probe(dbPath)!==true)return {ready:false,code:'FILE_WORKER_DATABASE_UNAVAILABLE'};}
  catch{return {ready:false,code:'FILE_WORKER_DATABASE_UNAVAILABLE'};}
