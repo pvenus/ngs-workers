@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {npcDirectPngShape} from './npc-direct-image.mjs';
+import {npcDirectPngShape,npcDirectPropReferenceLimit} from './npc-direct-image.mjs';
 import {fitSpriteFrameCanvas} from './npc-sprite-frame-canvas.mjs';
 import {spriteRedrawPromptValid} from './npc-spritesheet-frame-redraw.mjs';
 import {backgroundQhdBytes,resizeBackgroundQhd} from './background-qhd.mjs';
@@ -148,20 +148,23 @@ export function createPropImageRenderer(config){
 export function createNpcDirectDesignRenderer(config){
  const pinned=options(config);
  return async (input,{signal}={})=>{
-  const {kind,intent,masterMarkdown,source}=input??{};
-  if(!exact(input,['kind','intent','masterMarkdown',...(Object.hasOwn(input??{},'source')?['source']:[])])||
+  const {kind,intent,masterMarkdown,source,propReference}=input??{};
+  const withProp=Object.hasOwn(input??{},'propReference');
+  if(!exact(input,['kind','intent','masterMarkdown',...(Object.hasOwn(input??{},'source')?['source']:[]),...(withProp?['propReference']:[])])||
+     (withProp&&(kind!=='variant'||!Buffer.isBuffer(propReference)))||
      !['original','variant','portrait'].includes(kind)||
      (kind==='original'?source!==undefined:!Buffer.isBuffer(source))||
      ![intent,masterMarkdown].every(t=>typeof t==='string'&&t.isWellFormed()&&t.trim())||
      Buffer.byteLength(intent)>12000||Buffer.byteLength(masterMarkdown)>128*1024)throw fail('NPC_DESIGN_RENDER_INPUT_INVALID');
-  let reference;
-  if(source){
-   npcDirectPngShape(source);
-   const sha256=createHash('sha256').update(source).digest('hex');
-   reference={assetId:sha256+'.png',sha256,base64:source.toString('base64')};
-  }
+  const pin=(image,byteLimit)=>{
+   npcDirectPngShape(image,byteLimit);
+   const sha256=createHash('sha256').update(image).digest('hex');
+   return {assetId:sha256+'.png',sha256,base64:image.toString('base64')};
+  };
+  const reference=source?pin(source):null;
   const raw=await call(pinned,'render-npc-direct-design',Buffer.from(JSON.stringify({
-   kind,intent,masterMarkdown,...(reference?{reference}:{})
+   kind,intent,masterMarkdown,...(reference?{reference}:{}),
+   ...(withProp?{propReference:pin(propReference,npcDirectPropReferenceLimit)}:{})
   })),signal);
   npcDirectPngShape(raw);
   if(source&&raw.equals(source))throw fail('NPC_DESIGN_RENDER_UNCHANGED');

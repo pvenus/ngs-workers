@@ -177,7 +177,7 @@ export function localPorts({transport=requestLocalJson}={}){
    return transport({port:8030,path:propBasePath,method:'POST',body:{claim,artifact},deadline:120000});
   },
   readNpcDirectDesign(claim,signal){
-   return transport({port:8030,path:npcDirectDesignPath+'/read',method:'POST',body:{claim},deadline:15000,signal,responseLimit:8*1024*1024});
+   return transport({port:8030,path:npcDirectDesignPath+'/read',method:'POST',body:{claim},deadline:15000,signal,responseLimit:Math.ceil(8*1024*1024/3)*8+64*1024});
   },
   publishNpcDirectDesign(claim,artifact){
    return transport({port:8030,path:npcDirectDesignPath+'/raw',method:'POST',body:{claim,artifact},deadline:120000});

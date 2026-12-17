@@ -8,7 +8,7 @@ import {assertDatabasePath,protectSchema,workflowTaskEligibleSql,workflowTaskRet
 import {finishPortraitRead,hasPortraitReadOwner,portraitOwnerExited} from './portrait-read-owner.mjs';
 import {imageGenerationTimeoutMs} from './generation-deadline.mjs';
 import {settleFailure} from './failure-state.mjs';
-import {npcDirectFrameLimit,npcDirectPngAlpha,npcDirectPngShape} from './npc-direct-image.mjs';
+import {npcDirectFrameLimit,npcDirectPropReferenceLimit,npcDirectPngAlpha,npcDirectPngShape} from './npc-direct-image.mjs';
 
 export const npcDirectDesignOperation='npc.design.generate',npcDirectDesignKey='npc_design_generate';
 export const npcDirectDesignSchema='ngs.npc-design-generate';
@@ -48,12 +48,21 @@ function nextStage(dbPath,s){
 }
 export const nextNpcDirectDesignFromPath=dbPath=>nextStage(dbPath,imageStage);
 export const nextNpcDesignAlphaFromPath=dbPath=>nextStage(dbPath,alphaStage);
+const propReferenceFields=['propId','revision','sha256','imageSha256'];
+const propIdPattern=/^[a-z0-9]+(?:[-._][a-z0-9]+)*$/u;
+const validPropReference=pin=>exact(pin,propReferenceFields)&&typeof pin.propId==='string'&&
+ pin.propId.length>=2&&pin.propId.length<=80&&propIdPattern.test(pin.propId)&&
+ Number.isSafeInteger(pin.revision)&&pin.revision>=1&&
+ [pin.sha256,pin.imageSha256].every(h=>typeof h==='string'&&hex.test(h));
+
 export function validNpcDirectDesignInput(input){
  if(!npcDesignPublishKinds.includes(input?.kind)||typeof input.intent!=='string'||!input.intent.isWellFormed()||
     input.intent!==input.intent.trim()||!input.intent||[...input.intent].length>2000||Buffer.byteLength(input.intent)>6000||
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(input.intent))return false;
  if(input.kind==='original')return exact(input,['kind','intent']);
- return exact(input,['kind','intent','npcId','source'])&&typeof input.npcId==='string'&&npcPattern.test(input.npcId)&&
+ const withProp=Object.hasOwn(input,'propReference');
+ return exact(input,['kind','intent','npcId','source',...(withProp?['propReference']:[])])&&
+  (!withProp||input.kind==='variant'&&validPropReference(input.propReference))&&typeof input.npcId==='string'&&npcPattern.test(input.npcId)&&
   exact(input.source,['id','sha256'])&&typeof input.source.id==='string'&&(input.kind==='representative'?/^named-portrait\/design-[a-f0-9]{40}$/.test(input.source.id):sourcePattern.test(input.source.id)||input.kind==='portrait'&&portraitSourcePattern.test(input.source.id))&&
   typeof input.source.sha256==='string'&&hex.test(input.source.sha256);
 }
@@ -173,7 +182,8 @@ export async function recoverNpcDesignPublications({dbPath,pds,signal,only=null,
 }
 function readBasis(input,bound,officialRequestId){
  const npcId=input.npcId??'npc.design-'+officialRequestId.slice(17);
- assert(exact(bound,['kind','intent','npcId','source'])&&bound.kind===input.kind&&bound.intent===input.intent&&bound.npcId===npcId,
+ const withProp=Object.hasOwn(input,'propReference');
+ assert(exact(bound,['kind','intent','npcId','source',...(withProp?['propReference']:[])])&&bound.kind===input.kind&&bound.intent===input.intent&&bound.npcId===npcId,
   'NPC_DESIGN_WORKFLOW_READ_MISMATCH');
  if(!input.source){
   assert(bound.source===null,'NPC_DESIGN_WORKFLOW_READ_MISMATCH');
@@ -185,7 +195,14 @@ function readBasis(input,bound,officialRequestId){
  const bytes=Buffer.from(source.base64,'base64');
  assert(bytes.toString('base64')===source.base64&&sha(bytes)===source.sha256,'NPC_DESIGN_WORKFLOW_SOURCE_MISMATCH');
  npcDirectPngShape(bytes);
- return {npcId,source:bytes};
+ if(!withProp)return {npcId,source:bytes};
+ const reference=bound.propReference,code='NPC_DESIGN_WORKFLOW_PROP_REFERENCE_MISMATCH';
+ assert(exact(reference,[...propReferenceFields,'base64'])&&propReferenceFields.every(k=>reference[k]===input.propReference[k])&&
+  typeof reference.base64==='string'&&reference.base64.length<=4*Math.ceil(npcDirectPropReferenceLimit/3),code);
+ const prop=Buffer.from(reference.base64,'base64');
+ assert(prop.toString('base64')===reference.base64&&sha(prop)===reference.imageSha256,code);
+ try{npcDirectPngShape(prop,npcDirectPropReferenceLimit);}catch{throw Error(code);}
+ return {npcId,source:bytes,propReference:prop};
 }
 const artifactImage=png=>({image:{sha256:sha(png),base64:png.toString('base64')}});
 const published=(receipt,resultRef)=>exact(receipt,['state','resultRef'])&&receipt.state==='published'&&receipt.resultRef===resultRef;
@@ -275,9 +292,10 @@ export function runNpcDirectDesignFromPath(options){
    const masterMarkdown=selectNpcDirectMaster(await pds.readCinematicConcept(signal,'npc'));
    reverify();
    const rendered=await renderNpcDirectDesign({kind:input.kind,intent:input.intent,masterMarkdown,
-    ...(basis.source?{source:basis.source}:{})},{signal});
+    ...(basis.source?{source:basis.source}:{}),
+    ...(basis.propReference?{propReference:basis.propReference}:{})},{signal});
    npcDirectPngShape(rendered);
-   assert(!basis.source?.equals(rendered),'NPC_DESIGN_WORKFLOW_RENDER_INVALID');
+   assert(!basis.source?.equals(rendered)&&!basis.propReference?.equals(rendered),'NPC_DESIGN_WORKFLOW_RENDER_INVALID');
    const required=requiredAlphaError(input.kind);
    if(required)assert(npcDirectPngAlpha(rendered)==='transparent',required);
    else assert(npcDirectPngAlpha(rendered)!=='empty','NPC_DESIGN_ALPHA_EMPTY');

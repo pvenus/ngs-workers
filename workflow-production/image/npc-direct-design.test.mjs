@@ -254,6 +254,58 @@ test('refuses edited reference bytes before constructing a model request',async 
  assert.equal(r.state,'failed');assert.equal(r.code,'NPC_DESIGN_WORKFLOW_SOURCE_MISMATCH');
 });
 
+const propImage=fixturePng(6,true,90);
+const propReference={propId:'soft-swaddle-variant',revision:2,sha256:'b'.repeat(64),imageSha256:sha(propImage)};
+test('optional prop pin is exact and accepted only for NPC variant requests',()=>{
+ const input={kind:'variant',intent:'천을 들게 해 주세요.',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
+ assert.equal(validNpcDirectDesignInput(input),true);
+ assert.equal(validNpcDirectDesignInput({...input,propReference}),true);
+ for(const bad of [null,{...propReference,revision:0},{...propReference,revision:'2'},
+  {...propReference,propId:'../props'},{...propReference,imageSha256:'bad'},{...propReference,base64:''}])
+  assert.equal(validNpcDirectDesignInput({...input,propReference:bad}),false);
+ assert.equal(validNpcDirectDesignInput({kind:'original',intent:input.intent,propReference}),false);
+ assert.equal(validNpcDirectDesignInput({...input,kind:'portrait',propReference}),false);
+ assert.equal(validNpcDirectDesignInput({...input,kind:'representative',source:{...input.source,id:'named-portrait/design-'+'a'.repeat(40)},propReference}),false);
+});
+
+test('paired NPC read port can carry two eight-MiB base64 references',async()=>{
+ const pds=localPorts({transport:async req=>{
+  assert.equal(req.path,npcDirectDesignPath+'/read');
+  assert.ok(req.responseLimit>2*4*Math.ceil(8*1024*1024/3));
+ }});
+ await pds.readNpcDirectDesign({officialRequestId:id});
+});
+
+for(const scenario of ['exact','missing','wrong-id','wrong-revision','wrong-manifest','wrong-image-pin','wrong-image-bytes','not-png'])
+test('NPC variant verifies optional prop reference before rendering: '+scenario,async t=>{
+ const badImage=Buffer.from('not a PNG');
+ const input={kind:'variant',intent:'옷을 바꾸고 천을 들게 해 주세요.',npcId:owner,source:{id:sourceId,sha256:sha(reference)},
+  propReference:scenario==='not-png'?{...propReference,imageSha256:sha(badImage)}:propReference};
+ const f=dbFixture(t,input),expected=scenario==='exact';
+ const bound={...input,source:{...input.source,base64:reference.toString('base64')},propReference:{...input.propReference,base64:propImage.toString('base64')}};
+ if(scenario==='missing')delete bound.propReference;
+ if(scenario==='wrong-id')bound.propReference.propId='another';
+ if(scenario==='wrong-revision')bound.propReference.revision++;
+ if(scenario==='wrong-manifest')bound.propReference.sha256='a'.repeat(64);
+ if(scenario==='wrong-image-pin')bound.propReference.imageSha256='a'.repeat(64);
+ if(scenario==='wrong-image-bytes')bound.propReference.base64=original.toString('base64');
+ if(scenario==='not-png')bound.propReference.base64=badImage.toString('base64');
+ let renders=0,publishes=0;
+ const r=await imageTick({...f,mode:'execute',operation:npcDirectDesignOperation,officialRequestId:id,taskId,pds:{
+  resultNpcDirectDesign:async()=>({state:'absent'}),
+  readNpcDirectDesign:async()=>bound,readCinematicConcept:async()=>master,
+  publishNpcDirectDesign:async()=>{publishes++;return {ok:true,resultRef:npcRawRef(id)};},
+  reconcileNpcDirectDesign:async()=>assert.fail()
+ },renderNpcDirectDesign:async data=>{
+  renders++;assert.deepEqual(data.source,reference);assert.deepEqual(data.propReference,propImage);
+  assert.equal(data.intent,input.intent);
+  return transparent;
+ }},{check:async()=>({ready:true})});
+ assert.equal(renders,Number(expected));assert.equal(publishes,Number(expected));
+ assert.equal(r.state,expected?'completed':'failed');
+ if(!expected)assert.match(r.code,/NPC_DESIGN_WORKFLOW_(?:PROP_REFERENCE|READ)_MISMATCH/);
+});
+
 test('trusted Python bridge uses only the dedicated native mode and the exact source bytes',()=>{
  const path=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
  const py=String.raw`
@@ -263,7 +315,8 @@ from types import SimpleNamespace
 mod=runpy.run_path(sys.argv[1]); run=mod["run"]
 def digest(x): return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
 def blocked(*_): raise AssertionError("unexpected existing renderer or planner")
-wire=json.load(sys.stdin);raw=base64.b64decode(wire["raw"]);source=base64.b64decode(wire["source"])
+wire=json.load(sys.stdin);raw=base64.b64decode(wire["raw"]);source=base64.b64decode(wire["source"]);prop=base64.b64decode(wire["prop"])
+prompts={}
 class Fake:
  def generate(self,claim):
   args=claim["providerRequest"]["arguments"]
@@ -275,9 +328,21 @@ class Fake:
    assert "no later masking or background removal" in args["prompt"]
   assert "Published master art" in args["prompt"] and "Exact character brief" in args["prompt"]
   paths=args.get("referenced_image_paths",[])
-  assert len(paths)==(kind!="original")
+  assert len(paths)==(kind!="original")+with_prop
   if paths:
    assert Path(paths[0]).read_bytes()==source
+  if with_prop:
+   assert Path(paths[1]).read_bytes()==prop
+   manifest=claim["referenceManifest"]
+   assert manifest==claim["providerRequest"]["metadata"]["referenceManifest"]
+   assert manifest["manifestHash"]==digest({"references":manifest["references"]})
+   assert args["prompt"]==prompts[kind], "optional image must not inject additional prompt text"
+  else:
+   prompts[kind]=args["prompt"]
+  if kind=="variant":
+   assert "based only" not in args["prompt"]
+   assert "where the brief does not request a change" in args["prompt"]
+   assert args["prompt"].endswith("author direction")
   return raw,{**claim,"sha256":hashlib.sha256(raw).hexdigest(),"actualToolOutput":True}
 class Pairs:
  @staticmethod
@@ -286,15 +351,18 @@ class Pairs:
   return {"references":[{"localPath":str(p)}]}
 blocked.npc_direct_design=lambda *_:(Fake(),SimpleNamespace(settled=True))
 run.__globals__["bind"]=lambda *_:(blocked,blocked,blocked,Pairs,None,digest,blocked)
-for kind in ("original","variant","portrait"):
+for kind,with_prop in (("original",False),("variant",False),("variant",True),("portrait",False)):
  data={"kind":kind,"intent":"author direction","masterMarkdown":"ink"}
  if kind!="original":
   sha=hashlib.sha256(source).hexdigest()
   data["reference"]={"assetId":sha+".png","sha256":sha,"base64":wire["source"]}
+ if with_prop:
+  sha=hashlib.sha256(prop).hexdigest()
+  data["propReference"]={"assetId":sha+".png","sha256":sha,"base64":wire["prop"]}
  result=run(SimpleNamespace(stopped=SimpleNamespace(is_set=lambda:False)),{"mode":"render-npc-direct-design","data":data},"cfg","hash")
  assert result["code"]==0 and base64.b64decode(result["base64"])==raw
 `;
- const r=spawnSync('/usr/bin/python3',['-B','-c',py,path],{input:JSON.stringify({raw:original.toString('base64'),source:reference.toString('base64')})});
+ const r=spawnSync('/usr/bin/python3',['-B','-c',py,path],{input:JSON.stringify({raw:original.toString('base64'),source:reference.toString('base64'),prop:propImage.toString('base64')})});
  assert.equal(r.status,0,r.stderr.toString());
 });
 
