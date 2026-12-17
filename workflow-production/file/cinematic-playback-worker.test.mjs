@@ -6,6 +6,7 @@ import {mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {canonical,sha} from './vendor/planner-f24d23a/envelope.mjs';
+import {validFileUpdate,validateFileUpdate} from './file-update-envelope.mjs';
 import {executeOnce,parseArgs,pollOnce} from './runner.mjs';
 import {playbackKey,playbackSchema,playbackType,manifestMutationScopes,cinematicRemoveType,propMotionRemoveType,runPlaybackFromPath} from './cinematic-playback-worker.mjs';
 import {cinematicPlaybackCapability,cinematicPlaybackPath,localPorts,requestLocalJson} from './local-ports.mjs';
@@ -313,4 +314,27 @@ test('SpriteSheet reorder-only skips all image work and stale basis cannot be pu
  await pds.updateExactMetadata({},request,undefined,'position');
  await assert.rejects(pds.updateExactMetadata({}, {...request,content:{...request.content,frames:[{index:0,x:1,y:0}]}},undefined,'position'),/SOURCE_CHANGED/);
  assert.deepEqual(calls,['read','workflow-file-update','read','asset']);
+});
+
+test('scene prop placement image is an optional exact PNG release pin',()=>{
+ const state='state-11111111-1111-4111-8111-111111111111';
+ const placement={propId:'folded-cloth',revision:2,sha256:'d'.repeat(64),imageSha256:'f'.repeat(64)};
+ const payload={schemaVersion:'ngs.file-update.v1',projectId:'binari',
+  target:{root:'canonical-files/binari/assemblies',path:'new',kind:'scene-graph'},
+  expected:{revision:0,officialRequestId:null},content:{title:'장터',initialMainStateId:state,
+   mainStates:[{id:state,title:'시작',x:10,y:15,entryStateId:null,exitStateId:null,subStates:[],subTransitions:[]}],
+   mainTransitions:[],references:[],storyId:officialRequestId,dialogueBindings:[],actorBindings:[],mapBindings:[],
+   mapObjects:{props:[{id:'prop-'+'0'.repeat(32),propDocumentId:sequenceId,backgroundId:'background.layers.'+'a'.repeat(64),
+    title:'속싸개',x:100,y:500,behavior:'inspect',images:{placement}}],zones:[],events:[]}
+  }};
+ assert.deepEqual(JSON.parse(validateFileUpdate(payload)),payload);
+ const legacy=structuredClone(payload);
+ legacy.content.mapObjects.props[0].images={start:placement,detail:placement,complete:placement};
+ assert.equal(validFileUpdate(legacy),true);
+ for(const images of [{placement:{...placement,mediaRole:'detail'}},{placement:{...placement,revision:1.5}},
+  {placement:{...placement,imageSha256:'missing'}},{placement:null},{world:placement}]){
+  const malformed=structuredClone(payload);
+  malformed.content.mapObjects.props[0].images=images;
+  assert.equal(validFileUpdate(malformed),false);
+ }
 });
