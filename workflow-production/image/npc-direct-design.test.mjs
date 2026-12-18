@@ -124,13 +124,14 @@ test('NPC '+kind+' renders raw only, then alpha publishes the exact final result
 });
 for (const output of [original,transparent])
 test('portrait uses one stage, publishes native PNG bytes and reconciles lost acknowledgement',async t=>{
- const input={kind:'portrait',intent:'포트레이트',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
+ const input={kind:'portrait',intent:'낮은 시선',name:'연주 · 걱정',npcId:owner,source:{id:sourceId,sha256:sha(reference)}};
  const f=dbFixture(t,input),resultRef='binari/npcs/'+owner+'/assets/portraits/design-'+id.slice(17,57)+'/image.png';
  assert.deepEqual({...nextNpcDirectDesignFromPath(f.dbPath)},{taskId,officialRequestId:id});
  assert.equal(nextNpcDesignAlphaFromPath(f.dbPath),null);
  let renders=0,reconciles=0;
  const r=await imageTick({...f,mode:'execute',operation:npcDirectDesignOperation,officialRequestId:id,taskId,
-  renderNpcDirectDesign:async data=>{renders++;assert.deepEqual(data.source,reference);return output;},
+  renderNpcDirectDesign:async data=>{renders++;assert.deepEqual(data.source,reference);
+   assert.equal(data.intent,'낮은 시선');assert.equal(Object.hasOwn(data,'name'),false);return output; },
   pds:{readNpcDirectDesign:async()=>({...input,source:{...input.source,base64:reference.toString('base64')}}),
    resultNpcDirectDesign:async()=>({state:'absent'}),readCinematicConcept:async()=>master,
    publishNpcDirectDesign:async(_claim,{image})=>{assert.deepEqual(Buffer.from(image.base64,'base64'),output);throw Error('lost reply');},

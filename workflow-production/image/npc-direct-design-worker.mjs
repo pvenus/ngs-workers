@@ -60,8 +60,10 @@ export function validNpcDirectDesignInput(input){
     input.intent!==input.intent.trim()||!input.intent||[...input.intent].length>2000||Buffer.byteLength(input.intent)>6000||
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(input.intent))return false;
  if(input.kind==='original')return exact(input,['kind','intent']);
- const withProp=Object.hasOwn(input,'propReference');
- return exact(input,['kind','intent','npcId','source',...(withProp?['propReference']:[])])&&
+ const withProp=Object.hasOwn(input,'propReference'),withName=Object.hasOwn(input,'name');
+ if(withName&&(input.kind!=='portrait'||typeof input.name!=='string'||!input.name.isWellFormed()||
+    input.name.trim()!==input.name||!input.name||[...input.name].length>100||/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(input.name)))return false;
+ return exact(input,['kind','intent','npcId','source',...(withProp?['propReference']:[]),...(withName?['name']:[])])&&
   (!withProp||input.kind==='variant'&&validPropReference(input.propReference))&&typeof input.npcId==='string'&&npcPattern.test(input.npcId)&&
   exact(input.source,['id','sha256'])&&typeof input.source.id==='string'&&(input.kind==='representative'?/^named-portrait\/design-[a-f0-9]{40}$/.test(input.source.id):sourcePattern.test(input.source.id)||input.kind==='portrait'&&portraitSourcePattern.test(input.source.id))&&
   typeof input.source.sha256==='string'&&hex.test(input.source.sha256);
@@ -182,8 +184,9 @@ export async function recoverNpcDesignPublications({dbPath,pds,signal,only=null,
 }
 function readBasis(input,bound,officialRequestId){
  const npcId=input.npcId??'npc.design-'+officialRequestId.slice(17);
- const withProp=Object.hasOwn(input,'propReference');
- assert(exact(bound,['kind','intent','npcId','source',...(withProp?['propReference']:[])])&&bound.kind===input.kind&&bound.intent===input.intent&&bound.npcId===npcId,
+ const withProp=Object.hasOwn(input,'propReference'),withName=Object.hasOwn(input,'name');
+ assert(exact(bound,['kind','intent','npcId','source',...(withProp?['propReference']:[]),...(withName?['name']:[])])&&
+  bound.kind===input.kind&&bound.intent===input.intent&&bound.npcId===npcId&&(!withName||bound.name===input.name),
   'NPC_DESIGN_WORKFLOW_READ_MISMATCH');
  if(!input.source){
   assert(bound.source===null,'NPC_DESIGN_WORKFLOW_READ_MISMATCH');
