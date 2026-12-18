@@ -51,9 +51,10 @@ function fixture(t,operation='prop.generate',mode='valid'){
  t.after(()=>{store.close();rmSync(root,{recursive:true,force:true});});
  const officialRequestId='request.official.'+sha(operation),schemaVersion='ngs.'+operation.replace('.','-')+'.v1';
  const environmentPng=basePng({width:52,height:30});
- const linkedProp=mode.startsWith('reference')?{propId:'original-prop',revision:1,sha256:'c'.repeat(64)}:null;
+ const pairedProp=mode.startsWith('original paired');
+ const linkedProp=pairedProp||mode.startsWith('reference')?{propId:'original-prop',revision:1,sha256:'c'.repeat(64)}:null;
  const backgroundLayer={bundleId:'background.layers.'+'b'.repeat(64),revision:3,officialRequestId:'request.official.'+'c'.repeat(64),sha256:sha(environmentPng)};
- const reference=mode.startsWith('reference dual')?{backgroundLayer,prop:linkedProp}:mode==='reference environment'?{backgroundLayer}:linkedProp;
+ const reference=pairedProp?{prop:linkedProp,additionalProp:{propId:'talisman',revision:2,sha256:'d'.repeat(64)}}:mode.startsWith('reference dual')?{backgroundLayer,prop:linkedProp}:mode==='reference environment'?{backgroundLayer}:linkedProp;
  const direct=mode.startsWith('original');
  const payload={schemaVersion,projectId:'binari',propId:'12.candle',designContextSha256:contextSha256,
   intent:'raw request should not be model input',...(direct?{presentationProfile:'original'}:mode==='spirit'?{presentationProfile:'spirit-v1'}:mode.startsWith('pixel-v2')?{presentationProfile:'spirit-v2'}:{}),...(reference?{reference}:{}),...(operation==='prop.regenerate'?{source:{revision:3,sha256:'a'.repeat(64)}}:{})};
@@ -105,7 +106,12 @@ function fixture(t,operation='prop.generate',mode='valid'){
     const asset=basePng({width:48,height:32,alpha:true}),hash=sha(asset);
     let actualRef=reference&&mode!=='reference missing'?{pin:reference,assetId:hash+'.png',
      sha256:hash,base64:(mode==='reference corrupt'?Buffer.from('bad'):asset).toString('base64')}:null;
-    if(reference?.prop){
+    if(pairedProp){
+     const extraHash=sha(environmentPng);
+     actualRef={pin:reference,prop:{...actualRef,pin:reference.prop},
+      additionalProp:{pin:reference.additionalProp,assetId:extraHash+'.png',sha256:extraHash,
+       base64:(mode==='original paired corrupt'?Buffer.from('corrupt'):environmentPng).toString('base64')}};
+    }else if(reference?.prop){
      const bgHash=sha(environmentPng);
      actualRef={pin:reference,prop:{...actualRef,pin:reference.prop},
       background:{pin:{backgroundLayer:reference.backgroundLayer},assetId:bgHash+'.png',sha256:bgHash,
@@ -268,6 +274,17 @@ test('one corrupt image in a pair never degrades to a one-reference render',asyn
  assert(!f.calls.some(c=>c[0]==='render'));
 });
 
+test('original prop + optional selected second prop are passed to renderer as distinct ordered roles',async t=>{
+ const f=fixture(t,'prop.generate','original paired');
+ assert.equal((await imageTick(f.options)).state,'completed');
+ const input=f.calls.find(c=>c[0]==='render')[1];
+ assert.equal(input.background,'transparent-square');
+ assert.notEqual(input.reference.sha256,input.additionalReference.sha256);
+ assert.equal(input.environmentReference,undefined);
+ const corrupt=fixture(t,'prop.generate','original paired corrupt');
+ assert.equal((await imageTick(corrupt.options)).code,'WORKFLOW_PROP_BASE_REFERENCE_INVALID');
+ assert(!corrupt.calls.some(c=>c[0]==='render'));
+});
 test('original prop claims the root directly and renders only the pinned request and concept',async t=>{
  const f=fixture(t,'prop.generate','original');
  assert.equal(f.design,undefined);

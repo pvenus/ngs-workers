@@ -679,11 +679,13 @@ def prop_image_prompt(data):
     has_profile = type(data) is dict and "presentationProfile" in data
     environment = type(data) is dict and "referenceKind" in data
     paired = type(data) is dict and "environmentReference" in data
+    additional = type(data) is dict and "additionalReference" in data
     pixel_source = green and has_reference and data.get("presentationProfile") == "spirit-v2" and data.get("lane") == "pixel"
     if (type(data) is not dict or set(data) !=
             ({"projectId", "propId", "state", "lane", "intent", "sources", "contextSha256"} |
              ({"background"} if green else set()) | ({"reference"} if has_reference else set()) |
-             ({"presentationProfile"} if has_profile else set()) | ({"referenceKind"} if environment else set()) | ({"environmentReference"} if paired else set())) or
+             ({"presentationProfile"} if has_profile else set()) | ({"referenceKind"} if environment else set()) | ({"environmentReference"} if paired else set()) | ({"additionalReference"} if additional else set())) or
+            (additional and (not square or not has_reference or paired or environment)) or
             (paired and (not has_reference or not green or environment or data["lane"] != "detail")) or
             (environment and (not has_reference or data["referenceKind"] != "environment" or data["lane"] != "detail")) or
             (has_profile and (square or not green or data["presentationProfile"] not in ("spirit-v1", "spirit-v2"))) or
@@ -754,7 +756,12 @@ def prop_image_prompt(data):
         "Follow the approved request to distinguish features to keep from features to change. "
         "If it asks for a separate object, render only the requested object. Replace any reference background with the required flat green. "
     ) if has_reference else ""
-    if paired:
+    if additional:
+        preserve = (
+            "IMAGE 1 is the base prop image for the variant. IMAGE 2 is an additional visual reference only. "
+            "Follow the approved request to decide what to keep, incorporate or change; the second image is not a separate output. "
+        )
+    elif paired:
         preserve = (
             "IMAGE 1 is the existing prop geometry reference. Borrow only the relevant form, proportions, material cues "
             "and any requested fit relationship from it. It does not decide what object to make. "
@@ -1135,7 +1142,9 @@ def prop_pair_reference(data, root, digest):
     directory = root / "references"
     directory.mkdir(exist_ok=True, mode=0o700)
     entries, total = [], 0
-    for role, ref in (("prop-geometry", data["reference"]), ("environment", data["environmentReference"])):
+    secondary_key = "additionalReference" if "additionalReference" in data else "environmentReference"
+    secondary_role = "additional-prop" if secondary_key == "additionalReference" else "environment"
+    for role, ref in (("prop-geometry", data["reference"]), (secondary_role, data[secondary_key])):
         if type(ref) is not dict or set(ref) != {"assetId", "sha256", "base64"} or type(ref["base64"]) is not str or len(ref["base64"]) > 4*((_IMAGE_LIMIT+2)//3):
             raise ValueError("IMAGE_NATIVE_REFERENCE_INVALID")
         raw = base64.b64decode(ref["base64"], validate=True)
@@ -2064,7 +2073,7 @@ def run(session, call, path, expected):
             manifest = npc_sprite_frame_redraw_refs(data, root, digest)
         elif mode == "render-npc-spritesheet" and "v2vItemId" in data:
             manifest = npc_sprite_frame_redraw_refs({"current": data["motionReference"], "previous": data["reference"]}, root, digest)
-        elif green_prop and "environmentReference" in data:
+        elif green_prop and ("environmentReference" in data or "additionalReference" in data):
             manifest = prop_pair_reference(data, root, digest)
         elif mode == "render-cinematic-source" and data.get("referenceContext", {}).get("images"):
             manifest = cinematic_source_refs(data, root, digest)

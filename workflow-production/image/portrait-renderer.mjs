@@ -113,13 +113,14 @@ export function createPropImageRenderer(config){
   const hasReference=input!=null&&Object.hasOwn(input,'reference');
   const hasProfile=input!=null&&Object.hasOwn(input,'presentationProfile');
   const ref=input?.reference, paired=Object.hasOwn(input??{},'environmentReference');
-  const environment=Object.hasOwn(input??{},'referenceKind');
+  const environment=Object.hasOwn(input??{},'referenceKind'),additional=Object.hasOwn(input??{},'additionalReference');
   const validImage=row=>exact(row,['assetId','sha256','base64'])&&
       typeof row.sha256==='string'&&/^[a-f0-9]{64}$/u.test(row.sha256)&&row.assetId===row.sha256+'.png'&&
       typeof row.base64==='string'&&row.base64.length>0&&row.base64.length<=Math.ceil(8*1024*1024/3)*4;
   const square=input?.background==='transparent-square';
   const pixelSource=green&&input?.presentationProfile==='spirit-v2'&&input.lane==='pixel'&&hasReference;
-  if(!exact(input,['projectId','propId','state','lane','intent','sources','contextSha256',...(green?['background']:[]),...(hasReference?['reference']:[]),...(hasProfile?['presentationProfile']:[]),...(environment?['referenceKind']:[]),...(paired?['environmentReference']:[])])||
+  if(!exact(input,['projectId','propId','state','lane','intent','sources','contextSha256',...(green?['background']:[]),...(hasReference?['reference']:[]),...(hasProfile?['presentationProfile']:[]),...(environment?['referenceKind']:[]),...(paired?['environmentReference']:[]),...(additional?['additionalReference']:[])])||
+     (additional&&(!square||!hasReference||paired||environment||!validImage(input.additionalReference)))||
      (paired&&(!green||!hasReference||environment||input.lane!=='detail'||!validImage(input.environmentReference)))||
      (environment&&(!hasReference||input.referenceKind!=='environment'||input.lane!=='detail'))||
      (hasProfile&&(!green||!['spirit-v1','spirit-v2'].includes(input.presentationProfile)))||
@@ -127,12 +128,12 @@ export function createPropImageRenderer(config){
       typeof ref.sha256!=='string'||!/^[a-f0-9]{64}$/u.test(ref.sha256)||ref.assetId!==ref.sha256+'.png'||
       typeof ref.base64!=='string'||!ref.base64.length||ref.base64.length>Math.ceil(8*1024*1024/3)*4))||
      (green&&(!(square&&!hasProfile&&input.lane==='detail'||input.background==='green-screen.v1')||input.state!=='base'||input.lane!=='detail'&&!pixelSource)))throw fail('PROP_IMAGE_INPUT_INVALID');
-  const {sources,contextSha256,background,reference,presentationProfile,referenceKind,environmentReference,...request}=input;
+  const {sources,contextSha256,background,reference,presentationProfile,referenceKind,environmentReference,additionalReference,...request}=input;
   preparePropImageInput({...request,schemaVersion:propImageRequestSchema,designContextSha256:contextSha256},
    {schemaVersion:propDesignContextSchema,projectId:input.projectId,sources,contextSha256},
    {formalBase:input.state==='base'&&(input.lane==='detail'||pixelSource)});
   const wire=Buffer.from(JSON.stringify(input));
-  if(Buffer.byteLength(JSON.stringify({...input,reference:undefined,environmentReference:undefined}))>maxPayload||wire.length>12*1024*1024)
+  if(Buffer.byteLength(JSON.stringify({...input,reference:undefined,environmentReference:undefined,additionalReference:undefined}))>maxPayload||wire.length>12*1024*1024)
    throw fail('WORKFLOW_IMAGE_INPUT_TOO_LARGE');
   const raw=await call(pinned,'render-prop',wire,signal);
   if(!raw.subarray(0,8).equals(signature)||(green&&raw.length<57))

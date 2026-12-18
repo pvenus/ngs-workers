@@ -136,8 +136,13 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
    png.toString('base64')===r.base64&&sha(png)===r.sha256,'WORKFLOW_PROP_BASE_REFERENCE_INVALID');
   return {assetId:r.assetId,sha256:r.sha256,base64:r.base64};
  };
- let environmentImage;
- if(reference?.prop){
+ let environmentImage,additionalImage;
+ if(reference?.additionalProp){
+  const r=packet.reference;
+  need(exact(r,['pin','prop','additionalProp'])&&canonical(r.pin)===canonical(reference),'WORKFLOW_PROP_BASE_REFERENCE_INVALID');
+  referenceImage=received(r.prop,reference.prop);
+  additionalImage=received(r.additionalProp,reference.additionalProp);
+ }else if(reference?.prop){
   const r=packet.reference;
   need(exact(r,['pin','background','prop'])&&canonical(r.pin)===canonical(reference),'WORKFLOW_PROP_BASE_REFERENCE_INVALID');
   environmentImage=received(r.background,{backgroundLayer:reference.backgroundLayer});
@@ -145,7 +150,7 @@ export function propBaseRenderInput(packet,selected,pixelBytes){
  }else if(reference)referenceImage=received(packet.reference,reference);
  const ctx=validatePropDesign(packet.context,{projectId,designContextSha256:i.designContextSha256});
  const input={projectId,propId:i.propId,state:'base',lane:pixelSource?'pixel':'detail',background:directOriginal?'transparent-square':'green-screen.v1',sources:ctx.sources,contextSha256:ctx.contextSha256,
-  ...(referenceImage?{reference:referenceImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundLayer?{referenceKind:'environment'}:{}),...(i.presentationProfile&&i.presentationProfile!=='original'?{presentationProfile:i.presentationProfile}:{})};
+  ...(referenceImage?{reference:referenceImage}:{}),...(additionalImage?{additionalReference:additionalImage}:{}),...(environmentImage?{environmentReference:environmentImage}:reference?.backgroundLayer?{referenceKind:'environment'}:{}),...(i.presentationProfile&&i.presentationProfile!=='original'?{presentationProfile:i.presentationProfile}:{})};
  if(directOriginal){
   need(i.intent===packet.intent&&text(packet.intent,4000),'WORKFLOW_PROP_BASE_DESIGN_INVALID');
   // Composition and cutout constraints are supplied by the same fixed render template.

@@ -6,8 +6,9 @@ import {fileURLToPath} from 'node:url';
 test('native prop prompts separate subject appearance from green canvas production without editing source data',()=>{
  const native=fileURLToPath(new URL('./portrait-native.py',import.meta.url));
  const output=execFileSync('python3',['-B','-c',String.raw`
-import copy,hashlib,json,runpy,sys
-fn=runpy.run_path(sys.argv[1])['prop_image_prompt']
+import base64,copy,hashlib,json,runpy,struct,sys,tempfile,zlib
+from pathlib import Path
+native=runpy.run_path(sys.argv[1]); fn=native['prop_image_prompt']
 def sha(data): return hashlib.sha256(data).hexdigest()
 def canonical(data): return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 def field(key,text): return {'id':key,'text':text,'sha256':sha(text.encode())}
@@ -61,6 +62,24 @@ square=fn({**paired,'background':'transparent-square'})
 assert '1:1 1024×1024' in square and 'real transparent alpha' in square
 assert '1536×1024' not in square and '#00FF00' not in square and 'chroma canvas' not in square
 assert 'IMAGE 1' in square and 'IMAGE 2' in square
+additional={**request,'background':'transparent-square','reference':{},'additionalReference':{}}
+prompt=fn(additional)
+assert 'IMAGE 1 is the base prop image' in prompt and 'IMAGE 2 is an additional visual reference only' in prompt
+assert 'ENVIRONMENT / LOCATION' not in prompt and '1:1 1024×1024' in prompt
+for bad in [{**additional,'environmentReference':{}},{**additional,'background':'green-screen.v1'},{k:v for k,v in additional.items() if k!='reference'}]:
+ try: fn(bad)
+ except ValueError: pass
+ else: raise AssertionError('invalid secondary prop binding')
+def png_attachment(red):
+ def chunk(tag,data):return struct.pack('!I',len(data))+tag+data+struct.pack('!I',zlib.crc32(tag+data))
+ raw=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!IIBBBBB',1,1,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(bytes([0,red,0,0,255])))+chunk(b'IEND',b'')
+ return {'assetId':sha(raw)+'.png','sha256':sha(raw),'base64':base64.b64encode(raw).decode()}
+base,extra=png_attachment(255),png_attachment(40)
+with tempfile.TemporaryDirectory() as temp:
+ manifest=native['prop_pair_reference']({**additional,'reference':base,'additionalReference':extra},Path(temp),lambda obj:sha(canonical(obj)))
+ assert [r['npcId'] for r in manifest['references']]==['prop-geometry','additional-prop']
+ call=native['provider_descriptor'](prompt,manifest,None,opaque=True)
+ assert [sha(Path(path).read_bytes()) for path in call['arguments']['referenced_image_paths']]==[base['sha256'],extra['sha256']]
 print('ok')
 `,native],{encoding:'utf8'});
  assert.equal(output.trim(),'ok');
